@@ -1865,9 +1865,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.3.0',
+        version: 'v2.3.1',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Serverless Multiplayer', zh: '免服务器联机修复', es: 'Multijugador P2P' },
+        title: {
+          en: 'Dual-Transport Multiplayer (GitHub Pages WebRTC P2P + WebSocket)',
+          zh: '双通道多人联机：GitHub Pages 原生 WebRTC P2P 直连 + 本地 WebSocket',
+          es: 'Multijugador Dual (WebRTC P2P en GitHub Pages + WebSocket)',
+        },
+        items: {
+          en: [
+            'Fixed Multiplayer on <strong>GitHub Pages</strong> &amp; static hosts by adding a built-in <strong>WebRTC P2P DataChannel</strong> transport (bundled PeerJS, zero backend server required).',
+            'Full <strong>10-player lobby parity</strong> over P2P: 6-character join codes, live slot/clan/color/team sync, Team Mode, AI fill, and real-time host-authoritative match state &amp; command sync.',
+            'Automatically uses native <strong>WebSocket (<code>/ws</code>)</strong> when running on <code>server.py</code> (LAN / Tunnel / Render) and seamlessly switches to P2P on static HTTPS sites.',
+          ],
+          zh: [
+            '修复 <strong>GitHub Pages</strong> 等静态站点无法创建/加入多人房间的问题：内置第一方 <strong>WebRTC P2P 直连通道</strong>，无需任何后端服务器即可联机。',
+            'P2P 模式完整支持 <strong>10 人房间</strong>、6 位房间码、阵营/颜色/队伍实时同步、组队同盟、AI 补位与局内指令/状态同步。',
+            '保留 <code>server.py</code> 原生 <strong>WebSocket（<code>/ws</code>）</strong>模式并自动切换，支持 <code>?server=</code> 自定义服务器地址。',
+          ],
+          es: [
+            'Corregido el multijugador en <strong>GitHub Pages</strong> mediante transporte <strong>WebRTC P2P</strong> integrado (sin necesidad de servidor backend).',
+            'Compatibilidad total de salas para <strong>10 jugadores</strong> por código de 6 caracteres, Modo Equipos, relleno con IA y sincronización en tiempo real.',
+            'Usa automáticamente <strong>WebSocket (<code>/ws</code>)</strong> cuando corre con <code>server.py</code> y cambia a P2P en sitios estáticos HTTPS.',
+          ],
+        },
+      },
+      {
+        version: 'v2.3.0',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Tablet & Fullscreen', zh: '平板触控与真全屏', es: 'Tablet y Pantalla Completa' },
         title: {
           en: 'Tablet Multi-Touch Controls, Touch Squads & True Fullscreen (F11)',

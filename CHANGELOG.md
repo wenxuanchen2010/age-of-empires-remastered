@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.3.1] - 2026-12-12
+### Fixed & Added
+- **Serverless WebRTC P2P Multiplayer on GitHub Pages**: Added dual-transport networking in `js/multiplayer.js` with bundled first-party `js/vendor/peerjs.min.js`. Static hosts (`*.github.io`, `*.pages.dev`, `*.netlify.app`, `*.vercel.app`) automatically run 10-player Create Lobby / 6-character Join Code / Team Mode / real-time match sync over WebRTC DataChannels with zero backend server required, while `server.py` deployments continue using native WebSocket `/ws`.
+
 ## [v2.3.0] - 2026-12-12
 ### Added
 - **Unified Multi-Touch Tablet Controls (`PointerEvent`)**: Single-finger map panning, smooth two-finger pinch-to-zoom anchored to midpoint (`[1.0, 2.6]`), touch minimap jump/drag, and expanded fingertip hit targets without browser scroll/bounce conflicts.
