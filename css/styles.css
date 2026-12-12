@@ -175,6 +175,122 @@ html, body {
   box-shadow: inset 0 0 0 1px rgba(242, 213, 134, 0.55);
 }
 
+/* Version Pill & Release Notes Modal */
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.version-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 213, 134, 0.45);
+  background: rgba(201, 162, 75, 0.16);
+  color: var(--gold-bright);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.version-pill:hover {
+  background: rgba(201, 162, 75, 0.28);
+  border-color: var(--gold-bright);
+  transform: translateY(-1px);
+}
+
+.release-modal-card {
+  max-width: 780px;
+}
+
+.release-card {
+  background: rgba(20, 17, 13, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 3px solid rgba(201, 162, 75, 0.45);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.release-card.is-latest {
+  border-color: rgba(242, 213, 134, 0.42);
+  border-left-color: var(--gold-bright);
+  background: linear-gradient(180deg, rgba(36, 30, 21, 0.94) 0%, rgba(22, 18, 13, 0.92) 100%);
+}
+
+.release-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.release-ver-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.release-ver-badge {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+  letter-spacing: 0.04em;
+}
+
+.release-latest-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(72, 187, 120, 0.22);
+  border: 1px solid rgba(104, 211, 145, 0.55);
+  color: #9ae6b4;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.release-tag-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(201, 162, 75, 0.14);
+  border: 1px solid rgba(201, 162, 75, 0.32);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.release-date {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.release-card-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+}
+
+.release-card code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--gold-bright);
+  font-size: 0.78rem;
+}
+
 /* Main Grid */
 .lobby-grid {
   display: grid;

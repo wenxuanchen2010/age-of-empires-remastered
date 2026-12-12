@@ -3,6 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
+  const APP_VERSION = 'v2.2.0';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -548,6 +549,7 @@ window.AOE_DATA = (function () {
   };
 
   return {
+    APP_VERSION,
     MIN_PLAYERS,
     MAX_PLAYERS,
     PLAYER_COLORS,

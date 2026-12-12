@@ -29,6 +29,12 @@ window.AOE_I18N = (function () {
       subtitle_setup: 'Skirmish Setup & Main Menu',
       rules_perks_btn: 'Rules & Perks',
       rules_perks_title: 'View full game rules, units, buildings, terrain, and all 10 clan perks',
+      release_notes_btn: 'Release Notes',
+      release_notes_title: 'View version history and changelog',
+      release_notes_eyebrow: 'Version History',
+      release_notes_heading: 'Release Notes & Changelog',
+      release_latest: 'Latest',
+      release_current_ver: 'Current Build: {ver}',
       num_players: 'Number of Players',
       num_players_hint: 'Choose up to 10 empires in this match',
       randomize_ai: 'Randomize AI',
@@ -320,6 +326,12 @@ window.AOE_I18N = (function () {
       subtitle_setup: '遭遇战配置与主菜单',
       rules_perks_btn: '规则与文明特性',
       rules_perks_title: '查看完整游戏规则、兵种、建筑、地形及十大文明特性',
+      release_notes_btn: '更新日志',
+      release_notes_title: '查看当前版本号与历史更新日志',
+      release_notes_eyebrow: '版本历史',
+      release_notes_heading: '版本说明与更新日志',
+      release_latest: '最新',
+      release_current_ver: '当前版本：{ver}',
       num_players: '玩家数量',
       num_players_hint: '本局最多可选择 10 个帝国同场竞技',
       randomize_ai: '随机分配 AI',
@@ -600,6 +612,12 @@ window.AOE_I18N = (function () {
       subtitle_setup: 'Configuración de Escaramuza y Menú Principal',
       rules_perks_btn: 'Reglas y Ventajas',
       rules_perks_title: 'Ver todas las reglas, unidades, edificios, terrenos y las 10 civilizaciones',
+      release_notes_btn: 'Notas de Versión',
+      release_notes_title: 'Ver historial de versiones y novedades',
+      release_notes_eyebrow: 'Historial de Versiones',
+      release_notes_heading: 'Notas de Versión y Cambios',
+      release_latest: 'Actual',
+      release_current_ver: 'Versión actual: {ver}',
       num_players: 'Número de Jugadores',
       num_players_hint: 'Elige hasta 10 imperios en esta partida',
       randomize_ai: 'Aleatorizar IA',
@@ -1816,6 +1834,170 @@ window.AOE_I18N = (function () {
     `;
   }
 
+  // Localized Release Notes & Version History
+  function getReleaseNotesHtml(escapeHtml) {
+    const RELEASES = [
+      {
+        version: 'v2.2.0',
+        date: '2026-12-12',
+        latest: true,
+        tag: { en: 'i18n & Release Info', zh: '多语言与版本日志', es: 'Idiomas y Versiones' },
+        title: {
+          en: 'Trilingual Support (EN / 中文 / ES) & Release Notes',
+          zh: '全程序三语支持（中 / 英 / 西）与版本更新日志',
+          es: 'Soporte Trilingüe (EN / 中文 / ES) y Notas de Versión',
+        },
+        items: {
+          en: [
+            'Added live <strong>English / Simplified Chinese / Spanish</strong> switcher in the Main Menu, Multiplayer Lobby, and In-Game HUD (persisted in browser storage & supports <code>?lang=zh|es|en</code>).',
+            'Translated all 10 clans, 12 buildings, 11 unit types, 5-tab Rules &amp; Perks Codex, popups, terrain inspector, floating texts, and victory/defeat screens.',
+            'Added clickable <strong>Version Badge</strong> &amp; <strong>Release Notes</strong> changelog modal plus GitHub Pages / Render deployment configuration.',
+          ],
+          zh: [
+            '在主菜单、多人联机大厅与局内左上角 HUD 新增 <strong>EN / 中文 / ES</strong> 实时语言切换（自动保存偏好，支持 <code>?lang=zh|es|en</code>，局内切换不中断对局）。',
+            '完整本地化 10 大文明特性、12 种建筑、11 种作战单位、帝国宝典 5 个标签页、操作弹窗、地形检视器、飘字提示与胜负结算界面。',
+            '新增版本号标识、<strong>版本说明与更新日志</strong>弹窗，以及 GitHub Pages / Render 一键部署配置。',
+          ],
+          es: [
+            'Se añadió selector en vivo <strong>EN / 中文 / ES</strong> en el Menú Principal, Sala Multijugador y HUD en partida (guardado automático y soporte para <code>?lang=zh|es|en</code>).',
+            'Traducción completa de las 10 civilizaciones, 12 edificios, 11 unidades, Códice de 5 pestañas, menús emergentes, terrenos y pantallas de victoria/derrota.',
+            'Se incorporó insignia de versión, modal de <strong>Notas de Versión</strong> y configuración de despliegue para GitHub Pages / Render.',
+          ],
+        },
+      },
+      {
+        version: 'v2.1.0',
+        date: '2026-12-12',
+        latest: false,
+        tag: { en: '2.5D Remaster', zh: '2.5D 画质与性能重构', es: 'Remaster 2.5D' },
+        title: {
+          en: 'Commercial 2.5D Renderer, Silhouettes & Combat Animation Overhaul',
+          zh: '商业级 2.5D 渲染管线、高识别度建筑与单位战斗动画重构',
+          es: 'Motor 2.5D, Siluetas de Edificios y Animaciones de Combate',
+        },
+        items: {
+          en: [
+            'Built <strong>32×32 offscreen terrain chunk cache</strong> with seamless smooth meadow noise, 45° top-left elevation bevel shadows, shoreline foam, and feathered Fog of War.',
+            'Redesigned all <strong>12 buildings</strong> with distinct 2× supersampled 2.5D silhouettes (Castle Keep, Windmill Farm, A-Frame Mine, Doric Agoge, Ivory-Tusk Gatehouse, Onion-Dome Mosque, etc.), waving banners, and live damage cracks/smoke/fire (&lt;60% &amp; &lt;30% HP).',
+            'Upgraded all <strong>11 unit visuals</strong> with multi-frame Idle/Move/Attack poses, luminous Hit Flash + micro-shake, pooled particles, slash arcs, parabolic arrows, Priest conversion beams, and a <code>10×10</code> spatial grid for smooth 600-unit battles.',
+          ],
+          zh: [
+            '全新 <strong>32×32 离屏地形 Chunk 缓存</strong>，加入无缝双线性草地纹理、左上 45° 高地立体坡面阴影、水岸浅滩浪花与羽化战争迷雾。',
+            '重构全部 <strong>12 种建筑</strong> 2× 超采样 2.5D 立体剪影（石砌城堡、风车农田、A 字井架矿场、大理石演武场、象牙门楼、洋葱穹顶清真寺等），支持飘动旗帜及 <code>&lt;60%</code> 裂纹灰烟、<code>&lt;30%</code> 烈焰特效。',
+            '升级全部 <strong>11 种单位</strong>多帧待机/移动/攻击动作、受击闪白与微抖、对象池粒子/刀光/抛物线箭矢/牧师转化光柱，以及 <code>10×10</code> 空间网格寻敌加速。',
+          ],
+          es: [
+            'Nuevo <strong>caché de terreno por bloques 32×32</strong> con praderas suaves, relieve de altitud a 45°, espuma costera y niebla de guerra difuminada.',
+            'Rediseño 2.5D de los <strong>12 edificios</strong> con siluetas inconfundibles, banderas ondeantes y grietas/humo/fuego dinámico según daño (&lt;60% y &lt;30% HP).',
+            'Animaciones multiframe para las <strong>11 unidades</strong> (reposo, marcha, ataque, destello al impacto), partículas en pool, arcos de corte, flechas parabólicas y cuadrícula espacial <code>10×10</code>.',
+          ],
+        },
+      },
+      {
+        version: 'v2.0.0',
+        date: '2026-12-11',
+        latest: false,
+        tag: { en: 'Multiplayer', zh: '多人联机', es: 'Multijugador' },
+        title: {
+          en: '10-Player WebSocket Lobbies, Team Mode & Rules Codex',
+          zh: '10 人联机大厅、组队同盟模式与帝国宝典',
+          es: 'Salas para 10 Jugadores, Modo Equipos y Códice',
+        },
+        items: {
+          en: [
+            'Added live WebSocket <strong>Multiplayer Lobbies</strong> with 6-character join codes supporting up to <strong>10 simultaneous players</strong> and AI slot filling.',
+            'Added <strong>Team Mode</strong> with allied shared vision, zero friendly fire, and team victory conditions.',
+            'Added dual troop orders (<strong>Go</strong>: fight on way vs <strong>Attack</strong>: rush destination), escalating AI attack waves, 5 Food / 20s farming, and the 5-tab <strong>Rules &amp; Perks</strong> guide.',
+          ],
+          zh: [
+            '新增基于 WebSocket 的<strong>多人联机大厅</strong>与 6 位房间码，支持最多 <strong>10 人同局</strong>及 AI 自动补位。',
+            '新增<strong>组队模式</strong>：同盟互不伤害、共享战争迷雾视野并共同判定胜负。',
+            '新增部队双指令（<strong>前往</strong>沿途交战 / <strong>强攻目标点</strong>直冲目的地）、递增 AI 进攻波次、农田 3 倍产速与五页<strong>规则与文明特性</strong>宝典。',
+          ],
+          es: [
+            'Salas <strong>Multijugador</strong> con códigos de 6 caracteres para hasta <strong>10 jugadores</strong> simultáneos y relleno con IA.',
+            '<strong>Modo Equipos</strong> con visión compartida, sin fuego amigo y victoria aliada.',
+            'Órdenes duales (<strong>Ir</strong> y <strong>Atacar</strong>), oleadas progresivas de IA, granjas mejoradas y Códice de <strong>Reglas y Ventajas</strong>.',
+          ],
+        },
+      },
+      {
+        version: 'v1.5.0',
+        date: '2026-12-11',
+        latest: false,
+        tag: { en: '10 Civilizations', zh: '十大文明', es: '10 Civilizaciones' },
+        title: {
+          en: '10 Distinct Clans, Exclusive Buildings & Unique Units',
+          zh: '十大文明特色、专属建筑与特色兵种实装',
+          es: '10 Civilizaciones, Edificios y Unidades Únicas',
+        },
+        items: {
+          en: [
+            'Implemented unique perks for all 10 societies: <strong>China</strong> (2× Farm/Mine), <strong>France</strong> (Armored Knight), <strong>England</strong> (no water slow), <strong>India</strong> (+7 Hut pop / 170 cap), <strong>Egypt</strong> (2s Undead Mummy), <strong>Rome</strong> (Cart Grounds &amp; Chariot), <strong>Greece</strong> (Agoge &amp; 8+ Spartan Phalanx), <strong>Mali</strong> (Elephant Rider), <strong>Mongolia</strong> (Mounted Archers &amp; -5 Cav upkeep), and <strong>Persia</strong> (Mosque &amp; Priest conversion).',
+            'Balanced counter triangle (+5 bonus damage) and per-station 1-villager training limits.',
+          ],
+          zh: [
+            '实装全部 10 大文明专属机制：<strong>中国</strong>双倍产粮产铁、<strong>法兰西</strong>重甲骑士、<strong>英格兰</strong>无视水域减速、<strong>印度</strong>小屋+7与170上限、<strong>埃及</strong>2秒亡灵木乃伊、<strong>罗马</strong>双马战车、<strong>希腊</strong>斯巴达8+方阵、<strong>马里</strong>重装战象、<strong>蒙古</strong>骑射手与低维护骑兵、<strong>波斯</strong>牧师招降。',
+            '实装步/弓/骑三角克制加伤与单军事建筑限训 1 人规则。',
+          ],
+          es: [
+            'Ventajas únicas para las 10 civilizaciones: <strong>China</strong>, <strong>Francia</strong> (Caballero), <strong>Inglaterra</strong>, <strong>India</strong>, <strong>Egipto</strong> (Momia 2s), <strong>Roma</strong> (Carro), <strong>Grecia</strong> (Espartanos), <strong>Malí</strong> (Elefante), <strong>Mongolia</strong> (Arquero Montado) y <strong>Persia</strong> (Sacerdote).',
+            'Triángulo de contraataque (+5 daño) y entrenamiento limitado a 1 aldeano por edificio.',
+          ],
+        },
+      },
+      {
+        version: 'v1.0.0',
+        date: '2026-12-10',
+        latest: false,
+        tag: { en: 'Foundation', zh: '基础版本', es: 'Base Inicial' },
+        title: {
+          en: 'Core 2D Strategy Engine, World Generator & Squad Controls',
+          zh: '核心 2D 即时战略框架、世界生成与编队系统',
+          es: 'Motor Base 2D, Generador de Mapas y Escuadrones',
+        },
+        items: {
+          en: [
+            'Built Main Menu skirmish setup, 6 procedural map types (Plains, Hills, Mountain, Forest, Rivers, Swamps), 6 elevation levels, Minimap POV jump, and Fog of War.',
+            'Built Villager gathering, tree regeneration, Hut/Farm/Mine/Base/Military buildings, Archer Towers, right-click box selection &amp; Squad hotkeys (1–9, 0), upkeep &amp; starvation, and Victory/Defeat screens.',
+          ],
+          zh: [
+            '搭建主菜单遭遇战配置、6 种程序化地图（平原/丘陵/山脉/森林/河流/沼泽）、6 级海拔系统、右上角小地图瞬移视角与战争迷雾。',
+            '实现村民采木采果、森林再生、全套基础建筑与箭塔、右键框选与 1–10 编队快捷键、每分钟粮铁消耗与胜负结算闭环。',
+          ],
+          es: [
+            'Menú principal de escaramuza, 6 tipos de mapa procedurales, 6 niveles de altitud, Minimapa interactivo y Niebla de Guerra.',
+            'Recolección, edificios básicos y Torres de Arqueros, selección con clic derecho, Escuadrones (1–9, 0), mantenimiento y condiciones de victoria.',
+          ],
+        },
+      },
+    ];
+
+    const lang = currentLang;
+    return RELEASES.map((rel) => {
+      const title = rel.title[lang] || rel.title.en;
+      const tag = rel.tag[lang] || rel.tag.en;
+      const items = (rel.items[lang] || rel.items.en).map((li) => `<li>${li}</li>`).join('');
+      const latestPill = rel.latest
+        ? `<span class="release-latest-pill">${escapeHtml(t('release_latest'))}</span>`
+        : '';
+      return `
+        <article class="release-card${rel.latest ? ' is-latest' : ''}">
+          <div class="release-card-head">
+            <div class="release-ver-group">
+              <span class="release-ver-badge">${escapeHtml(rel.version)}</span>
+              ${latestPill}
+              <span class="release-tag-chip">${escapeHtml(tag)}</span>
+            </div>
+            <span class="release-date">${escapeHtml(rel.date)}</span>
+          </div>
+          <h3 class="release-card-title">${escapeHtml(title)}</h3>
+          <ul class="rules-list">${items}</ul>
+        </article>
+      `;
+    }).join('');
+  }
+
   // Bind any language switcher buttons automatically on DOM ready
   function bindLanguageButtons() {
     document.querySelectorAll('.lang-btn').forEach((btn) => {
@@ -1865,5 +2047,6 @@ window.AOE_I18N = (function () {
     terrainDetail,
     getClanDetailedPerks,
     getRulesHtml,
+    getReleaseNotesHtml,
   };
 })();

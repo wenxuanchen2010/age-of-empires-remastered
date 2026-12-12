@@ -85,6 +85,17 @@
   const elRulesBody = document.getElementById('rules-body');
   let activeRulesTab = 'gameplay';
 
+  // Version Badge & Release Notes Modal DOM
+  const elVersionPill = document.getElementById('app-version-pill');
+  const btnOpenReleaseNotes = document.getElementById('btn-open-release-notes');
+  const elReleaseModal = document.getElementById('release-notes-modal');
+  const btnCloseRelease = document.getElementById('btn-close-release-notes');
+  const btnCloseReleaseFooter = document.getElementById('btn-close-release-notes-footer');
+  const elReleaseBody = document.getElementById('release-notes-body');
+  const elReleaseCurrentVer = document.getElementById('release-current-ver');
+  const APP_VERSION = window.AOE_DATA.APP_VERSION || 'v2.2.0';
+  if (elVersionPill) elVersionPill.textContent = APP_VERSION;
+
   function getLabel(list, id) {
     const item = list.find((x) => x.id === id);
     return item ? item.label || item.name : id;
@@ -778,6 +789,28 @@
     elRulesModal.classList.add('hidden');
   }
 
+  function renderReleaseNotes() {
+    if (!elReleaseBody) return;
+    if (I18N && I18N.getReleaseNotesHtml) {
+      elReleaseBody.innerHTML = I18N.getReleaseNotesHtml(escapeHtml);
+    }
+    if (elReleaseCurrentVer) {
+      elReleaseCurrentVer.textContent = t('release_current_ver', { ver: APP_VERSION });
+    }
+  }
+
+  function openReleaseNotesModal() {
+    renderReleaseNotes();
+    if (elReleaseModal) {
+      elReleaseModal.classList.remove('hidden');
+      if (elReleaseBody) elReleaseBody.scrollTop = 0;
+    }
+  }
+
+  function closeReleaseNotesModal() {
+    if (elReleaseModal) elReleaseModal.classList.add('hidden');
+  }
+
   // --- Multiplayer Lobby & Join Code Flow ---
   const NET = window.AOE_NET;
 
@@ -1365,9 +1398,21 @@
       renderRulesTab(tabBtn.dataset.tab);
     }
   });
+  // Wire up Release Notes modal controls
+  if (btnOpenReleaseNotes) btnOpenReleaseNotes.addEventListener('click', openReleaseNotesModal);
+  if (elVersionPill) elVersionPill.addEventListener('click', openReleaseNotesModal);
+  if (btnCloseRelease) btnCloseRelease.addEventListener('click', closeReleaseNotesModal);
+  if (btnCloseReleaseFooter) btnCloseReleaseFooter.addEventListener('click', closeReleaseNotesModal);
+  if (elReleaseModal) {
+    elReleaseModal.addEventListener('click', (e) => {
+      if (e.target === elReleaseModal) closeReleaseNotesModal();
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!elRulesModal.classList.contains('hidden')) closeRulesModal();
+      if (elReleaseModal && !elReleaseModal.classList.contains('hidden')) closeReleaseNotesModal();
+      else if (!elRulesModal.classList.contains('hidden')) closeRulesModal();
       else if (!elJoinModal.classList.contains('hidden')) closeJoinModal();
     }
   });
@@ -1384,6 +1429,9 @@
       }
       if (!elRulesModal.classList.contains('hidden')) {
         renderRulesTab(activeRulesTab);
+      }
+      if (elReleaseModal && !elReleaseModal.classList.contains('hidden')) {
+        renderReleaseNotes();
       }
     });
   }

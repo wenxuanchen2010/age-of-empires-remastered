@@ -1,0 +1,32 @@
+# Changelog — Age of Empires 2.5D Remastered
+
+All notable changes to this project are documented in this file.
+
+## [v2.2.0] - 2026-12-12
+### Added
+- **Trilingual Support (`EN` / `中文` / `ES`)**: Live language switcher in the Main Menu, Multiplayer Lobby, and In-Game HUD (persisted in `localStorage` and configurable via `?lang=en|zh|es`).
+- Full localization of all 10 civilizations, 12 buildings, 11 unit visuals, 5-tab Rules & Perks Codex, popups, terrain inspector, floating battle alerts, and Victory/Defeat screens.
+- **Version Badge & Release Notes Modal**: Clickable `v2.2.0` pill and `Release Notes` button in the Main Menu header displaying the localized version history.
+- **Deployment Config**: Added `.nojekyll`, `.gitignore`, and `render.yaml` for GitHub Pages and Render HTTPS deployment.
+
+## [v2.1.0] - 2026-12-12
+### Changed
+- **2.5D Commercial Renderer Overhaul**:
+  - `32×32` offscreen terrain chunk cache with smooth meadow noise, 45° elevation bevel shading, shoreline foam, and viewport-clipped feathered Fog of War.
+  - 12 distinct 2× supersampled 2.5D building silhouettes with waving faction banners, active production glow, and dynamic `<60%` cracks/smoke + `<30%` flames.
+  - 11 articulated multi-frame unit sprites (Idle / Move / Attack / luminous Hit Flash + micro-shake), pooled combat FX, weapon slash arcs, parabolic arrows, Priest conversion beams, and `10×10` spatial grid acceleration.
+
+## [v2.0.0] - 2026-12-11
+### Added
+- 10-player WebSocket Multiplayer Lobbies with 6-character join codes and AI fill option.
+- Team Mode with allied vision sharing, zero friendly fire, and team victory detection.
+- Dual troop movement modes (`Go` vs `Attack`), escalating AI attack waves, 5 Food / 20s farming, and 5-tab Rules & Perks Codex.
+
+## [v1.5.0] - 2026-12-11
+### Added
+- 10 unique clans with exclusive buildings & special troops (China, France Knight, England, India, Egypt Mummy, Rome Chariot, Greece Spartan Phalanx, Mali Elephant Rider, Mongolia Mounted Archer, Persia Priest).
+- Unit counter triangle bonus damage and single-villager-per-station training limits.
+
+## [v1.0.0] - 2026-12-10
+### Added
+- Core 2D RTS game engine, 6 procedural map types, 6 altitude tiers, Minimap POV jump, Fog of War, Villager economy, Buildings, Archer Towers, Squad Control Groups (`1–9, 0`), Upkeep & Victory/Defeat screens.
