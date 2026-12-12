@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.5.0] - 2026-12-12
+### Added & Changed
+- **Scrollable Mobile & iPad Menus (`css/styles.css`, `js/mapView.js`)**: Constrained `.build-menu` and `.villager-popup` (Villager/Building/Troop popups) strictly inside safe-area `100dvh` with smooth touch/wheel vertical scrolling on `.build-list` and `.vpop-actions` so every building and training button is reachable on phones and iPads.
+- **Villager-Driven Construction (`10s`), Priority Dispatch & Task Resume (`js/gameSim.js`, `js/renderWorld.js`, `js/aiController.js`)**: All buildings now require 1 villager to walk over and construct for 10 seconds (rendered with rising 2.5D scaffolding + progress bar), then automatically return to their previous task. Villager selection strictly prioritizes **Idle → Miners → Farmers → Others**, allowing players and AI to construct *X* buildings simultaneously with *X* villagers.
+- **Building Repair (`+10 HP/s`) & Move (`5s` rebuild)**: Clicking any owned building now provides **Repair** (dispatches 1 villager to walk over and restore 10 HP/sec) and **Move** (pick a new spot; 1 villager walks over, relocates the building, and rebuilds it in 5 seconds), fully synced in 10-player multiplayer.
+
 ## [v2.4.0] - 2026-12-12
 ### Added & Fixed
 - **Procedural Medieval BGM & Spatialized SFX (`js/audio.js`)**: Dynamic D-Dorian lute, flute, brass horn & war-drum soundtrack that responds to live combat intensity, plus rate-limited spatial SFX for gathering, building, training, melee/arrow/heavy attacks, Priest conversions, Mummy undead, building collapse, squad commands, and Victory/Defeat fanfares. Synced Sound/Mute buttons added to Main Menu, Lobby, and In-Game HUD.

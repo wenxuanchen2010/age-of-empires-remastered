@@ -18,6 +18,9 @@ window.AOE_GAME_SIM = (function () {
   const GATHER_DURATION = 3.0;
   const YIELD_PER_HARVEST = 5;
   const BASE_VILLAGER_SPAWN_TIME = 5.0;
+  const BUILDING_CONSTRUCTION_TIME = 10.0;
+  const BUILDING_RELOCATE_TIME = 5.0;
+  const BUILDING_REPAIR_HP_PER_SEC = 10.0;
   const FARM_CYCLE_SECONDS = 20.0;
   const FARM_FOOD_YIELD = 5;
   const MINE_CYCLE_SECONDS = 1.0;
@@ -377,7 +380,7 @@ window.AOE_GAME_SIM = (function () {
     let huts = 0;
     for (let i = 0; i < sim.buildings.length; i++) {
       const b = sim.buildings[i];
-      if (b.ownerSlot === slot && b.type === 'hut') huts++;
+      if (b.ownerSlot === slot && b.type === 'hut' && !b.underConstruction && !b.relocating) huts++;
     }
     const soc = getPlayerSocietyId(sim, slot);
     const perHut = soc === 'india' ? INDIA_HUT_POP_BONUS : 5;
@@ -421,7 +424,7 @@ window.AOE_GAME_SIM = (function () {
     let best = null;
     let bestD2 = Infinity;
     for (const b of sim.buildings) {
-      if (b.ownerSlot !== slot || b.type !== type) continue;
+      if (b.ownerSlot !== slot || b.type !== type || b.underConstruction || b.relocating) continue;
       const d2 = (b.x - fromX) ** 2 + (b.y - fromY) ** 2;
       if (d2 < bestD2) {
         bestD2 = d2;
@@ -450,7 +453,7 @@ window.AOE_GAME_SIM = (function () {
     let best = null;
     let bestD2 = Infinity;
     for (const b of sim.buildings) {
-      if (b.ownerSlot !== slot || b.type !== type) continue;
+      if (b.ownerSlot !== slot || b.type !== type || b.underConstruction || b.relocating) continue;
       if (isWorkBuildingOccupied(sim, b.id, excludeUnitId)) continue;
       const d2 = (b.x - fromX) ** 2 + (b.y - fromY) ** 2;
       if (d2 < bestD2) {
@@ -461,6 +464,181 @@ window.AOE_GAME_SIM = (function () {
     return best;
   }
 
+  // --- Villager Construction / Repair / Relocate Priority Dispatch ---
+  function isVillagerBusyBuilding(u) {
+    if (!u || u.type !== 'villager') return false;
+    return (
+      u.state === 'moving_to_build' ||
+      u.state === 'constructing' ||
+      u.state === 'moving_to_repair' ||
+      u.state === 'repairing' ||
+      u.state === 'moving_to_dismantle'
+    );
+  }
+
+  /**
+   * Picks the best available villager for Build / Repair / Move:
+   * Priority 0: Idle (nothing to do)
+   * Priority 1: Miners
+   * Priority 2: Farmers
+   * Priority 3: Other (gatherers / moving)
+   * Never steals villagers already constructing, repairing, relocating, or training.
+   */
+  function findAvailableBuilderVillager(sim, slot, targetX, targetY) {
+    let best = null;
+    let bestTier = 99;
+    let bestD2 = Infinity;
+
+    for (const u of sim.units) {
+      if (u.ownerSlot !== slot || u.type !== 'villager' || u.hp <= 0) continue;
+      if (isVillagerBusyBuilding(u)) continue;
+      if (u.state === 'training' || Boolean(TRAIN_TASK_MAP[u.assignedTask])) continue;
+
+      let tier = 3;
+      if (!u.assignedTask && u.state === 'idle') {
+        tier = 0;
+      } else if (u.assignedTask === 'mine' || u.state === 'working_mine') {
+        tier = 1;
+      } else if (u.assignedTask === 'farm' || u.state === 'working_farm') {
+        tier = 2;
+      }
+
+      const d2 = (u.x - targetX) ** 2 + (u.y - targetY) ** 2;
+      if (tier < bestTier || (tier === bestTier && d2 < bestD2)) {
+        bestTier = tier;
+        bestD2 = d2;
+        best = u;
+      }
+    }
+
+    return best;
+  }
+
+  function countAvailableBuilderVillagers(sim, slot) {
+    let count = 0;
+    for (const u of sim.units) {
+      if (u.ownerSlot !== slot || u.type !== 'villager' || u.hp <= 0) continue;
+      if (isVillagerBusyBuilding(u)) continue;
+      if (u.state === 'training' || Boolean(TRAIN_TASK_MAP[u.assignedTask])) continue;
+      count++;
+    }
+    return count;
+  }
+
+  function saveVillagerPrevTask(v) {
+    if (v.prevTask) return;
+    if (!v.assignedTask && !v.moveDest && !v.carrying) {
+      v.prevTask = null;
+      return;
+    }
+    v.prevTask = {
+      assignedTask: v.assignedTask || null,
+      targetBuildingId: v.targetBuildingId || null,
+      targetTile: v.targetTile ? { tx: v.targetTile.tx, ty: v.targetTile.ty } : null,
+      moveDest: v.moveDest ? { x: v.moveDest.x, y: v.moveDest.y } : null,
+    };
+  }
+
+  function clearVillagerBuilderRole(sim, v) {
+    if (!v || !v.buildTargetId) return;
+    const b = getBuildingById(sim, v.buildTargetId);
+    if (b) {
+      if (b.builderUnitId === v.id) {
+        b.builderUnitId = null;
+        if (b.relocating && !b.underConstruction) {
+          b.relocating = false;
+          b.relocateTarget = null;
+        }
+      }
+      if (b.repairerUnitId === v.id) {
+        b.repairerUnitId = null;
+      }
+    }
+    v.buildTargetId = null;
+    v.prevTask = null;
+  }
+
+  function resumeVillagerPrevTask(sim, v) {
+    const prev = v.prevTask;
+    v.prevTask = null;
+    v.buildTargetId = null;
+    v.workTimer = 0;
+    v.gatherTimer = 0;
+    v.paused = false;
+
+    if (!prev) {
+      v.assignedTask = null;
+      v.targetBuildingId = null;
+      v.targetTile = null;
+      v.moveDest = null;
+      v.state = v.carrying ? 'returning' : 'idle';
+      return;
+    }
+
+    if (prev.assignedTask === 'farm' || prev.assignedTask === 'mine') {
+      let targetB = prev.targetBuildingId ? getBuildingById(sim, prev.targetBuildingId) : null;
+      if (
+        !targetB ||
+        targetB.ownerSlot !== v.ownerSlot ||
+        targetB.underConstruction ||
+        targetB.relocating ||
+        isWorkBuildingOccupied(sim, targetB.id, v.id)
+      ) {
+        targetB = findNearestAvailableWorkBuilding(sim, v.ownerSlot, prev.assignedTask, v.x, v.y, v.id);
+      }
+      if (targetB) {
+        v.assignedTask = prev.assignedTask;
+        v.targetBuildingId = targetB.id;
+        v.targetTile = null;
+        v.moveDest = null;
+        v.state = 'moving_to_building';
+        return;
+      }
+    } else if (prev.assignedTask === 'chop' || prev.assignedTask === 'berries') {
+      v.assignedTask = prev.assignedTask;
+      v.targetBuildingId = null;
+      v.moveDest = null;
+      if (v.carrying) {
+        v.targetTile = null;
+        v.state = 'returning';
+      } else {
+        v.targetTile = prev.targetTile;
+        v.state = 'moving_to_resource';
+      }
+      return;
+    } else if (prev.moveDest) {
+      v.assignedTask = null;
+      v.targetBuildingId = null;
+      v.targetTile = null;
+      v.moveDest = prev.moveDest;
+      v.state = 'moving';
+      return;
+    }
+
+    v.assignedTask = null;
+    v.targetBuildingId = null;
+    v.targetTile = null;
+    v.moveDest = null;
+    v.state = v.carrying ? 'returning' : 'idle';
+  }
+
+  function clearBuildingFootprint(sim, wx, wy, r) {
+    const world = sim.world;
+    const minX = Math.max(0, Math.floor(wx - r));
+    const maxX = Math.min(world.width - 1, Math.ceil(wx + r) - 1);
+    const minY = Math.max(0, Math.floor(wy - r));
+    const maxY = Math.min(world.height - 1, Math.ceil(wy + r) - 1);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const idx = y * world.width + x;
+        world.trees[idx] = 0;
+        world.bushes[idx] = 0;
+        if (world.terrain[idx] === TERRAIN.FOREST) world.terrain[idx] = TERRAIN.LAND;
+        markTileDirty(sim, x, y);
+      }
+    }
+  }
+
   function snapBuildingPos(typeId, wx, wy) {
     if (typeId === 'base') {
       return { x: Math.floor(wx) + 0.5, y: Math.floor(wy) + 0.5 };
@@ -469,23 +647,26 @@ window.AOE_GAME_SIM = (function () {
     return { x: Math.round(wx), y: Math.round(wy) };
   }
 
-  function canPlaceBuilding(sim, slot, typeId, rawX, rawY) {
+  function canPlaceBuilding(sim, slot, typeId, rawX, rawY, options) {
+    const opts = options || {};
     const def = getBuildingDef(typeId);
     const player = getPlayerBySlot(sim, slot);
     if (!def || !player) return { ok: false, reason: tr('err_not_avail_soc') };
-    if (!canPlayerBuildType(sim, slot, typeId)) {
+    if (!opts.skipCostCheck && !canPlayerBuildType(sim, slot, typeId)) {
       return { ok: false, reason: tr('err_not_avail_soc') };
     }
-    const woodCost = def.woodCost || 0;
-    const ironCost = def.ironCost || 0;
-    if (player.resources.wood < woodCost && player.resources.iron < ironCost) {
-      return { ok: false, reason: `${tr('err_need_wood', { n: woodCost })} · ${tr('err_need_iron', { n: ironCost })}` };
-    }
-    if (player.resources.wood < woodCost) {
-      return { ok: false, reason: tr('err_need_wood', { n: woodCost }) };
-    }
-    if (player.resources.iron < ironCost) {
-      return { ok: false, reason: tr('err_need_iron', { n: ironCost }) };
+    if (!opts.skipCostCheck) {
+      const woodCost = def.woodCost || 0;
+      const ironCost = def.ironCost || 0;
+      if (player.resources.wood < woodCost && player.resources.iron < ironCost) {
+        return { ok: false, reason: `${tr('err_need_wood', { n: woodCost })} · ${tr('err_need_iron', { n: ironCost })}` };
+      }
+      if (player.resources.wood < woodCost) {
+        return { ok: false, reason: tr('err_need_wood', { n: woodCost }) };
+      }
+      if (player.resources.iron < ironCost) {
+        return { ok: false, reason: tr('err_need_iron', { n: ironCost }) };
+      }
     }
 
     const { x: wx, y: wy } = snapBuildingPos(typeId, rawX, rawY);
@@ -510,13 +691,25 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // Check AABB overlap with existing buildings (allows neat side-by-side 2x2 placement)
+    // Check AABB overlap with existing buildings (and reserved relocate destinations)
     for (const b of sim.buildings) {
+      if (opts.ignoreBuildingId && b.id === opts.ignoreBuildingId) continue;
       const overlapX = Math.abs(b.x - wx) < b.radius + r - 0.05;
       const overlapY = Math.abs(b.y - wy) < b.radius + r - 0.05;
       if (overlapX && overlapY) {
         return { ok: false, reason: tr('err_overlap') };
       }
+      if (b.relocateTarget) {
+        const roX = Math.abs(b.relocateTarget.x - wx) < b.radius + r - 0.05;
+        const roY = Math.abs(b.relocateTarget.y - wy) < b.radius + r - 0.05;
+        if (roX && roY) {
+          return { ok: false, reason: tr('err_overlap') };
+        }
+      }
+    }
+
+    if (!opts.skipVillagerCheck && !findAvailableBuilderVillager(sim, slot, wx, wy)) {
+      return { ok: false, reason: tr('err_no_villager') };
     }
 
     return { ok: true, reason: '', x: wx, y: wy };
@@ -528,6 +721,9 @@ window.AOE_GAME_SIM = (function () {
 
     const wx = check.x;
     const wy = check.y;
+    const builder = findAvailableBuilderVillager(sim, slot, wx, wy);
+    if (!builder) return { ok: false, reason: tr('err_no_villager') };
+
     const def = getBuildingDef(typeId);
     const player = getPlayerBySlot(sim, slot);
     const woodCost = def.woodCost || 0;
@@ -536,22 +732,9 @@ window.AOE_GAME_SIM = (function () {
     player.resources.iron -= ironCost;
 
     // Clear trees/bushes only under the exact building footprint
-    const world = sim.world;
-    const r = def.radius;
-    const minX = Math.max(0, Math.floor(wx - r));
-    const maxX = Math.min(world.width - 1, Math.ceil(wx + r) - 1);
-    const minY = Math.max(0, Math.floor(wy - r));
-    const maxY = Math.min(world.height - 1, Math.ceil(wy + r) - 1);
-    for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        const idx = y * world.width + x;
-        world.trees[idx] = 0;
-        world.bushes[idx] = 0;
-        if (world.terrain[idx] === TERRAIN.FOREST) world.terrain[idx] = TERRAIN.LAND;
-        markTileDirty(sim, x, y);
-      }
-    }
+    clearBuildingFootprint(sim, wx, wy, def.radius);
 
+    const startHp = Math.max(20, Math.round(def.maxHp * 0.15));
     const building = {
       id: `b${sim.nextBuildingId++}`,
       type: def.id,
@@ -559,37 +742,186 @@ window.AOE_GAME_SIM = (function () {
       x: wx,
       y: wy,
       radius: def.radius,
-      hp: def.maxHp,
+      hp: startHp,
       maxHp: def.maxHp,
+      targetHp: def.maxHp,
       spawnQueue: 0,
       spawnTimer: 0,
       attackCooldownTimer: 0,
       facing: 1,
+      underConstruction: true,
+      buildProgress: 0,
+      buildDuration: BUILDING_CONSTRUCTION_TIME,
+      builderUnitId: builder.id,
+      repairerUnitId: null,
+      relocating: false,
+      relocateTarget: null,
+      wasRelocated: false,
     };
     sim.buildings.push(building);
 
-    if (arePlayersAllied(sim, slot, sim.localSlot || 1)) {
-      revealCircle(world, Math.floor(wx), Math.floor(wy), 12);
-    }
+    // Dispatch highest-priority villager (idle -> miner -> farmer -> other) & remember previous task
+    saveVillagerPrevTask(builder);
+    builder.assignedTask = null;
+    builder.targetBuildingId = null;
+    builder.targetTile = null;
+    builder.moveDest = null;
+    builder.buildTargetId = building.id;
+    builder.workTimer = 0;
+    builder.gatherTimer = 0;
+    builder.paused = false;
+    builder.state = 'moving_to_build';
+    if (sim.selectedUnitId === builder.id) sim.selectedUnitId = null;
 
     sim.floatingTexts.push({
       x: wx,
       y: wy - def.radius - 0.5,
-      text: tr('ft_built', { name: bName(def.id, def.name) }),
+      text: tr('ft_building_started', { name: bName(def.id, def.name) }),
       color: '#f2d586',
       age: 0,
-      duration: 1.6,
+      duration: 1.5,
     });
     if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
-      window.AOE_AUDIO.play('build');
+      window.AOE_AUDIO.play('click', { gain: 0.85 });
     }
 
-    return { ok: true, building };
+    return { ok: true, building, builderId: builder.id };
+  }
+
+  function commandRepairBuilding(sim, slot, buildingId) {
+    const b = getBuildingById(sim, buildingId);
+    if (!b || b.ownerSlot !== slot) return { ok: false, reason: 'Invalid building' };
+    if (b.relocating && !b.underConstruction) return { ok: false, reason: tr('err_building_busy') };
+
+    // Case A: Resume an abandoned unfinished building
+    if (b.underConstruction) {
+      if (b.builderUnitId) {
+        const cur = getUnitById(sim, b.builderUnitId);
+        if (cur && cur.hp > 0 && cur.buildTargetId === b.id) {
+          return { ok: true, alreadyActive: true };
+        }
+        b.builderUnitId = null;
+      }
+      const builder = findAvailableBuilderVillager(sim, slot, b.x, b.y);
+      if (!builder) return { ok: false, reason: tr('err_no_villager') };
+      saveVillagerPrevTask(builder);
+      builder.assignedTask = null;
+      builder.targetBuildingId = null;
+      builder.targetTile = null;
+      builder.moveDest = null;
+      builder.buildTargetId = b.id;
+      builder.workTimer = 0;
+      builder.paused = false;
+      builder.state = 'moving_to_build';
+      b.builderUnitId = builder.id;
+      if (sim.selectedUnitId === builder.id) sim.selectedUnitId = null;
+      return { ok: true, builderId: builder.id };
+    }
+
+    // Case B: Repair a damaged completed building (10 HP/sec)
+    if (b.hp >= b.maxHp) return { ok: false, reason: tr('err_full_hp') };
+    if (b.repairerUnitId) {
+      const cur = getUnitById(sim, b.repairerUnitId);
+      if (cur && cur.hp > 0 && cur.buildTargetId === b.id && (cur.state === 'moving_to_repair' || cur.state === 'repairing')) {
+        return { ok: true, alreadyActive: true };
+      }
+      b.repairerUnitId = null;
+    }
+
+    const repairer = findAvailableBuilderVillager(sim, slot, b.x, b.y);
+    if (!repairer) return { ok: false, reason: tr('err_no_villager') };
+
+    saveVillagerPrevTask(repairer);
+    repairer.assignedTask = null;
+    repairer.targetBuildingId = null;
+    repairer.targetTile = null;
+    repairer.moveDest = null;
+    repairer.buildTargetId = b.id;
+    repairer.workTimer = 0;
+    repairer.paused = false;
+    repairer.state = 'moving_to_repair';
+    b.repairerUnitId = repairer.id;
+    if (sim.selectedUnitId === repairer.id) sim.selectedUnitId = null;
+
+    sim.floatingTexts.push({
+      x: b.x,
+      y: b.y - b.radius - 0.45,
+      text: tr('ft_repair_dispatched'),
+      color: '#9ae6b4',
+      age: 0,
+      duration: 1.4,
+    });
+    if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('command', { gain: 0.78 });
+    }
+    return { ok: true, builderId: repairer.id };
+  }
+
+  function commandMoveBuilding(sim, slot, buildingId, rawX, rawY) {
+    const b = getBuildingById(sim, buildingId);
+    if (!b || b.ownerSlot !== slot) return { ok: false, reason: 'Invalid building' };
+    if (b.underConstruction || b.relocating) return { ok: false, reason: tr('err_building_busy') };
+
+    const check = canPlaceBuilding(sim, slot, b.type, rawX, rawY, {
+      ignoreBuildingId: b.id,
+      skipCostCheck: true,
+      skipVillagerCheck: true,
+    });
+    if (!check.ok) return { ok: false, reason: check.reason };
+
+    const mover = findAvailableBuilderVillager(sim, slot, b.x, b.y);
+    if (!mover) return { ok: false, reason: tr('err_no_villager') };
+
+    // Release any villager currently working/training/repairing this building cleanly
+    for (const u of sim.units) {
+      if (u.id === mover.id || u.type !== 'villager') continue;
+      if (u.targetBuildingId === b.id) {
+        refundPendingTraining(sim, u);
+        u.targetBuildingId = null;
+        u.assignedTask = null;
+        u.state = 'idle';
+      }
+      if (u.buildTargetId === b.id) {
+        resumeVillagerPrevTask(sim, u);
+      }
+    }
+    b.repairerUnitId = null;
+    b.spawnQueue = 0;
+    b.spawnTimer = 0;
+
+    b.relocating = true;
+    b.relocateTarget = { x: check.x, y: check.y };
+    b.builderUnitId = mover.id;
+
+    saveVillagerPrevTask(mover);
+    mover.assignedTask = null;
+    mover.targetBuildingId = null;
+    mover.targetTile = null;
+    mover.moveDest = null;
+    mover.buildTargetId = b.id;
+    mover.workTimer = 0;
+    mover.paused = false;
+    mover.state = 'moving_to_dismantle';
+    if (sim.selectedUnitId === mover.id) sim.selectedUnitId = null;
+
+    sim.floatingTexts.push({
+      x: check.x,
+      y: check.y - b.radius - 0.45,
+      text: tr('ft_move_dispatched'),
+      color: '#90cdf4',
+      age: 0,
+      duration: 1.5,
+    });
+    if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('command', { gain: 0.8 });
+    }
+    return { ok: true, x: check.x, y: check.y, builderId: mover.id };
   }
 
   function queueVillagerAtBase(sim, baseId) {
     const base = getBuildingById(sim, baseId);
     if (!base || base.type !== 'base') return { ok: false, reason: 'Not a base' };
+    if (base.underConstruction || base.relocating) return { ok: false, reason: tr('err_building_busy') };
 
     const slot = base.ownerSlot;
     const pop = getPlayerPopulation(sim, slot);
@@ -872,6 +1204,7 @@ window.AOE_GAME_SIM = (function () {
 
     if (task === 'stop') {
       refundPendingTraining(sim, v);
+      clearVillagerBuilderRole(sim, v);
       v.assignedTask = null;
       v.targetTile = null;
       v.targetBuildingId = null;
@@ -893,6 +1226,7 @@ window.AOE_GAME_SIM = (function () {
       if (!target) return { ok: false, reason: 'None nearby' };
 
       refundPendingTraining(sim, v);
+      clearVillagerBuilderRole(sim, v);
       v.assignedTask = task;
       v.targetBuildingId = null;
       v.workTimer = 0;
@@ -921,6 +1255,7 @@ window.AOE_GAME_SIM = (function () {
       }
 
       refundPendingTraining(sim, v);
+      clearVillagerBuilderRole(sim, v);
       v.assignedTask = task;
       v.targetTile = null;
       v.targetBuildingId = building.id;
@@ -974,6 +1309,7 @@ window.AOE_GAME_SIM = (function () {
       }
 
       player.resources.iron -= targetDef.ironCost;
+      clearVillagerBuilderRole(sim, v);
       v.trainIronPaid = targetDef.ironCost;
       v.assignedTask = task;
       v.targetTile = null;
@@ -999,6 +1335,7 @@ window.AOE_GAME_SIM = (function () {
     if (isImpassable(sim.world, wx, wy)) return false;
 
     refundPendingTraining(sim, v);
+    clearVillagerBuilderRole(sim, v);
     v.assignedTask = null;
     v.targetTile = null;
     v.targetBuildingId = null;
@@ -1601,6 +1938,7 @@ window.AOE_GAME_SIM = (function () {
           isMountedArcher: Boolean(u.isMountedArcher),
           undead: Boolean(u.undead || u.undeadExpired),
         });
+        if (u.type === 'villager') clearVillagerBuilderRole(sim, u);
         if (sim.selectedUnitId === u.id) sim.selectedUnitId = null;
         sim.units.splice(i, 1);
         hudDirty = true;
@@ -1612,13 +1950,16 @@ window.AOE_GAME_SIM = (function () {
       const b = sim.buildings[i];
       if (b.hp <= 0) {
         if (sim.selectedBuildingId === b.id) sim.selectedBuildingId = null;
-        // Release any villagers working/training at this destroyed building
+        // Release any villagers working/training/building/repairing at this destroyed building
         for (const u of sim.units) {
           if (u.targetBuildingId === b.id) {
             refundPendingTraining(sim, u);
             u.targetBuildingId = null;
             u.assignedTask = null;
             u.state = 'idle';
+          }
+          if (u.buildTargetId === b.id) {
+            resumeVillagerPrevTask(sim, u);
           }
         }
         sim.floatingTexts.push({
@@ -1779,6 +2120,7 @@ window.AOE_GAME_SIM = (function () {
 
     // 3. Base Villager Spawning & Archer Tower Auto-Defense
     for (const b of sim.buildings) {
+      if (b.underConstruction || b.relocating) continue;
       if (b.type === 'archer_tower') {
         if (b.attackCooldownTimer > 0) {
           b.attackCooldownTimer = Math.max(0, b.attackCooldownTimer - clampedDt);
@@ -1969,6 +2311,170 @@ window.AOE_GAME_SIM = (function () {
       if (arrived) {
         v.moveDest = null;
         v.state = 'idle';
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (v.state === 'moving_to_build') {
+      const b = getBuildingById(sim, v.buildTargetId);
+      if (!b || !b.underConstruction) {
+        resumeVillagerPrevTask(sim, v);
+        return { worldDirty, hudDirty };
+      }
+      if (Math.hypot(b.x - v.x, b.y - v.y) <= b.radius + 1.15) {
+        v.state = 'constructing';
+        v.workTimer = 0;
+        v.facing = b.x >= v.x ? 1 : -1;
+      } else {
+        moveUnitToward(sim, world, v, b.x, b.y, dt);
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (v.state === 'constructing') {
+      const b = getBuildingById(sim, v.buildTargetId);
+      if (!b || !b.underConstruction) {
+        resumeVillagerPrevTask(sim, v);
+        return { worldDirty, hudDirty };
+      }
+      const dur = b.buildDuration || BUILDING_CONSTRUCTION_TIME;
+      b.buildProgress = Math.min(dur, (b.buildProgress || 0) + dt);
+      const goalHp = b.targetHp || b.maxHp;
+      const startHp = Math.max(20, Math.round(goalHp * (b.wasRelocated ? 0.25 : 0.15)));
+      const hpRate = Math.max(0, (goalHp - startHp) / dur);
+      b.hp = Math.min(goalHp, b.hp + hpRate * dt);
+      v.workTimer = (v.workTimer || 0) + dt;
+      v.facing = b.x >= v.x ? 1 : -1;
+      if (v.workTimer >= 0.72) {
+        v.workTimer = 0;
+        pushVisualEvent(sim, { kind: 'chips', x: b.x, y: b.y, color: '#f2d586' });
+      }
+      if (b.buildProgress >= dur) {
+        b.underConstruction = false;
+        b.relocating = false;
+        b.relocateTarget = null;
+        b.builderUnitId = null;
+        b.hp = Math.min(b.maxHp, Math.max(b.hp, Math.round(goalHp)));
+        const wasMoved = Boolean(b.wasRelocated);
+        b.wasRelocated = false;
+        if (arePlayersAllied(sim, b.ownerSlot, sim.localSlot || 1)) {
+          revealCircle(world, Math.floor(b.x), Math.floor(b.y), 12);
+        }
+        const def = getBuildingDef(b.type);
+        sim.floatingTexts.push({
+          x: b.x,
+          y: b.y - b.radius - 0.5,
+          text: wasMoved
+            ? tr('ft_moved', { name: bName(b.type, def ? def.name : b.type) })
+            : tr('ft_built', { name: bName(b.type, def ? def.name : b.type) }),
+          color: '#f2d586',
+          age: 0,
+          duration: 1.6,
+        });
+        if (window.AOE_AUDIO && b.ownerSlot === (sim.localSlot || 1)) {
+          window.AOE_AUDIO.play('build');
+        }
+        resumeVillagerPrevTask(sim, v);
+        worldDirty = true;
+        hudDirty = true;
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (v.state === 'moving_to_repair') {
+      const b = getBuildingById(sim, v.buildTargetId);
+      if (!b || b.hp >= b.maxHp || b.underConstruction || b.relocating) {
+        if (b && b.repairerUnitId === v.id) b.repairerUnitId = null;
+        resumeVillagerPrevTask(sim, v);
+        return { worldDirty, hudDirty };
+      }
+      if (Math.hypot(b.x - v.x, b.y - v.y) <= b.radius + 1.15) {
+        v.state = 'repairing';
+        v.workTimer = 0;
+        v.facing = b.x >= v.x ? 1 : -1;
+      } else {
+        moveUnitToward(sim, world, v, b.x, b.y, dt);
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (v.state === 'repairing') {
+      const b = getBuildingById(sim, v.buildTargetId);
+      if (!b || b.underConstruction || b.relocating) {
+        if (b && b.repairerUnitId === v.id) b.repairerUnitId = null;
+        resumeVillagerPrevTask(sim, v);
+        return { worldDirty, hudDirty };
+      }
+      b.hp = Math.min(b.maxHp, b.hp + BUILDING_REPAIR_HP_PER_SEC * dt);
+      v.workTimer = (v.workTimer || 0) + dt;
+      v.facing = b.x >= v.x ? 1 : -1;
+      if (v.workTimer >= 0.85) {
+        v.workTimer = 0;
+        pushVisualEvent(sim, { kind: 'chips', x: b.x, y: b.y, color: '#9ae6b4' });
+      }
+      if (b.hp >= b.maxHp) {
+        b.hp = b.maxHp;
+        b.repairerUnitId = null;
+        const def = getBuildingDef(b.type);
+        sim.floatingTexts.push({
+          x: b.x,
+          y: b.y - b.radius - 0.5,
+          text: tr('ft_repaired', { name: bName(b.type, def ? def.name : b.type) }),
+          color: '#9ae6b4',
+          age: 0,
+          duration: 1.5,
+        });
+        if (window.AOE_AUDIO && b.ownerSlot === (sim.localSlot || 1)) {
+          window.AOE_AUDIO.play('build', { gain: 0.72 });
+        }
+        resumeVillagerPrevTask(sim, v);
+        hudDirty = true;
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (v.state === 'moving_to_dismantle') {
+      const b = getBuildingById(sim, v.buildTargetId);
+      if (!b || !b.relocating || !b.relocateTarget) {
+        if (b && b.builderUnitId === v.id) {
+          b.builderUnitId = null;
+          b.relocating = false;
+          b.relocateTarget = null;
+        }
+        resumeVillagerPrevTask(sim, v);
+        return { worldDirty, hudDirty };
+      }
+      if (Math.hypot(b.x - v.x, b.y - v.y) <= b.radius + 1.15) {
+        const dest = b.relocateTarget;
+        const recheck = canPlaceBuilding(sim, b.ownerSlot, b.type, dest.x, dest.y, {
+          ignoreBuildingId: b.id,
+          skipCostCheck: true,
+          skipVillagerCheck: true,
+        });
+        if (!recheck.ok) {
+          b.relocating = false;
+          b.relocateTarget = null;
+          b.builderUnitId = null;
+          resumeVillagerPrevTask(sim, v);
+          return { worldDirty, hudDirty };
+        }
+        clearBuildingFootprint(sim, recheck.x, recheck.y, b.radius);
+        const savedHp = Math.max(20, Math.min(b.maxHp, b.hp));
+        b.x = recheck.x;
+        b.y = recheck.y;
+        b.targetHp = savedHp;
+        b.hp = Math.max(20, Math.round(savedHp * 0.25));
+        b.underConstruction = true;
+        b.buildProgress = 0;
+        b.buildDuration = BUILDING_RELOCATE_TIME;
+        b.wasRelocated = true;
+        b.relocateTarget = null;
+        v.state = 'moving_to_build';
+        v.workTimer = 0;
+        worldDirty = true;
+        hudDirty = true;
+      } else {
+        moveUnitToward(sim, world, v, b.x, b.y, dt);
       }
       return { worldDirty, hudDirty };
     }
@@ -2350,6 +2856,22 @@ window.AOE_GAME_SIM = (function () {
       const rate = isChina ? 2 : 1;
       return `${prefix}${tr('st_mining', { rate })}`;
     }
+    if (u.state === 'moving_to_build' || u.state === 'constructing') {
+      const b = getBuildingById(sim, u.buildTargetId);
+      const bLbl = b ? bName(b.type, getBuildingDef(b.type)?.name || b.type) : '';
+      const rem = b ? Math.max(0, (b.buildDuration || BUILDING_CONSTRUCTION_TIME) - (b.buildProgress || 0)).toFixed(1) : '0.0';
+      return `${prefix}${u.state === 'constructing' ? tr('st_building', { name: bLbl, rem }) : tr('st_walking_build', { name: bLbl })}`;
+    }
+    if (u.state === 'moving_to_repair' || u.state === 'repairing') {
+      const b = getBuildingById(sim, u.buildTargetId);
+      const bLbl = b ? bName(b.type, getBuildingDef(b.type)?.name || b.type) : '';
+      return `${prefix}${u.state === 'repairing' ? tr('st_repairing', { name: bLbl }) : tr('st_walking_repair', { name: bLbl })}`;
+    }
+    if (u.state === 'moving_to_dismantle') {
+      const b = getBuildingById(sim, u.buildTargetId);
+      const bLbl = b ? bName(b.type, getBuildingDef(b.type)?.name || b.type) : '';
+      return `${prefix}${tr('st_moving_building', { name: bLbl })}`;
+    }
     if (u.state === 'training') {
       const rem = Math.max(0, u.trainDuration - u.trainTimer).toFixed(1);
       const spec = TRAIN_TASK_MAP[u.assignedTask];
@@ -2374,6 +2896,12 @@ window.AOE_GAME_SIM = (function () {
     switch (action) {
       case 'place_building':
         return placeBuilding(sim, senderSlot, data.typeId, Number(data.x), Number(data.y));
+
+      case 'repair_building':
+        return commandRepairBuilding(sim, senderSlot, data.buildingId);
+
+      case 'move_building':
+        return commandMoveBuilding(sim, senderSlot, data.buildingId, Number(data.x), Number(data.y));
 
       case 'queue_villager': {
         const b = getBuildingById(sim, data.buildingId);
@@ -2514,6 +3042,12 @@ window.AOE_GAME_SIM = (function () {
         sq: b.spawnQueue || 0,
         st: r2(b.spawnTimer || 0),
         fa: b.facing || 1,
+        uc: b.underConstruction ? 1 : 0,
+        bp: b.underConstruction ? r2(b.buildProgress || 0) : 0,
+        bd: b.underConstruction ? b.buildDuration || BUILDING_CONSTRUCTION_TIME : 0,
+        rl: b.relocating ? 1 : 0,
+        rp: b.repairerUnitId ? 1 : 0,
+        bi: b.builderUnitId ? 1 : 0,
       })),
       u: sim.units.map((u) => ({
         id: u.id,
@@ -2619,6 +3153,12 @@ window.AOE_GAME_SIM = (function () {
           spawnQueue: bs.sq,
           spawnTimer: bs.st,
           facing: bs.fa,
+          underConstruction: Boolean(bs.uc),
+          buildProgress: bs.bp || 0,
+          buildDuration: bs.bd || BUILDING_CONSTRUCTION_TIME,
+          relocating: Boolean(bs.rl),
+          repairerUnitId: bs.rp ? 'remote' : null,
+          builderUnitId: bs.bi ? 'remote' : null,
         };
       });
     }
@@ -2704,6 +3244,9 @@ window.AOE_GAME_SIM = (function () {
     GATHER_DURATION,
     YIELD_PER_HARVEST,
     BASE_VILLAGER_SPAWN_TIME,
+    BUILDING_CONSTRUCTION_TIME,
+    BUILDING_RELOCATE_TIME,
+    BUILDING_REPAIR_HP_PER_SEC,
     FARM_CYCLE_SECONDS,
     UPKEEP_INTERVAL,
     MAX_POP_CAP,
@@ -2734,6 +3277,10 @@ window.AOE_GAME_SIM = (function () {
     snapBuildingPos,
     canPlaceBuilding,
     placeBuilding,
+    commandRepairBuilding,
+    commandMoveBuilding,
+    findAvailableBuilderVillager,
+    countAvailableBuilderVillagers,
     queueVillagerAtBase,
     hasNearbyResource,
     selectUnit,

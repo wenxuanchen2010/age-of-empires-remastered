@@ -154,6 +154,8 @@ window.AOE_MAP_VIEW = (function () {
   let elBpopStatus = null;
   let elBpopActions = null;
   let btnBpopAddVillager = null;
+  let btnBpopRepair = null;
+  let btnBpopMove = null;
 
   // Troop popup
   let elTroopPopup = null;
@@ -230,6 +232,7 @@ window.AOE_MAP_VIEW = (function () {
   let baseTilePx = 22;
 
   let placingBuildingType = null; // null | building id
+  let relocatingBuildingId = null; // null | existing building id being moved
   let multiPlaceMode = false; // tablet toggle equivalent of Shift+click multi-build
   let boxSelectMode = false; // tablet toggle equivalent of right-click box-drag
   let movingVillagerId = null; // null | unit id waiting for a click-to-go/attack destination
@@ -320,6 +323,8 @@ window.AOE_MAP_VIEW = (function () {
     elBpopStatus = document.getElementById('bpop-status');
     elBpopActions = document.getElementById('bpop-actions');
     btnBpopAddVillager = document.getElementById('bpop-add-villager');
+    btnBpopRepair = document.getElementById('bpop-repair');
+    btnBpopMove = document.getElementById('bpop-move');
 
     elTroopPopup = document.getElementById('troop-popup');
     elTpopTitle = document.getElementById('tpop-title');
@@ -427,13 +432,18 @@ window.AOE_MAP_VIEW = (function () {
     window.addEventListener('mouseup', blockBrowserNavMouse, true);
     window.addEventListener('auxclick', blockBrowserNavMouse, true);
 
-    // Prevent accidental horizontal trackpad swipe-back over HUD elements during gameplay
+    // Prevent accidental horizontal trackpad swipe-back while allowing vertical scroll inside scrollable popups/menus
     elGameScreen.addEventListener(
       'wheel',
       (e) => {
         if (!isActive) return;
-        const inBuildScroll = elBuildMenu && elBuildMenu.contains(e.target);
-        if (Math.abs(e.deltaX) > 0 || !inBuildScroll) {
+        const inScrollable =
+          (elBuildMenu && elBuildMenu.contains(e.target)) ||
+          (elVillagerPopup && elVillagerPopup.contains(e.target)) ||
+          (elBasePopup && elBasePopup.contains(e.target)) ||
+          (elTroopPopup && elTroopPopup.contains(e.target)) ||
+          (elSquadPanel && elSquadPanel.contains(e.target));
+        if (Math.abs(e.deltaX) > 0 || !inScrollable) {
           if (e.target !== worldCanvas) e.preventDefault();
         }
       },
@@ -836,7 +846,7 @@ window.AOE_MAP_VIEW = (function () {
     bindVillagerBtn(btnVpopTrainPriest, 'train_priest');
     bindVillagerBtn(btnVpopStop, 'stop');
 
-    // Base popup button
+    // Building popup buttons (Add Villager / Repair / Move)
     btnBpopAddVillager.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!sim || !sim.selectedBuildingId) return;
@@ -850,6 +860,44 @@ window.AOE_MAP_VIEW = (function () {
         updateHudCounters();
       }
     });
+
+    if (btnBpopRepair) {
+      btnBpopRepair.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!sim || !sim.selectedBuildingId) return;
+        const b = SIM.getBuildingById(sim, sim.selectedBuildingId);
+        if (!b || b.ownerSlot !== mySlot) return;
+        if (netMode === 'guest') {
+          window.AOE_NET.sendCommand('repair_building', { buildingId: b.id });
+          return;
+        }
+        const res = SIM.commandRepairBuilding(sim, mySlot, b.id);
+        if (res.ok) {
+          refreshBasePopup();
+          updateHudCounters();
+        } else if (res.reason) {
+          sim.floatingTexts.push({
+            x: b.x,
+            y: b.y - b.radius - 0.5,
+            text: res.reason,
+            color: '#ff8a7a',
+            age: 0,
+            duration: 1.4,
+          });
+          if (window.AOE_AUDIO) window.AOE_AUDIO.play('error');
+        }
+      });
+    }
+
+    if (btnBpopMove) {
+      btnBpopMove.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!sim || !sim.selectedBuildingId) return;
+        const b = SIM.getBuildingById(sim, sim.selectedBuildingId);
+        if (!b || b.ownerSlot !== mySlot || b.underConstruction || b.relocating) return;
+        startRelocateBuilding(b);
+      });
+    }
 
     // Troop popup buttons (Go = move & fight anything seen; Attack = ignore all until destination)
     btnTpopGo.addEventListener('click', (e) => {
@@ -1049,12 +1097,62 @@ window.AOE_MAP_VIEW = (function () {
       return;
     }
     const snapped = SIM.snapBuildingPos(placingBuildingType, hoverWorld.x, hoverWorld.y);
-    const check = SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y);
+    const check = relocatingBuildingId
+      ? SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y, {
+          ignoreBuildingId: relocatingBuildingId,
+          skipCostCheck: true,
+          skipVillagerCheck: true,
+        })
+      : SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y);
     btnConfirmPlace.disabled = !check.ok;
   }
 
   function executePlaceAt(typeToPlace, tx, ty, keepOpen) {
     if (!sim || !typeToPlace) return;
+
+    // Relocate existing building mode (5s rebuild by dispatched villager)
+    if (relocatingBuildingId) {
+      const targetBid = relocatingBuildingId;
+      if (netMode === 'guest') {
+        const check = SIM.canPlaceBuilding(sim, mySlot, typeToPlace, tx, ty, {
+          ignoreBuildingId: targetBid,
+          skipCostCheck: true,
+          skipVillagerCheck: true,
+        });
+        if (check.ok) {
+          window.AOE_NET.sendCommand('move_building', { buildingId: targetBid, x: check.x, y: check.y });
+          cancelPlacement();
+        } else {
+          sim.floatingTexts.push({
+            x: tx,
+            y: ty - 0.6,
+            text: check.reason,
+            color: '#ff8a7a',
+            age: 0,
+            duration: 1.4,
+          });
+        }
+        return;
+      }
+
+      const res = SIM.commandMoveBuilding(sim, mySlot, targetBid, tx, ty);
+      if (res.ok) {
+        cancelPlacement();
+        updateHudCounters();
+      } else {
+        sim.floatingTexts.push({
+          x: tx,
+          y: ty - 0.6,
+          text: res.reason,
+          color: '#ff8a7a',
+          age: 0,
+          duration: 1.4,
+        });
+        if (window.AOE_AUDIO) window.AOE_AUDIO.play('error');
+      }
+      return;
+    }
+
     if (netMode === 'guest') {
       const check = SIM.canPlaceBuilding(sim, mySlot, typeToPlace, tx, ty);
       if (check.ok) {
@@ -1082,7 +1180,8 @@ window.AOE_MAP_VIEW = (function () {
         def &&
         me &&
         me.resources.wood >= (def.woodCost || 0) &&
-        me.resources.iron >= (def.ironCost || 0);
+        me.resources.iron >= (def.ironCost || 0) &&
+        SIM.countAvailableBuilderVillagers(sim, mySlot) > 0;
       if (!canPlaceAnother) {
         cancelPlacement();
       } else {
@@ -1103,6 +1202,7 @@ window.AOE_MAP_VIEW = (function () {
         age: 0,
         duration: 1.4,
       });
+      if (window.AOE_AUDIO) window.AOE_AUDIO.play('error');
     }
   }
 
@@ -1228,6 +1328,42 @@ window.AOE_MAP_VIEW = (function () {
     worldCanvas.style.cursor = 'crosshair';
   }
 
+  function startRelocateBuilding(building) {
+    if (!building) return;
+    const def = SIM.getBuildingDef(building.type);
+    if (!def) return;
+    cancelActiveMode();
+    SIM.deselectAll(sim);
+    hideAllPopups();
+    refreshSquadUI();
+    closeBuildMenu();
+    relocatingBuildingId = building.id;
+    placingBuildingType = building.type;
+    multiPlaceMode = false;
+    const isTouch =
+      lastPointerType === 'touch' ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+
+    hoverWorld.x = building.x + def.radius * 2 + 1;
+    hoverWorld.y = building.y;
+    hoverWorld.valid = true;
+
+    const bName = I18N ? I18N.buildingName(def.id) : def.name;
+    elPlacementText.textContent = isTouch
+      ? t('touch_move_building_banner', { name: bName })
+      : t('move_building_banner', { name: bName });
+
+    if (btnConfirmPlace) {
+      btnConfirmPlace.classList.remove('hidden');
+      updateTouchPlaceConfirmState();
+    }
+    if (btnMultiPlace) {
+      btnMultiPlace.classList.add('hidden');
+    }
+    elPlacementBanner.classList.remove('hidden');
+    worldCanvas.style.cursor = 'crosshair';
+  }
+
   function startUnitGoMode(u, mode = 'go') {
     cancelActiveMode();
     closeBuildMenu();
@@ -1284,6 +1420,7 @@ window.AOE_MAP_VIEW = (function () {
       SIM.deselectAll(sim);
     }
     placingBuildingType = null;
+    relocatingBuildingId = null;
     multiPlaceMode = false;
     boxSelectMode = false;
     isDraggingBuildGhost = false;
@@ -1923,16 +2060,28 @@ window.AOE_MAP_VIEW = (function () {
     const def = SIM.getBuildingDef(b.type);
     const owner = SIM.getPlayerBySlot(sim, b.ownerSlot);
     const ownerLabel = owner ? owner.name : t('empire');
-    const isOwnBase = b.type === 'base' && b.ownerSlot === mySlot;
+    const isOwn = b.ownerSlot === mySlot;
+    const isOwnBase = b.type === 'base' && isOwn;
+    const isConstructing = Boolean(b.underConstruction);
+    const isRelocating = Boolean(b.relocating && !b.underConstruction);
+    const isRepairing = Boolean(b.repairerUnitId);
 
     elBpopTitle.textContent = I18N ? I18N.buildingName(b.type) : def ? def.name : b.type;
     elBpopHp.textContent = `${Math.ceil(b.hp)}/${b.maxHp} HP`;
 
-    if (isOwnBase) {
+    if (isConstructing) {
+      const dur = b.buildDuration || SIM.BUILDING_CONSTRUCTION_TIME;
+      const rem = Math.max(0, dur - (b.buildProgress || 0)).toFixed(1);
+      const pct = Math.min(100, Math.round(((b.buildProgress || 0) / dur) * 100));
+      elBpopStatus.textContent = b.builderUnitId
+        ? t('bpop_building_progress', { owner: ownerLabel, pct, rem })
+        : t('bpop_building_stalled', { owner: ownerLabel, pct });
+    } else if (isRelocating) {
+      elBpopStatus.textContent = t('bpop_relocating', { owner: ownerLabel });
+    } else if (isOwnBase) {
       const pop = SIM.getPlayerPopulation(sim, mySlot);
       const pending = SIM.getPendingVillagerSpawns(sim, mySlot) + SIM.getPendingTrainPopIncrease(sim, mySlot);
       const cap = SIM.getPlayerPopCap(sim, mySlot);
-      const atCap = pop + pending + 1 > cap;
 
       if (b.spawnQueue > 0) {
         const rem = Math.max(0, SIM.BASE_VILLAGER_SPAWN_TIME - b.spawnTimer).toFixed(1);
@@ -1940,12 +2089,9 @@ window.AOE_MAP_VIEW = (function () {
       } else {
         elBpopStatus.textContent = t('base_pop_status', { owner: ownerLabel, pop, cap });
       }
-
-      elBpopActions.classList.remove('hidden');
-      btnBpopAddVillager.disabled = atCap;
-      btnBpopAddVillager.querySelector('small').textContent = atCap
-        ? t('cap_reached', { cap })
-        : `5s · 1 ${t('pop_short')}`;
+      if (isRepairing) {
+        elBpopStatus.textContent += ` · ${t('bpop_repairing_tag')}`;
+      }
     } else {
       const ownerSocId = SIM.getPlayerSocietyId(sim, b.ownerSlot);
       let extra = def ? getBuildingSummaryForSociety(def, ownerSocId) : '';
@@ -1967,7 +2113,72 @@ window.AOE_MAP_VIEW = (function () {
         const effRange = SIM.getTowerEffectiveRange(world, b);
         extra = t('tower_stats', { dmg: def.attack, range: effRange.toFixed(1) });
       }
+      if (isRepairing) {
+        extra = `${t('bpop_repairing_tag')} · ${extra}`;
+      }
       elBpopStatus.textContent = `${ownerLabel} · ${extra}`;
+    }
+
+    if (isOwn) {
+      elBpopActions.classList.remove('hidden');
+
+      // 1. Add Villager (completed Base only)
+      if (isOwnBase && !isConstructing && !isRelocating) {
+        const pop = SIM.getPlayerPopulation(sim, mySlot);
+        const pending = SIM.getPendingVillagerSpawns(sim, mySlot) + SIM.getPendingTrainPopIncrease(sim, mySlot);
+        const cap = SIM.getPlayerPopCap(sim, mySlot);
+        const atCap = pop + pending + 1 > cap;
+        btnBpopAddVillager.classList.remove('hidden');
+        btnBpopAddVillager.disabled = atCap;
+        btnBpopAddVillager.querySelector('small').textContent = atCap
+          ? t('cap_reached', { cap })
+          : `5s · 1 ${t('pop_short')}`;
+      } else {
+        btnBpopAddVillager.classList.add('hidden');
+      }
+
+      // 2. Repair / Resume Build button
+      if (btnBpopRepair) {
+        const canResume = isConstructing && !b.builderUnitId;
+        const needsRepair = !isConstructing && !isRelocating && b.hp < b.maxHp;
+        const showRepair = !isRelocating;
+        btnBpopRepair.classList.toggle('hidden', !showRepair);
+        const labelSpan = btnBpopRepair.querySelector('span');
+        const smallEl = btnBpopRepair.querySelector('small');
+        if (canResume) {
+          if (labelSpan) labelSpan.textContent = t('resume_build');
+          if (smallEl) smallEl.textContent = t('send_villager');
+          btnBpopRepair.disabled = false;
+        } else if (isConstructing) {
+          if (labelSpan) labelSpan.textContent = t('repair_building');
+          if (smallEl) smallEl.textContent = t('building_in_progress');
+          btnBpopRepair.disabled = true;
+        } else if (isRepairing) {
+          if (labelSpan) labelSpan.textContent = t('repair_building');
+          if (smallEl) smallEl.textContent = t('bpop_repairing_tag');
+          btnBpopRepair.disabled = true;
+        } else if (needsRepair) {
+          if (labelSpan) labelSpan.textContent = t('repair_building');
+          if (smallEl) smallEl.textContent = '+10 HP/s';
+          btnBpopRepair.disabled = false;
+        } else {
+          if (labelSpan) labelSpan.textContent = t('repair_building');
+          if (smallEl) smallEl.textContent = t('full_hp');
+          btnBpopRepair.disabled = true;
+        }
+      }
+
+      // 3. Move / Relocate Building button (5s rebuild at new spot)
+      if (btnBpopMove) {
+        btnBpopMove.classList.remove('hidden');
+        const canMove = !isConstructing && !isRelocating;
+        btnBpopMove.disabled = !canMove;
+        const moveSmall = btnBpopMove.querySelector('small');
+        if (moveSmall) {
+          moveSmall.textContent = isRelocating ? t('relocating_short') : '5s';
+        }
+      }
+    } else {
       elBpopActions.classList.add('hidden');
     }
   }
@@ -2059,9 +2270,10 @@ window.AOE_MAP_VIEW = (function () {
     if (!popupEl) return;
 
     const pos = tileToScreen(wx, wy);
-    const popW = popupEl.offsetWidth || 214;
-    const popH = popupEl.offsetHeight || 220;
-    const pad = 14;
+    const popW = Math.min(popupEl.offsetWidth || 224, window.innerWidth - 24);
+    const popH = Math.min(popupEl.offsetHeight || 220, window.innerHeight - 76);
+    const pad = 12;
+    const minTop = window.innerWidth <= 900 ? 60 : 66;
 
     let left = pos.x + 26;
     let top = pos.y - popH * 0.45;
@@ -2070,7 +2282,7 @@ window.AOE_MAP_VIEW = (function () {
       left = pos.x - popW - 26;
     }
     left = Math.max(pad, Math.min(window.innerWidth - popW - pad, left));
-    top = Math.max(66, Math.min(window.innerHeight - popH - pad, top));
+    top = Math.max(minTop, Math.min(window.innerHeight - popH - pad, top));
 
     popupEl.style.left = `${Math.round(left)}px`;
     popupEl.style.top = `${Math.round(top)}px`;
@@ -3782,6 +3994,7 @@ window.AOE_MAP_VIEW = (function () {
         fogEnabled,
         mySlot,
         placingBuildingType,
+        relocatingBuildingId,
         hoverWorld,
         isBoxSelecting,
         boxStartScreen,

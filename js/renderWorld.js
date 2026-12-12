@@ -355,8 +355,18 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.restore();
     }
 
-    // 2. Active Production / Training Warm Ground Halo
-    if (isProducing) {
+    // 2. Active Production / Repair Ground Halo
+    if (b.repairerUnitId && !b.underConstruction) {
+      const glow = 0.32 + Math.sin(sim.elapsed * 6.5) * 0.14;
+      ctx.save();
+      ctx.strokeStyle = `rgba(104, 211, 145, ${glow + 0.35})`;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.ellipse(bx, by + half * 0.12, half * 1.15, half * 0.7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (isProducing && !b.underConstruction) {
       const glow = 0.22 + Math.sin(sim.elapsed * 6.5) * 0.1;
       ctx.save();
       ctx.strokeStyle = `rgba(246, 224, 94, ${glow + 0.35})`;
@@ -367,20 +377,77 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.restore();
     }
 
-    // 3. Cached 2.5D Supersampled Building Sprite
-    const spr = SPR.getBuildingSprite(b.type, colorHex, dmgTier);
+    // 3. Cached 2.5D Supersampled Building Sprite (or Rising Scaffolding Construction Site)
+    const spr = SPR.getBuildingSprite(b.type, colorHex, b.underConstruction ? 0 : dmgTier);
     const dw = spr.canvas.width * scale;
     const dh = spr.canvas.height * scale;
-    ctx.drawImage(spr.canvas, bx - spr.anchorX * scale, by - spr.anchorY * scale, dw, dh);
+    const drawLeft = bx - spr.anchorX * scale;
+    const drawTop = by - spr.anchorY * scale;
 
-    // 4. Live Waving Faction Pennants (accelerate during active training/spawning)
+    if (b.underConstruction) {
+      const dur = b.buildDuration || 10;
+      const pct = Math.max(0, Math.min(1, (b.buildProgress || 0) / dur));
+      const revealPct = 0.18 + pct * 0.82;
+
+      // Ground blueprint foundation & corner stakes
+      ctx.save();
+      ctx.fillStyle = 'rgba(139, 105, 58, 0.28)';
+      ctx.strokeStyle = '#f2d586';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.fillRect(bx - half, by - half * 0.7, half * 2, half * 1.4);
+      ctx.strokeRect(bx - half, by - half * 0.7, half * 2, half * 1.4);
+      ctx.restore();
+
+      // Rising clipped 2.5D sprite from bottom up
+      ctx.save();
+      const clipTop = drawTop + dh * (1 - revealPct);
+      ctx.beginPath();
+      ctx.rect(drawLeft - 4, clipTop, dw + 8, dh - (clipTop - drawTop) + 4);
+      ctx.clip();
+      ctx.globalAlpha = 0.48 + pct * 0.52;
+      ctx.drawImage(spr.canvas, drawLeft, drawTop, dw, dh);
+      ctx.restore();
+
+      // Wooden construction scaffolding cross-beams
+      ctx.save();
+      ctx.strokeStyle = 'rgba(196, 152, 88, 0.85)';
+      ctx.lineWidth = Math.max(1.4, tilePx * 0.065);
+      const scTop = by - half * 0.75;
+      const scBot = by + half * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(bx - half * 0.85, scBot);
+      ctx.lineTo(bx - half * 0.85, scTop);
+      ctx.moveTo(bx + half * 0.85, scBot);
+      ctx.lineTo(bx + half * 0.85, scTop);
+      ctx.moveTo(bx - half * 0.85, scTop + (scBot - scTop) * 0.35);
+      ctx.lineTo(bx + half * 0.85, scTop + (scBot - scTop) * 0.35);
+      ctx.moveTo(bx - half * 0.85, scBot);
+      ctx.lineTo(bx + half * 0.85, scTop + (scBot - scTop) * 0.35);
+      ctx.stroke();
+      ctx.restore();
+
+      // Golden construction progress bar
+      const bw = Math.max(38, half * 1.7);
+      const barY = by + half + tilePx * 0.32;
+      ctx.fillStyle = 'rgba(14, 12, 9, 0.9)';
+      ctx.fillRect(bx - bw / 2 - 1, barY - 1, bw + 2, 7);
+      ctx.fillStyle = b.wasRelocated ? '#63b3ed' : '#f2d586';
+      ctx.fillRect(bx - bw / 2, barY, bw * pct, 5);
+    } else {
+      ctx.drawImage(spr.canvas, drawLeft, drawTop, dw, dh);
+    }
+
+    // 4. Live Waving Faction Pennants (accelerate during active training/spawning; hidden during build)
     const flagScale = tilePx / 24;
-    if (b.type === 'base') {
-      drawWavingFlag(ctx, bx, by - tilePx * 2.02, colorHex, sim.elapsed, isProducing, flagScale * 1.15);
-    } else if (b.type === 'archer_tower') {
-      drawWavingFlag(ctx, bx - tilePx * 0.44, by - tilePx * 2.26, colorHex, sim.elapsed, false, flagScale * 0.85);
-    } else if (b.type === 'training_grounds' || b.type === 'cart_grounds' || b.type === 'agoge') {
-      drawWavingFlag(ctx, bx + tilePx * 0.72, by - tilePx * 1.15, colorHex, sim.elapsed, isProducing, flagScale * 0.85);
+    if (!b.underConstruction) {
+      if (b.type === 'base') {
+        drawWavingFlag(ctx, bx, by - tilePx * 2.02, colorHex, sim.elapsed, isProducing, flagScale * 1.15);
+      } else if (b.type === 'archer_tower') {
+        drawWavingFlag(ctx, bx - tilePx * 0.44, by - tilePx * 2.26, colorHex, sim.elapsed, false, flagScale * 0.85);
+      } else if (b.type === 'training_grounds' || b.type === 'cart_grounds' || b.type === 'agoge') {
+        drawWavingFlag(ctx, bx + tilePx * 0.72, by - tilePx * 1.15, colorHex, sim.elapsed, isProducing, flagScale * 0.85);
+      }
     }
 
     // 5. Base Owner Nameplate
@@ -724,13 +791,43 @@ window.AOE_RENDER_WORLD = (function () {
     }
 
     // -----------------------------------------------------------------------
-    // PASS 3: BUILDING PLACEMENT GHOST PREVIEW (ON GROUND PLANE)
+    // PASS 3: BUILDING PLACEMENT & RELOCATE GHOST PREVIEW (ON GROUND PLANE)
     // -----------------------------------------------------------------------
+    // Draw dashed relocate vectors for any player buildings currently being moved
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (!b.relocating || !b.relocateTarget || b.ownerSlot !== mySlot) continue;
+      const sx1 = originX + b.x * tilePx;
+      const sy1 = originY + b.y * tilePx;
+      const sx2 = originX + b.relocateTarget.x * tilePx;
+      const sy2 = originY + b.relocateTarget.y * tilePx;
+      const halfB = b.radius * tilePx;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(144, 205, 244, 0.85)';
+      ctx.fillStyle = 'rgba(99, 179, 237, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(sx1, sy1);
+      ctx.lineTo(sx2, sy2);
+      ctx.stroke();
+      ctx.fillRect(sx2 - halfB, sy2 - halfB, halfB * 2, halfB * 2);
+      ctx.strokeRect(sx2 - halfB, sy2 - halfB, halfB * 2, halfB * 2);
+      ctx.restore();
+    }
+
+    const relocatingId = params.relocatingBuildingId || null;
     if (placingBuildingType && hoverWorld && hoverWorld.valid) {
       const def = SIM.getBuildingDef(placingBuildingType);
       if (def) {
         const snapped = SIM.snapBuildingPos(placingBuildingType, hoverWorld.x, hoverWorld.y);
-        const check = SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y);
+        const check = relocatingId
+          ? SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y, {
+              ignoreBuildingId: relocatingId,
+              skipCostCheck: true,
+              skipVillagerCheck: true,
+            })
+          : SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y);
         const gx = originX + snapped.x * tilePx;
         const gy = originY + snapped.y * tilePx;
         const half = def.radius * tilePx;

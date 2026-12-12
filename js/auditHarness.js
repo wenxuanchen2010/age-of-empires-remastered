@@ -1018,6 +1018,225 @@
     `;
   }
 
+  async function runBuilderAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { UNIT_TYPES } = window.AOE_DATA;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const config = make10PlayerConfig('small', 'plains');
+    config.playerCount = 2;
+    config.players = config.players.slice(0, 2);
+
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 888999 });
+    await wait(280);
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    sim._auditNoGameOver = true;
+    sim.ai = null;
+    const p1 = SIM.getPlayerBySlot(sim, 1);
+    p1.resources.wood = 2000;
+    p1.resources.iron = 500;
+    p1.resources.food = 500;
+    const base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    flattenPatch(world, base.x, base.y, 18, 18);
+
+    // 1. Mobile Build Menu Scrollability Check
+    document.getElementById('btn-open-build').click();
+    await wait(120);
+    const buildMenuEl = document.getElementById('build-menu');
+    const buildListEl = document.getElementById('build-list');
+    const bmRect = buildMenuEl.getBoundingClientRect();
+    const blStyle = getComputedStyle(buildListEl);
+    buildListEl.scrollTop = 999;
+    await wait(40);
+    const buildMenuFits = bmRect.bottom <= window.innerHeight + 2 && bmRect.right <= window.innerWidth + 2;
+    const buildMenuScrollOk =
+      buildMenuFits &&
+      (blStyle.overflowY === 'auto' || blStyle.overflowY === 'scroll') &&
+      (buildListEl.scrollHeight <= buildListEl.clientHeight || buildListEl.scrollTop > 0);
+    document.getElementById('btn-build-back').click();
+    await wait(80);
+
+    // 2. Setup 3 Villagers: vIdle (idle), vMiner (mine), vFarmer (farm) + completed Mine & Farm
+    sim.units = sim.units.filter((u) => u.ownerSlot !== 1);
+    const makeFinishedBuilding = (type, x, y) => {
+      const def = SIM.getBuildingDef(type);
+      const b = {
+        id: `b${sim.nextBuildingId++}`,
+        type,
+        ownerSlot: 1,
+        x,
+        y,
+        radius: def.radius,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        targetHp: def.maxHp,
+        spawnQueue: 0,
+        spawnTimer: 0,
+        attackCooldownTimer: 0,
+        facing: 1,
+        underConstruction: false,
+        buildProgress: 10,
+        buildDuration: 10,
+        builderUnitId: null,
+        repairerUnitId: null,
+        relocating: false,
+        relocateTarget: null,
+      };
+      sim.buildings.push(b);
+      return b;
+    };
+    const mineB = makeFinishedBuilding('mine', Math.round(base.x - 5), Math.round(base.y));
+    const farmB = makeFinishedBuilding('farm', Math.round(base.x - 5), Math.round(base.y + 4));
+
+    const addV = (id, x, y) => {
+      const v = {
+        id,
+        label: id,
+        type: 'villager',
+        ownerSlot: 1,
+        x,
+        y,
+        lastTileX: Math.floor(x),
+        lastTileY: Math.floor(y),
+        facing: 1,
+        hp: UNIT_TYPES.villager.maxHp,
+        maxHp: UNIT_TYPES.villager.maxHp,
+        popCost: 1,
+        assignedTask: null,
+        state: 'idle',
+        paused: false,
+        targetTile: null,
+        targetBuildingId: null,
+        moveDest: null,
+        moveMode: 'go',
+        attackTargetUnitId: null,
+        attackTargetBuildingId: null,
+        carrying: null,
+        gatherTimer: 0,
+        workTimer: 0,
+        trainTimer: 0,
+        trainDuration: 0,
+        trainIronPaid: 0,
+        attackCooldownTimer: 0,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        walkPhase: 0,
+        isMountedArcher: false,
+        undead: false,
+        undeadTimer: 0,
+        undeadExpired: false,
+        phalanxActive: false,
+        priestMarks: {},
+      };
+      sim.units.push(v);
+      return v;
+    };
+    const vIdle = addV('v_idle', base.x + 2, base.y + 1);
+    const vMiner = addV('v_miner', mineB.x, mineB.y + 1);
+    const vFarmer = addV('v_farmer', farmB.x, farmB.y + 1);
+    SIM.assignVillagerTask(sim, vMiner.id, 'mine');
+    SIM.assignVillagerTask(sim, vFarmer.id, 'farm');
+    for (let i = 0; i < 40; i++) SIM.update(sim, 0.05);
+
+    // 2b. Mobile Villager Popup Scrollability Check (place vIdle at camera center so tap hits cleanly on any screen size)
+    const cam0 = window.AOE_MAP_VIEW.getCamera();
+    const origVx = vIdle.x;
+    const origVy = vIdle.y;
+    vIdle.x = cam0.x;
+    vIdle.y = cam0.y;
+    const canvas = document.getElementById('world-canvas');
+    const midX = window.innerWidth / 2;
+    const midY = window.innerHeight / 2;
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: midX, clientY: midY }));
+    canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'touch', isPrimary: true, clientX: midX, clientY: midY }));
+    await wait(120);
+    const vPop = document.getElementById('villager-popup');
+    const vActions = document.getElementById('vpop-actions');
+    const vpRect = vPop.getBoundingClientRect();
+    const vaStyle = getComputedStyle(vActions);
+    vActions.scrollTop = 999;
+    await wait(40);
+    const vPopVisible = !vPop.classList.contains('hidden');
+    const vPopScrollOk =
+      vPopVisible &&
+      vpRect.bottom <= window.innerHeight + 2 &&
+      (vaStyle.overflowY === 'auto' || vaStyle.overflowY === 'scroll') &&
+      (vActions.scrollHeight <= vActions.clientHeight || vActions.scrollTop > 0);
+    SIM.deselectAll(sim);
+    vPop.classList.add('hidden');
+    vIdle.paused = false;
+    vIdle.x = origVx;
+    vIdle.y = origVy;
+
+    // 3. Priority Dispatch (Idle -> Miner -> Farmer) & Concurrent 3 Buildings with 3 Villagers
+    const r1 = SIM.placeBuilding(sim, 1, 'hut', Math.round(base.x + 5), Math.round(base.y - 3));
+    const r2 = SIM.placeBuilding(sim, 1, 'hut', Math.round(base.x + 5), Math.round(base.y + 1));
+    const r3 = SIM.placeBuilding(sim, 1, 'hut', Math.round(base.x + 5), Math.round(base.y + 5));
+    const r4 = SIM.placeBuilding(sim, 1, 'hut', Math.round(base.x + 8), Math.round(base.y + 1));
+    const priorityOk =
+      r1.ok && r1.builderId === vIdle.id &&
+      r2.ok && r2.builderId === vMiner.id &&
+      r3.ok && r3.builderId === vFarmer.id &&
+      !r4.ok;
+
+    const startsUnderConstruction = Boolean(r1.building && r1.building.underConstruction && r1.building.buildDuration === 10);
+
+    // 4. Advance 16s so villagers walk over, finish 10s construction, and auto-return to previous tasks
+    for (let i = 0; i < 320; i++) SIM.update(sim, 0.05);
+    const buildFinishAndResumeOk =
+      startsUnderConstruction &&
+      !r1.building.underConstruction &&
+      !r2.building.underConstruction &&
+      !r3.building.underConstruction &&
+      vMiner.assignedTask === 'mine' &&
+      vFarmer.assignedTask === 'farm';
+
+    // 5. Building Repair (+10 HP/s)
+    r1.building.hp = r1.building.maxHp - 50;
+    const repRes = SIM.commandRepairBuilding(sim, 1, r1.building.id);
+    const repDispatchedIdle = repRes.ok && repRes.builderId === vIdle.id;
+    for (let i = 0; i < 200; i++) SIM.update(sim, 0.05);
+    const repairOk = repDispatchedIdle && r1.building.hp === r1.building.maxHp;
+
+    // 6. Building Move (5s rebuild at new spot)
+    const moveDestX = Math.round(base.x + 9);
+    const moveDestY = Math.round(base.y - 3);
+    const moveRes = SIM.commandMoveBuilding(sim, 1, r1.building.id, moveDestX, moveDestY);
+    const moveDispatchedIdle = moveRes.ok && moveRes.builderId === vIdle.id;
+    for (let i = 0; i < 240; i++) SIM.update(sim, 0.05);
+    const moveOk =
+      moveDispatchedIdle &&
+      !r1.building.underConstruction &&
+      !r1.building.relocating &&
+      Math.abs(r1.building.x - moveDestX) < 0.2 &&
+      Math.abs(r1.building.y - moveDestY) < 0.2;
+
+    // Leave 1 building visually mid-construction (50%) for screenshot inspection
+    const demoSite = SIM.placeBuilding(sim, 1, 'archer_tower', Math.round(base.x + 2), Math.round(base.y + 4));
+    if (demoSite.ok) {
+      for (let i = 0; i < 120; i++) SIM.update(sim, 0.05);
+    }
+
+    const badge = (ok) =>
+      `<span style="padding:1px 6px;border-radius:4px;font-weight:700;background:${ok ? '#22543d' : '#742a2a'};color:${ok ? '#9ae6b4' : '#feb2b2'}">${ok ? 'PASS' : 'FAIL'}</span>`;
+    const overlay = createOverlay(`OUTSIDE JUDGE · BUILDERS & MOBILE SCROLL (${window.innerWidth}×${window.innerHeight})`);
+    overlay.style.top = 'auto';
+    overlay.style.bottom = '14px';
+    overlay.style.left = '14px';
+    overlay.querySelector('#audit-body').innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr auto;gap:3px 12px;">
+        <span>Mobile Build Menu Scrollable:</span>${badge(buildMenuScrollOk)}
+        <span>Mobile Villager Popup Scrollable:</span>${badge(vPopScrollOk)}
+        <span>Priority (Idle→Miner→Farmer) &amp; X-at-Once:</span>${badge(priorityOk)}
+        <span>10s Build Finish &amp; Auto-Resume Task:</span>${badge(buildFinishAndResumeOk)}
+        <span>Building Repair (+10 HP/s):</span>${badge(repairOk)}
+        <span>Building Move (5s Rebuild):</span>${badge(moveOk)}
+      </div>
+      <div style="margin-top:6px;color:#9ae6b4;" id="audit-done-flag">BUILDER_AUDIT_COMPLETE</div>
+    `;
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
@@ -1025,6 +1244,7 @@
       else if (mode === 'units') runUnitsAudit();
       else if (mode === 'battle') runBattleAudit();
       else if (mode === 'tablet') runTabletAudit();
+      else if (mode === 'builder') runBuilderAudit();
     }, 180);
   });
 })();

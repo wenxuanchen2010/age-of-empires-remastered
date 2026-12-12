@@ -1405,8 +1405,9 @@ body.immersive-fs .app-shell {
 
 .build-menu {
   width: 248px;
-  max-height: calc(100vh - 180px);
-  overflow-y: auto;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 148px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
   padding: 10px;
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, rgba(28, 23, 18, 0.96) 0%, rgba(16, 13, 10, 0.98) 100%);
@@ -1415,11 +1416,11 @@ body.immersive-fs .app-shell {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--gold-muted) var(--bg-deep);
+  touch-action: pan-y;
 }
 
 .build-menu-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1455,12 +1456,22 @@ body.immersive-fs .app-shell {
 }
 
 .build-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 5px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gold-muted) var(--bg-deep);
 }
 
 .build-item {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1812,11 +1823,14 @@ body.immersive-fs .app-shell {
   color: var(--gold-bright);
 }
 
-/* Floating Villager Action Popup */
+/* Floating Villager / Building / Troop Action Popup (scrollable on small screens) */
 .villager-popup {
   position: fixed;
   z-index: 38;
-  width: 214px;
+  width: 224px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
   padding: 10px;
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, rgba(31, 26, 20, 0.97) 0%, rgba(18, 15, 11, 0.98) 100%);
@@ -1825,9 +1839,11 @@ body.immersive-fs .app-shell {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  touch-action: pan-y;
 }
 
 .vpop-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1854,17 +1870,29 @@ body.immersive-fs .app-shell {
 }
 
 .vpop-status {
+  flex-shrink: 0;
   font-size: 0.74rem;
   color: var(--text-secondary);
 }
 
 .vpop-actions {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(380px, calc(100dvh - 180px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 5px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gold-muted) var(--bg-deep);
 }
 
 .vpop-btn {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2873,5 +2901,97 @@ body.immersive-fs .app-shell {
 
   .squad-panel {
     max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 140px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  .build-menu {
+    max-height: calc(100dvh - 146px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .villager-popup {
+    max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .vpop-actions {
+    max-height: calc(100dvh - 220px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Compact Phones (e.g., iPhone 390x844 / Android 412x915) */
+@media (max-width: 640px) {
+  #btn-new-seed {
+    display: none;
+  }
+
+  .hud-top-left {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    max-width: calc(100vw - 140px);
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .hud-top-left .btn-exit {
+    padding: 0 9px;
+    font-size: 0.72rem;
+  }
+
+  .hud-top-left .btn-audio,
+  .hud-top-left .btn-fullscreen {
+    min-width: 40px;
+    padding: 0 8px;
+  }
+
+  .hud-top-left .lang-switcher.compact .lang-btn {
+    padding: 0 6px;
+    font-size: 0.68rem;
+  }
+
+  .hud-resources {
+    top: calc(58px + env(safe-area-inset-top, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    max-width: calc(100vw - 140px);
+    gap: 7px;
+    padding: 5px 8px;
+    font-size: 0.72rem;
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+
+  .hud-left-build {
+    top: calc(112px + env(safe-area-inset-top, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
+  }
+
+  .minimap-dock {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    width: 122px;
+    padding: 6px;
+    gap: 5px;
+  }
+
+  .minimap-frame {
+    width: 108px;
+    height: 108px;
+  }
+
+  .minimap-controls .btn-mini {
+    min-height: 36px;
+    min-width: 32px;
+    font-size: 0.7rem;
+    padding: 0 5px;
+  }
+
+  .build-menu {
+    width: min(256px, calc(100vw - 20px));
+    max-height: calc(100dvh - 134px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .villager-popup {
+    width: min(258px, calc(100vw - 20px));
   }
 }

@@ -342,12 +342,14 @@ window.AOE_AI = (function () {
     const desiredSpecial = specialBuildingType ? Math.min(3, Math.max(1, Math.ceil(pop / 30))) : 0;
     const desiredTowers = Math.min(6, Math.floor(pop / 16));
 
+    const hutsBuilding = SIM.getOwnedBuildings(sim, slot, 'hut').filter((b) => b.underConstruction).length;
     if (mainBase && mem.buildCooldown <= 0) {
       let builtThisTick = false;
 
       // Priority 1: Hut whenever approaching current popCap (up to society hard cap)
       if (
         !builtThisTick &&
+        hutsBuilding === 0 &&
         pop + pendingSpawns + pendingTrainPop + 1 >= popCap &&
         popCap < hardCap &&
         player.resources.wood >= 20
@@ -425,6 +427,15 @@ window.AOE_AI = (function () {
         worldDirty = true;
         hudDirty = true;
       }
+    }
+
+    // 3b. Resume abandoned construction sites & repair damaged Bases / Towers
+    const allOwned = SIM.getOwnedBuildings(sim, slot);
+    const needyBuilding =
+      allOwned.find((b) => b.underConstruction && !b.builderUnitId) ||
+      allOwned.find((b) => !b.underConstruction && !b.relocating && !b.repairerUnitId && b.hp < b.maxHp * 0.75 && (b.type === 'base' || b.type === 'archer_tower'));
+    if (needyBuilding) {
+      SIM.commandRepairBuilding(sim, slot, needyBuilding.id);
     }
 
     // 4. Assign Idle Villagers & Balance Economy
