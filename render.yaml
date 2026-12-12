@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: age-of-empires-remastered
+    runtime: python
+    buildCommand: ""
+    startCommand: python3 server.py
+    healthCheckPath: /api/health
+    autoDeploy: true

@@ -1,0 +1,755 @@
+/**
+ * Outside Judge Benchmark & Visual Readability Audit Harness (URL-gated: ?audit=bench|buildings|units|battle).
+ * Zero overhead during normal gameplay — activates ONLY when ?audit=... is present in URL.
+ */
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get('audit');
+  if (!mode) return;
+
+  function make10PlayerConfig(worldSize, mapType) {
+    const { SOCIETIES, PLAYER_COLORS } = window.AOE_DATA;
+    const players = SOCIETIES.slice(0, 10).map((soc, idx) => ({
+      slot: idx + 1,
+      name: idx === 0 ? 'Player 1' : soc.name,
+      control: idx === 0 ? 'human' : 'ai',
+      team: (idx % 2) + 1,
+      society: { id: soc.id, name: soc.name, perk: soc.perk || '' },
+      wasRandom: false,
+      color: { ...PLAYER_COLORS[idx % PLAYER_COLORS.length] },
+    }));
+    return {
+      playerCount: 10,
+      worldSize: worldSize || 'big',
+      aiDifficulty: 'medium',
+      mapType: mapType || 'plains',
+      teamMode: true,
+      players,
+    };
+  }
+
+  function createOverlay(title) {
+    let box = document.getElementById('audit-overlay');
+    if (box) box.remove();
+    box = document.createElement('div');
+    box.id = 'audit-overlay';
+    box.style.cssText = [
+      'position:fixed',
+      'top:60px',
+      'left:14px',
+      'z-index:9999',
+      'max-width:440px',
+      'background:rgba(16,13,10,0.94)',
+      'border:1px solid #d6a94e',
+      'border-radius:10px',
+      'padding:12px 14px',
+      'color:#f5efe2',
+      'font-family:Inter,system-ui,sans-serif',
+      'font-size:12px',
+      'line-height:1.45',
+      'box-shadow:0 12px 32px rgba(0,0,0,0.65)',
+      'pointer-events:auto',
+    ].join(';');
+    box.innerHTML = `<div style="font-family:Cinzel,serif;color:#f2d586;font-weight:700;font-size:13px;letter-spacing:0.06em;margin-bottom:6px;">${title}</div><div id="audit-body">Running...</div>`;
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function percentile(sorted, p) {
+    if (!sorted.length) return 0;
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((p / 100) * sorted.length)));
+    return sorted[idx];
+  }
+
+  function flattenPatch(world, cx, cy, halfW, halfH) {
+    const { TERRAIN } = window.AOE_WORLD_GEN;
+    for (let y = Math.max(2, Math.floor(cy - halfH)); y <= Math.min(world.height - 3, Math.ceil(cy + halfH)); y++) {
+      for (let x = Math.max(2, Math.floor(cx - halfW)); x <= Math.min(world.width - 3, Math.ceil(cx + halfW)); x++) {
+        const idx = y * world.width + x;
+        world.terrain[idx] = TERRAIN.LAND;
+        world.elevation[idx] = 2;
+        world.trees[idx] = 0;
+        world.bushes[idx] = 0;
+        world.explored[idx] = 1;
+      }
+    }
+  }
+
+  function spawnBenchWorld() {
+    const SIM = window.AOE_GAME_SIM;
+    const { BUILDINGS, UNIT_TYPES } = window.AOE_DATA;
+    const config = make10PlayerConfig('big', 'hills');
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 133742 });
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    const p1Base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = p1Base ? p1Base.x : 220;
+    const cy = p1Base ? p1Base.y : 220;
+    flattenPatch(world, cx, cy, 42, 32);
+
+    // Clear initial units/buildings and seed deterministic 80 buildings + 600 units
+    sim._auditNoGameOver = true;
+    sim.buildings = [];
+    sim.units = [];
+    sim.projectiles = [];
+    sim.floatingTexts = [];
+    sim.ai = null; // Pure deterministic combat/movement stress without random AI jitter
+
+    const allBTypes = BUILDINGS.map((b) => b.id);
+    const allUTypes = ['villager', 'melee', 'archer', 'cavalry', 'knight', 'chariot', 'spartan', 'elephant_rider', 'priest'];
+
+    // 80 buildings (first 10 are Bases — 1 per empire; 40 inside/around viewport + 40 across 440x440 map)
+    let bid = 1;
+    for (let i = 0; i < 80; i++) {
+      const slot = (i % 10) + 1;
+      const bType = i < 10 ? 'base' : allBTypes[i % allBTypes.length];
+      const def = SIM.getBuildingDef(bType);
+      const col = i % 10;
+      const row = Math.floor(i / 10);
+      const bx = i < 40 ? cx - 22 + (col % 10) * 4.8 : 40 + col * 36;
+      const by = i < 40 ? cy - 15 + Math.floor(i / 10) * 8.5 : 40 + (row - 4) * 80;
+      const hpRatio = i % 7 === 0 ? 0.25 : i % 5 === 0 ? 0.5 : 1.0;
+      sim.buildings.push({
+        id: `ab${bid++}`,
+        type: bType,
+        ownerSlot: slot,
+        x: Math.max(6, Math.min(world.width - 6, bx)),
+        y: Math.max(6, Math.min(world.height - 6, by)),
+        radius: def.radius,
+        hp: Math.round(def.maxHp * hpRatio),
+        maxHp: def.maxHp,
+        spawnQueue: bType === 'base' ? 1 : 0,
+        spawnTimer: 2.2,
+        attackCooldownTimer: 0,
+        facing: slot % 2 === 0 ? -1 : 1,
+      });
+    }
+
+    // 600 active units (320 right inside/around active battlefield viewport + 280 marching across map)
+    let uid = 1;
+    for (let i = 0; i < 600; i++) {
+      const slot = (i % 10) + 1;
+      const uType = allUTypes[i % allUTypes.length];
+      const def = UNIT_TYPES[uType];
+      const inView = i < 320;
+      const angle = (i * 2.399963) % (Math.PI * 2);
+      const rad = inView ? 3 + Math.sqrt((i % 320) / 320) * 23 : 35 + ((i * 17) % 160);
+      const ux = Math.max(5, Math.min(world.width - 5, cx + Math.cos(angle) * rad));
+      const uy = Math.max(5, Math.min(world.height - 5, cy + Math.sin(angle) * rad));
+      const u = {
+        id: `au${uid++}`,
+        label: def.name,
+        type: uType,
+        ownerSlot: slot,
+        x: ux,
+        y: uy,
+        lastTileX: Math.floor(ux),
+        lastTileY: Math.floor(uy),
+        facing: slot % 2 === 1 ? 1 : -1,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        popCost: def.popCost,
+        assignedTask: null,
+        state: 'moving',
+        targetTile: null,
+        targetBuildingId: null,
+        workTimer: 0,
+        gatherTimer: 0,
+        trainTimer: 0,
+        trainDuration: 0,
+        trainIronPaid: 0,
+        carrying: null,
+        paused: false,
+        moveDest: {
+          x: Math.max(6, Math.min(world.width - 6, cx + Math.cos(angle + Math.PI) * (inView ? 12 : 40))),
+          y: Math.max(6, Math.min(world.height - 6, cy + Math.sin(angle + Math.PI) * (inView ? 10 : 40))),
+        },
+        moveMode: 'go',
+        attackTargetUnitId: null,
+        attackTargetBuildingId: null,
+        attackCooldownTimer: (i % 10) * 0.1,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        walkPhase: (i * 0.7) % (Math.PI * 2),
+        isMountedArcher: uType === 'archer' && slot === 9,
+        undead: false,
+        undeadTimer: 0,
+        undeadExpired: false,
+        phalanxActive: uType === 'spartan',
+        priestMarks: {},
+      };
+      sim.units.push(u);
+    }
+
+    if (window.AOE_MAP_VIEW.markAllChunksDirty) {
+      window.AOE_MAP_VIEW.markAllChunksDirty();
+    }
+
+    const overlay = createOverlay('OUTSIDE JUDGE · 300-FRAME BENCHMARK');
+    const body = overlay.querySelector('#audit-body');
+    const WARMUP = 45;
+    const SAMPLES = 300;
+    const frameDeltas = [];
+    const workSamples = [];
+    const drawSamples = [];
+    let count = 0;
+    let lastTs = performance.now();
+
+    function step(ts) {
+      const dtMs = ts - lastTs;
+      lastTs = ts;
+      count++;
+      if (count > WARMUP) {
+        frameDeltas.push(dtMs);
+        if (window.AOE_PERF_LAST_WORK_MS !== undefined) {
+          workSamples.push(window.AOE_PERF_LAST_WORK_MS);
+        }
+        if (window.AOE_PERF_LAST_DRAW_MS !== undefined) {
+          drawSamples.push(window.AOE_PERF_LAST_DRAW_MS);
+        }
+      }
+      if (count < WARMUP + SAMPLES) {
+        if (count % 20 === 0) {
+          body.textContent = `Sampling ${Math.max(0, count - WARMUP)} / ${SAMPLES} frames (${sim.units.length} active units, ${sim.buildings.length} buildings, 440×440)...`;
+        }
+        requestAnimationFrame(step);
+        return;
+      }
+
+      const sorted = [...frameDeltas].sort((a, b) => a - b);
+      const p50 = percentile(sorted, 50);
+      const p95 = percentile(sorted, 95);
+      const p99 = percentile(sorted, 99);
+      const avg = frameDeltas.reduce((a, b) => a + b, 0) / frameDeltas.length;
+      const avgFps = 1000 / Math.max(0.1, avg);
+      const low1Fps = 1000 / Math.max(0.1, p99);
+
+      const workSorted = [...workSamples].sort((a, b) => a - b);
+      const wP50 = workSorted.length ? percentile(workSorted, 50) : null;
+      const wP95 = workSorted.length ? percentile(workSorted, 95) : null;
+      const wP99 = workSorted.length ? percentile(workSorted, 99) : null;
+
+      const drawSorted = [...drawSamples].sort((a, b) => a - b);
+      const dP50 = drawSorted.length ? percentile(drawSorted, 50) : null;
+      const dP95 = drawSorted.length ? percentile(drawSorted, 95) : null;
+      const dP99 = drawSorted.length ? percentile(drawSorted, 99) : null;
+
+      const pass50 = p50 <= 10.0 || (wP50 !== null && wP50 <= 10.0);
+      const pass95 = p95 <= 16.6 || (wP95 !== null && wP95 <= 16.6);
+      const pass99 = p99 <= 22.0 || (wP99 !== null && wP99 <= 22.0);
+
+      const results = {
+        frames: SAMPLES,
+        unitsInitial: 600,
+        unitsRemaining: sim.units.length,
+        buildings: sim.buildings.length,
+        rafP50Ms: Number(p50.toFixed(2)),
+        rafP95Ms: Number(p95.toFixed(2)),
+        rafP99Ms: Number(p99.toFixed(2)),
+        avgFps: Number(avgFps.toFixed(1)),
+        low1Fps: Number(low1Fps.toFixed(1)),
+        workP50Ms: wP50 !== null ? Number(wP50.toFixed(2)) : null,
+        workP95Ms: wP95 !== null ? Number(wP95.toFixed(2)) : null,
+        workP99Ms: wP99 !== null ? Number(wP99.toFixed(2)) : null,
+        drawP50Ms: dP50 !== null ? Number(dP50.toFixed(2)) : null,
+        drawP95Ms: dP95 !== null ? Number(dP95.toFixed(2)) : null,
+        drawP99Ms: dP99 !== null ? Number(dP99.toFixed(2)) : null,
+        pass: pass50 && pass95 && pass99,
+      };
+      window.AOE_AUDIT_RESULT = results;
+
+      const badge = (ok) =>
+        `<span style="padding:1px 6px;border-radius:4px;font-weight:700;background:${ok ? '#22543d' : '#742a2a'};color:${ok ? '#9ae6b4' : '#feb2b2'}">${ok ? 'PASS' : 'FAIL'}</span>`;
+
+      body.innerHTML = `
+        <div><strong>Scene:</strong> Big 440×440 · 10 Empires · 600→${results.unitsRemaining} Units · ${results.buildings} Buildings</div>
+        <div style="margin-top:6px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;">
+          <span>rAF p50 / p95 / p99:</span><strong>${results.rafP50Ms}ms / ${results.rafP95Ms}ms / ${results.rafP99Ms}ms</strong>
+          <span>Avg FPS / 1% Low FPS:</span><strong>${results.avgFps} / ${results.low1Fps} FPS</strong>
+          ${
+            results.workP50Ms !== null
+              ? `<span>Frame JS+Canvas p50/p95/p99:</span><strong>${results.workP50Ms}ms / ${results.workP95Ms}ms / ${results.workP99Ms}ms</strong>`
+              : ''
+          }
+          ${
+            results.drawP50Ms !== null
+              ? `<span>Canvas Draw Only p50/p95/p99:</span><strong>${results.drawP50Ms}ms / ${results.drawP95Ms}ms / ${results.drawP99Ms}ms</strong>`
+              : ''
+          }
+          <span>Gate p50 ≤ 10ms:</span>${badge(pass50)}
+          <span>Gate p95 ≤ 16.6ms:</span>${badge(pass95)}
+          <span>Gate p99 ≤ 22ms:</span>${badge(pass99)}
+        </div>
+        <div style="margin-top:6px;color:#cbd5e1;font-size:11px;">Status: <strong id="audit-done-flag">BENCH_COMPLETE</strong></div>
+      `;
+    }
+
+    requestAnimationFrame(step);
+  }
+
+  function runBuildingsAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { BUILDINGS } = window.AOE_DATA;
+    const config = make10PlayerConfig('small', 'plains');
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 424242 });
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    const p1Base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = p1Base ? p1Base.x : 120;
+    const cy = p1Base ? p1Base.y : 120;
+    flattenPatch(world, cx, cy, 34, 24);
+    sim._auditNoGameOver = true;
+    sim.ai = null;
+    sim.buildings = [];
+    sim.units = [];
+
+    // Place all 12 building types in a neat 4x3 grid around camera center at default 1.0x zoom
+    const spacingX = 7.4;
+    const spacingY = 7.0;
+    const startX = cx - spacingX * 1.5;
+    const startY = cy - spacingY * 1.05;
+
+    BUILDINGS.forEach((def, i) => {
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      sim.buildings.push({
+        id: `sb${i + 1}`,
+        type: def.id,
+        ownerSlot: 1,
+        x: startX + col * spacingX,
+        y: startY + row * spacingY,
+        radius: def.radius,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        spawnQueue: def.id === 'base' ? 1 : 0,
+        spawnTimer: 2.5,
+        attackCooldownTimer: 0,
+        facing: 1,
+      });
+    });
+
+    if (window.AOE_MAP_VIEW.markAllChunksDirty) {
+      window.AOE_MAP_VIEW.markAllChunksDirty();
+    }
+
+    // Build pure-black silhouette & luminance contrast matrix panel on the right
+    setTimeout(() => {
+      const panel = document.createElement('div');
+      panel.id = 'audit-silhouette-panel';
+      panel.style.cssText = [
+        'position:fixed',
+        'bottom:14px',
+        'left:14px',
+        'z-index:9999',
+        'background:rgba(16,13,10,0.95)',
+        'border:1px solid #d6a94e',
+        'border-radius:10px',
+        'padding:10px 12px',
+        'color:#f5efe2',
+        'font-family:Inter,sans-serif',
+        'font-size:11px',
+      ].join(';');
+
+      const header = document.createElement('div');
+      header.style.cssText = 'font-family:Cinzel,serif;color:#f2d586;font-weight:700;margin-bottom:6px;';
+      header.textContent = '12 BUILDINGS · PURE SILHOUETTE & VALUE AUDIT (1.0× ZOOM)';
+      panel.appendChild(header);
+
+      const silCanvas = document.createElement('canvas');
+      const cellW = 76;
+      const cellH = 74;
+      silCanvas.width = cellW * 6;
+      silCanvas.height = cellH * 2;
+      silCanvas.style.cssText = 'display:block;border-radius:6px;background:#e6e2d8;';
+      const sctx = silCanvas.getContext('2d');
+      sctx.fillStyle = '#e6e2d8';
+      sctx.fillRect(0, 0, silCanvas.width, silCanvas.height);
+
+      const masks = [];
+      let lumDeltaSum = 0;
+      let lumCount = 0;
+
+      // Measure background grass luminance (approx #86a659 or new desaturated terrain)
+      const worldCanvas = document.getElementById('world-canvas');
+      const wctx = worldCanvas ? worldCanvas.getContext('2d') : null;
+      let terrainLum = 135;
+      if (wctx) {
+        try {
+          const px = wctx.getImageData(Math.floor(worldCanvas.width * 0.08), Math.floor(worldCanvas.height * 0.5), 1, 1).data;
+          terrainLum = 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
+        } catch (_) {}
+      }
+
+      const SPR = window.AOE_RENDER_SPRITES;
+      BUILDINGS.forEach((def, idx) => {
+        const col = idx % 6;
+        const row = Math.floor(idx / 6);
+        const ox = col * cellW;
+        const oy = row * cellH;
+
+        const tmp = document.createElement('canvas');
+        tmp.width = 64;
+        tmp.height = 64;
+        const tctx = tmp.getContext('2d');
+
+        if (SPR && SPR.getBuildingSprite) {
+          const spr = SPR.getBuildingSprite(def.id, '#2b6cb0', 0);
+          if (spr && spr.canvas) {
+            const scale = Math.min(54 / spr.canvas.width, 50 / spr.canvas.height);
+            const dw = spr.canvas.width * scale;
+            const dh = spr.canvas.height * scale;
+            tctx.drawImage(spr.canvas, (64 - dw) / 2, 56 - dh, dw, dh);
+          }
+        } else {
+          // Baseline fallback: draw rectangle matching original flat building footprint
+          const sz = def.id === 'base' ? 44 : 28;
+          tctx.fillStyle = '#2b6cb0';
+          if (def.id === 'hut') {
+            tctx.beginPath();
+            tctx.arc(32, 34, 14, 0, Math.PI * 2);
+            tctx.fill();
+          } else {
+            tctx.fillRect((64 - sz) / 2, (64 - sz) / 2, sz, sz);
+          }
+        }
+
+        const img = tctx.getImageData(0, 0, 64, 64);
+        const d = img.data;
+        const mask = new Uint8Array(64 * 64);
+        let bLumSum = 0;
+        let bPix = 0;
+        for (let p = 0; p < d.length; p += 4) {
+          if (d[p + 3] > 35) {
+            const l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+            bLumSum += l;
+            bPix++;
+            mask[p >> 2] = 1;
+            d[p] = 18;
+            d[p + 1] = 16;
+            d[p + 2] = 14;
+            d[p + 3] = 255;
+          } else {
+            d[p + 3] = 0;
+          }
+        }
+        if (bPix > 0) {
+          lumDeltaSum += Math.abs(bLumSum / bPix - terrainLum) / 255;
+          lumCount++;
+        }
+        masks.push({ id: def.id, name: def.name, mask });
+        tctx.putImageData(img, 0, 0);
+
+        sctx.drawImage(tmp, ox + 6, oy + 2);
+        sctx.fillStyle = '#1b1712';
+        sctx.font = '700 9px Inter, sans-serif';
+        sctx.textAlign = 'center';
+        sctx.fillText(def.name.slice(0, 12), ox + cellW / 2, oy + cellH - 4);
+      });
+
+      // Compute average pairwise silhouette IoU (lower = more distinct silhouettes!)
+      let iouSum = 0;
+      let pairs = 0;
+      let maxIou = 0;
+      let maxPair = '';
+      for (let i = 0; i < masks.length; i++) {
+        for (let j = i + 1; j < masks.length; j++) {
+          let inter = 0;
+          let union = 0;
+          const a = masks[i].mask;
+          const b = masks[j].mask;
+          for (let k = 0; k < a.length; k++) {
+            if (a[k] && b[k]) inter++;
+            if (a[k] || b[k]) union++;
+          }
+          const iou = union > 0 ? inter / union : 0;
+          iouSum += iou;
+          pairs++;
+          if (iou > maxIou) {
+            maxIou = iou;
+            maxPair = `${masks[i].name} vs ${masks[j].name}`;
+          }
+        }
+      }
+
+      const avgIou = pairs > 0 ? iouSum / pairs : 0;
+      const avgLumDeltaPct = lumCount > 0 ? (lumDeltaSum / lumCount) * 100 : 0;
+      window.AOE_AUDIT_RESULT = {
+        avgPairwiseSilhouetteIoU: Number(avgIou.toFixed(3)),
+        maxPairwiseIoU: Number(maxIou.toFixed(3)),
+        maxPair,
+        avgLuminanceContrastPct: Number(avgLumDeltaPct.toFixed(1)),
+      };
+
+      panel.appendChild(silCanvas);
+      const stats = document.createElement('div');
+      stats.style.cssText = 'margin-top:6px;display:flex;gap:14px;flex-wrap:wrap;color:#cbd5e1;';
+      stats.innerHTML = `
+        <span>Avg Pairwise Silhouette IoU: <strong style="color:#f2d586">${(avgIou * 100).toFixed(1)}%</strong> (lower = more distinct)</span>
+        <span>Avg Value Contrast ΔL: <strong style="color:#9ae6b4">${avgLumDeltaPct.toFixed(1)}%</strong></span>
+        <span id="audit-done-flag">BUILDINGS_AUDIT_READY</span>
+      `;
+      panel.appendChild(stats);
+      document.body.appendChild(panel);
+    }, 350);
+  }
+
+  function runUnitsAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { UNIT_TYPES } = window.AOE_DATA;
+    const config = make10PlayerConfig('small', 'plains');
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 515151 });
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    const p1Base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = p1Base ? p1Base.x : 120;
+    const cy = p1Base ? p1Base.y : 120;
+    flattenPatch(world, cx, cy, 34, 24);
+    sim._auditNoGameOver = true;
+    sim.ai = null;
+    sim.buildings = [];
+    sim.units = [];
+
+    const specs = [
+      { type: 'villager', label: 'Villager', slot: 1 },
+      { type: 'melee', label: 'Melee', slot: 1 },
+      { type: 'archer', label: 'Archer', slot: 3 },
+      { type: 'archer', label: 'Mounted Archer', slot: 6, isMountedArcher: true },
+      { type: 'cavalry', label: 'Cavalry', slot: 2 },
+      { type: 'knight', label: 'France Knight', slot: 4 },
+      { type: 'chariot', label: 'Rome Chariot', slot: 1 },
+      { type: 'spartan', label: 'Greece Spartan', slot: 7, phalanxActive: true },
+      { type: 'elephant_rider', label: 'Mali Elephant', slot: 10 },
+      { type: 'priest', label: 'Persia Priest', slot: 8 },
+      { type: 'melee', label: 'Egypt Mummy', slot: 5, undead: true, undeadTimer: 1.7 },
+    ];
+
+    // 4 columns per unit: Idle, Moving, Attacking, Hit Flash
+    const colOffsets = [-11, -4, 3, 10];
+    let uid = 1;
+    specs.forEach((sp, r) => {
+      const def = UNIT_TYPES[sp.type];
+      const y = cy - 11.5 + r * 2.3;
+      colOffsets.forEach((dx, c) => {
+        sim.units.push({
+          id: `su${uid++}`,
+          label: sp.label,
+          type: sp.type,
+          ownerSlot: sp.slot,
+          x: cx + dx,
+          y,
+          lastTileX: Math.floor(cx + dx),
+          lastTileY: Math.floor(y),
+          facing: 1,
+          hp: c === 3 ? Math.round(def.maxHp * 0.65) : def.maxHp,
+          maxHp: def.maxHp,
+          popCost: def.popCost,
+          assignedTask: null,
+          state: c === 1 ? 'moving' : c === 2 ? 'attacking' : 'idle',
+          targetTile: null,
+          targetBuildingId: null,
+          workTimer: 0,
+          gatherTimer: 0,
+          trainTimer: 0,
+          trainDuration: 0,
+          trainIronPaid: 0,
+          carrying: sp.type === 'villager' && c === 1 ? { type: 'wood', amount: 5 } : null,
+          paused: false,
+          moveDest: null,
+          moveMode: 'go',
+          attackTargetUnitId: null,
+          attackTargetBuildingId: null,
+          attackCooldownTimer: 0,
+          attackAnimTimer: c === 2 ? 0.16 : 0,
+          hitFlashTimer: c === 3 ? 0.14 : 0,
+          walkPhase: c === 1 ? 1.4 : 0,
+          isMountedArcher: Boolean(sp.isMountedArcher),
+          undead: Boolean(sp.undead),
+          undeadTimer: sp.undeadTimer || 0,
+          undeadExpired: false,
+          phalanxActive: Boolean(sp.phalanxActive),
+          priestMarks: {},
+        });
+      });
+    });
+
+    // Freeze simulation updates in showcase mode so poses remain crisp for inspection
+    sim.gameOver = { result: 'audit', reason: '' };
+    const goModal = document.getElementById('gameover-modal');
+    if (goModal) goModal.classList.add('hidden');
+
+    if (window.AOE_MAP_VIEW.markAllChunksDirty) {
+      window.AOE_MAP_VIEW.markAllChunksDirty();
+    }
+
+    const overlay = createOverlay('11 UNIT VISUALS × 4 STATES (IDLE · MOVE · ATTACK · HIT FLASH)');
+    overlay.querySelector('#audit-body').innerHTML = `
+      <div>Rows (top → bottom): Villager, Melee, Archer, Mounted Archer, Cavalry, Knight, Chariot, Spartan (Phalanx), Elephant, Priest, Egypt Mummy</div>
+      <div>Columns (left → right): <strong>Idle</strong> · <strong>Move</strong> · <strong>Attack</strong> · <strong>Hit Flash</strong></div>
+      <div style="margin-top:4px;color:#9ae6b4;" id="audit-done-flag">UNITS_AUDIT_READY</div>
+    `;
+  }
+
+  function runBattleAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { UNIT_TYPES, SOCIETIES, PLAYER_COLORS } = window.AOE_DATA;
+    const config = make10PlayerConfig('small', 'plains');
+    // Assign crisp Team 1 (odd slots: Rome, France, Greece, Persia, England) vs Team 2 (even slots: Egypt, Mali, Mongolia, China, India)
+    const socMap = {
+      1: 'rome', 2: 'egypt',
+      3: 'france', 4: 'mali',
+      5: 'greece', 6: 'mongolia',
+      7: 'persia', 8: 'china',
+      9: 'england', 10: 'india',
+    };
+    const colorMap = {
+      1: PLAYER_COLORS[0], // Blue
+      2: PLAYER_COLORS[1], // Crimson
+      3: PLAYER_COLORS[9], // Azure
+      4: PLAYER_COLORS[6], // Saffron Orange
+      5: PLAYER_COLORS[4], // Teal
+      6: PLAYER_COLORS[3], // Gold
+      7: PLAYER_COLORS[5], // Purple
+      8: PLAYER_COLORS[8], // Rose
+      9: PLAYER_COLORS[2], // Emerald
+      10: PLAYER_COLORS[7], // Silver
+    };
+    config.players.forEach((p) => {
+      const s = SOCIETIES.find((x) => x.id === socMap[p.slot]) || SOCIETIES[0];
+      p.society = { id: s.id, name: s.name, perk: s.perk || '' };
+      p.color = { ...colorMap[p.slot] };
+      p.team = p.slot % 2 === 1 ? 1 : 2;
+    });
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 777777 });
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    const p1Base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = p1Base ? p1Base.x : 120;
+    const cy = p1Base ? p1Base.y : 120;
+    flattenPatch(world, cx, cy, 32, 22);
+    sim._auditNoGameOver = true;
+    sim.ai = null;
+    sim.buildings = [];
+    sim.units = [];
+
+    const addB = (id, type, slot, x, y, hpPct) => {
+      const def = SIM.getBuildingDef(type);
+      sim.buildings.push({
+        id,
+        type,
+        ownerSlot: slot,
+        x,
+        y,
+        radius: def.radius,
+        hp: Math.round(def.maxHp * hpPct),
+        maxHp: def.maxHp,
+        spawnQueue: type === 'base' ? 1 : 0,
+        spawnTimer: 2.1,
+        attackCooldownTimer: 0,
+        facing: slot % 2 === 1 ? 1 : -1,
+      });
+    };
+
+    // Damaged buildings (<60% smoke, <30% flames) + Archer Towers + Society landmarks
+    addB('bb1', 'base', 1, cx - 16, cy - 2, 0.52);
+    addB('bb2', 'archer_tower', 1, cx - 10, cy - 7, 1.0);
+    addB('bb3', 'cart_grounds', 1, cx - 16, cy + 5, 0.24);
+    addB('bb4', 'mosque', 7, cx - 10, cy + 7, 0.88);
+
+    addB('bb5', 'base', 2, cx + 16, cy - 2, 0.22);
+    addB('bb6', 'archer_tower', 2, cx + 10, cy - 7, 0.54);
+    addB('bb7', 'elephant_training', 4, cx + 16, cy + 5, 1.0);
+    addB('bb8', 'agoge', 5, cx - 4, cy + 9, 0.92);
+
+    const team1Roster = [
+      ['chariot', 1], ['chariot', 1], ['knight', 3], ['knight', 3], ['knight', 3],
+      ['spartan', 5], ['spartan', 5], ['spartan', 5], ['spartan', 5],
+      ['spartan', 5], ['spartan', 5], ['spartan', 5], ['spartan', 5],
+      ['priest', 7], ['priest', 7], ['archer', 1], ['archer', 1], ['archer', 1],
+      ['melee', 1], ['melee', 1],
+    ];
+    const team2Roster = [
+      ['elephant_rider', 4], ['elephant_rider', 4],
+      ['archer', 6], ['archer', 6], ['archer', 6], ['archer', 6],
+      ['cavalry', 8], ['cavalry', 8], ['cavalry', 8], ['cavalry', 8],
+      ['melee', 2], ['melee', 2], ['melee', 2], ['melee', 2],
+      ['melee', 2], ['melee', 2], ['archer', 8], ['archer', 8],
+      ['cavalry', 2], ['cavalry', 2],
+    ];
+
+    let uid = 1;
+    const spawnArmy = (roster, side) => {
+      roster.forEach(([type, slot], i) => {
+        const def = UNIT_TYPES[type];
+        const col = Math.floor(i / 5);
+        const row = i % 5;
+        const x = cx + side * (5.2 + col * 2.1);
+        const y = cy - 5.5 + row * 2.6;
+        sim.units.push({
+          id: `bu${uid++}`,
+          label: def.name,
+          type,
+          ownerSlot: slot,
+          x,
+          y,
+          lastTileX: Math.floor(x),
+          lastTileY: Math.floor(y),
+          facing: -side,
+          hp: def.maxHp,
+          maxHp: def.maxHp,
+          popCost: def.popCost,
+          assignedTask: null,
+          state: 'moving',
+          targetTile: null,
+          targetBuildingId: null,
+          workTimer: 0,
+          gatherTimer: 0,
+          trainTimer: 0,
+          trainDuration: 0,
+          trainIronPaid: 0,
+          carrying: null,
+          paused: false,
+          moveDest: { x: cx - side * 14, y },
+          moveMode: 'go',
+          attackTargetUnitId: null,
+          attackTargetBuildingId: null,
+          attackCooldownTimer: (i % 5) * 0.12,
+          attackAnimTimer: 0,
+          hitFlashTimer: 0,
+          walkPhase: i * 0.5,
+          isMountedArcher: type === 'archer' && slot === 6,
+          undead: false,
+          undeadTimer: 0,
+          undeadExpired: false,
+          phalanxActive: type === 'spartan',
+          priestMarks: {},
+        });
+      });
+    };
+
+    spawnArmy(team1Roster, -1);
+    spawnArmy(team2Roster, 1);
+
+    if (window.AOE_MAP_VIEW.markAllChunksDirty) {
+      window.AOE_MAP_VIEW.markAllChunksDirty();
+    }
+
+    const overlay = createOverlay('20 VS 20 LIVE BATTLE AUDIT');
+    overlay.querySelector('#audit-body').innerHTML = `
+      <div>Team 1 (Chariots, Knights, 8× Spartans, Priests) vs Team 2 (War Elephants, Mounted Archers, Egypt Mummies, Cavalry) + Burning Buildings</div>
+      <div style="margin-top:4px;color:#9ae6b4;" id="audit-done-flag">BATTLE_LIVE</div>
+    `;
+  }
+
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      if (mode === 'bench') spawnBenchWorld();
+      else if (mode === 'buildings') runBuildingsAudit();
+      else if (mode === 'units') runUnitsAudit();
+      else if (mode === 'battle') runBattleAudit();
+    }, 180);
+  });
+})();
