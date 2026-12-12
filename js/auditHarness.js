@@ -928,21 +928,40 @@
       }
     }
 
-    const touchBtns = ['#btn-exit-game', '#btn-game-fullscreen', '#btn-open-build', '#btn-box-select', '#btn-zoom-in', '#btn-zoom-out', '#btn-toggle-fog'];
+    const touchBtns = ['#btn-exit-game', '#btn-game-audio', '#btn-game-fullscreen', '#btn-open-build', '#btn-box-select', '#btn-zoom-in', '#btn-zoom-out', '#btn-toggle-fog'];
     let minBtnH = 999;
     touchBtns.forEach((sel) => {
       const el = document.querySelector(sel);
       if (el && el.offsetHeight > 0) minBtnH = Math.min(minBtnH, Math.round(el.getBoundingClientRect().height));
     });
 
-    // 6. Fullscreen API toggle check
+    // 6. Fullscreen API toggle + Anti-Virtual-Keyboard-Spoofing Shield check
     let fsToggleOk = false;
+    let kbShieldOk = false;
+    let enabledInputs = -1;
     if (window.AOE_FULLSCREEN) {
       await window.AOE_FULLSCREEN.enter();
       const entered = window.AOE_FULLSCREEN.isFullscreen();
+      enabledInputs = Array.from(document.querySelectorAll('input, textarea')).filter(
+        (el) => !el.disabled && !el.closest('[inert]')
+      ).length;
+      const menuInert = Boolean(document.getElementById('menu-screen')?.hasAttribute('inert'));
+      kbShieldOk = window.AOE_FULLSCREEN.isGameplayShielded() && menuInert && enabledInputs === 0;
       await window.AOE_FULLSCREEN.exit();
       const exited = !window.AOE_FULLSCREEN.isFullscreen();
       fsToggleOk = entered && exited;
+    }
+
+    // 7. Audio Engine & Mute toggle check
+    let audioOk = false;
+    if (window.AOE_AUDIO) {
+      const wasMuted = window.AOE_AUDIO.isMuted();
+      window.AOE_AUDIO.setMuted(true);
+      const mutedCheck = window.AOE_AUDIO.isMuted() === true;
+      window.AOE_AUDIO.setMuted(false);
+      const unmutedCheck = window.AOE_AUDIO.isMuted() === false;
+      window.AOE_AUDIO.setMuted(wasMuted);
+      audioOk = mutedCheck && unmutedCheck && window.AOE_AUDIO.getState().scene === 'battle';
     }
 
     const allPass =
@@ -954,7 +973,9 @@
       touchBuildOk &&
       overlapPairs.length === 0 &&
       minBtnH >= 44 &&
-      fsToggleOk;
+      fsToggleOk &&
+      kbShieldOk &&
+      audioOk;
 
     window.AOE_AUDIT_RESULT = {
       viewport: `${window.innerWidth}×${window.innerHeight}`,
@@ -969,12 +990,15 @@
       overlapPairs,
       minTouchBtnHeightPx: minBtnH,
       fsToggleOk,
+      kbShieldOk,
+      enabledInputs,
+      audioOk,
       pass: allPass,
     };
 
     const badge = (ok) =>
       `<span style="padding:1px 6px;border-radius:4px;font-weight:700;background:${ok ? '#22543d' : '#742a2a'};color:${ok ? '#9ae6b4' : '#feb2b2'}">${ok ? 'PASS' : 'FAIL'}</span>`;
-    const overlay = createOverlay(`OUTSIDE JUDGE · TABLET TOUCH & FULLSCREEN (${window.innerWidth}×${window.innerHeight})`);
+    const overlay = createOverlay(`OUTSIDE JUDGE · TABLET AUDIO & FULLSCREEN (${window.innerWidth}×${window.innerHeight})`);
     overlay.style.top = 'auto';
     overlay.style.bottom = '14px';
     overlay.style.left = '14px';
@@ -987,6 +1011,8 @@
         <span>HUD Zero Overlap (${overlapPairs.length} collisions):</span>${badge(overlapPairs.length === 0)}
         <span>Min Touch Target (${minBtnH}px ≥ 44px):</span>${badge(minBtnH >= 44)}
         <span>Fullscreen Enter &amp; Exit:</span>${badge(fsToggleOk)}
+        <span>Anti-KB-Spoofing Shield (${enabledInputs} active inputs):</span>${badge(kbShieldOk)}
+        <span>Audio Engine &amp; Mute Sync:</span>${badge(audioOk)}
       </div>
       <div style="margin-top:6px;color:#9ae6b4;" id="audit-done-flag">TABLET_AUDIT_COMPLETE</div>
     `;

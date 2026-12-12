@@ -37,6 +37,8 @@ window.AOE_I18N = (function () {
       release_current_ver: 'Current Build: {ver}',
       fullscreen: 'Fullscreen',
       exit_fullscreen: 'Exit Fullscreen',
+      audio_on: 'Sound',
+      audio_muted: 'Muted',
       fs_ios_hint: 'Immersive view enabled · On iPad Safari, tap Share → Add to Home Screen for full screen',
       box_select: 'Box Squad',
       box_select_title: 'Drag on map to box-select up to 10 units into a squad',
@@ -343,6 +345,8 @@ window.AOE_I18N = (function () {
       release_current_ver: '当前版本：{ver}',
       fullscreen: '全屏',
       exit_fullscreen: '退出全屏',
+      audio_on: '音效',
+      audio_muted: '静音',
       fs_ios_hint: '已开启沉浸全屏 · iPad Safari 可点“分享 → 添加到主屏幕”获得系统级全屏',
       box_select: '框选编队',
       box_select_title: '开启后在地图单指拖动即可框选最多 10 个单位编队',
@@ -638,6 +642,8 @@ window.AOE_I18N = (function () {
       release_current_ver: 'Versión actual: {ver}',
       fullscreen: 'Pantalla Completa',
       exit_fullscreen: 'Salir Pantalla Comp.',
+      audio_on: 'Sonido',
+      audio_muted: 'Silencio',
       fs_ios_hint: 'Vista inmersiva activada · En iPad Safari usa Compartir → Añadir a pantalla de inicio',
       box_select: 'Caja Escuadrón',
       box_select_title: 'Arrastra en el mapa para seleccionar hasta 10 unidades',
@@ -1865,9 +1871,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.3.1',
+        version: 'v2.4.0',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Audio & Tablet Fix', zh: '音乐音效与全屏优化', es: 'Audio y Pantalla Tablet' },
+        title: {
+          en: 'Medieval BGM & Combat SFX Engine + Tablet Fullscreen Anti-Keyboard Guard',
+          zh: '中世纪背景音乐与全套战斗音效 + 平板全屏防“虚拟键盘诱导”修复',
+          es: 'Música Medieval, Efectos de Combate y Corrección de Teclado en Tablet',
+        },
+        items: {
+          en: [
+            'Added procedural <strong>Medieval Web Audio Engine</strong> (<code>js/audio.js</code>): adaptive D-Dorian lute, flute, horn &amp; war-drum BGM that intensifies during combat, plus spatialized SFX for wood chopping, harvesting, building, training, sword clashes, arrows, heavy cavalry/elephants, Priest conversions, Mummy undead, and Victory/Defeat fanfares.',
+            'Added synced <strong>Sound / Mute</strong> toggle buttons across Main Menu, Lobby, and In-Game HUD (persisted in storage, auto-suspends when tab is hidden).',
+            'Fixed tablet browsers triggering <strong>"virtual keyboard spoofing"</strong> exit prompts in fullscreen: isolates native fullscreen to the input-free <code>#game-screen</code>, shields off-screen menu/lobby inputs with <code>inert</code> + <code>disabled</code> during battles, disables canvas callouts/selections, and smoothly pauses native fullscreen before touch text input.',
+          ],
+          zh: [
+            '新增纯原生<strong>中世纪背景音乐与立体声效引擎</strong>（<code>js/audio.js</code>）：鲁特琴/长笛/号角与随战况动态增强的战鼓 BGM，以及伐木、采集、建房、训练、刀剑、箭矢、重骑/战象、牧师转化、木乃伊复活、建筑坍塌与胜负号角全套音效。',
+            '在主菜单、联机大厅与局内 HUD 新增同步<strong>音效 / 静音</strong>开关（自动保存偏好、切后台自动静音暂停）。',
+            '修复平板浏览器全屏时频繁弹出<strong>“虚拟键盘诱导 / 退出全屏”</strong>提示：对战全屏隔离至无输入框的 <code>#game-screen</code>，局内自动对底层菜单输入框施加 <code>inert</code> + <code>disabled</code> 屏蔽并禁用长按选字，触控点输入框时平滑退出原生全屏避免触发安全拦截。',
+          ],
+          es: [
+            'Nuevo motor de <strong>música medieval y efectos Web Audio</strong> (<code>js/audio.js</code>) con laúd, flauta, trompas, tambores de guerra dinámicos y sonidos espacializados de combate, recolección, construcción y victoria.',
+            'Botón sincronizado de <strong>Sonido / Silencio</strong> en Menú, Sala y HUD en partida.',
+            'Corregidos los avisos de <strong>"teclado virtual"</strong> en pantalla completa en tablets aislando el contenedor sin inputs, aplicando <code>inert</code> a menús ocultos y saliendo suavemente al tocar campos de texto.',
+          ],
+        },
+      },
+      {
+        version: 'v2.3.1',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Serverless Multiplayer', zh: '免服务器联机修复', es: 'Multijugador P2P' },
         title: {
           en: 'Dual-Transport Multiplayer (GitHub Pages WebRTC P2P + WebSocket)',

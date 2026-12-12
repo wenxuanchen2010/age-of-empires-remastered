@@ -142,13 +142,34 @@ window.AOE_RENDER_FX = (function () {
     d.facing = ev.facing || 1;
   }
 
-  function ingestSimEvents(sim) {
+  function ingestSimEvents(sim, viewMinX, viewMaxX, viewMinY, viewMaxY) {
     if (!sim || !sim.visualEvents || sim.visualEvents.length === 0) return;
     const evs = sim.visualEvents;
+    const AUDIO = window.AOE_AUDIO;
+    const hasView = typeof viewMinX === 'number' && typeof viewMaxX === 'number' && viewMaxX > viewMinX;
+    const viewMidX = hasView ? (viewMinX + viewMaxX) * 0.5 : 0;
+    const viewHalfW = hasView ? Math.max(4, (viewMaxX - viewMinX) * 0.5) : 16;
+
+    const triggerSpatialSfx = (sfxName, ex, ey, baseGain) => {
+      if (!AUDIO) return;
+      if (hasView) {
+        const margin = 4;
+        if (ex < viewMinX - margin || ex > viewMaxX + margin || ey < viewMinY - margin || ey > viewMaxY + margin) {
+          return;
+        }
+        const pan = (ex - viewMidX) / viewHalfW;
+        AUDIO.play(sfxName, { pan, gain: baseGain || 0.85 });
+      } else {
+        AUDIO.play(sfxName, { gain: baseGain || 0.8 });
+      }
+    };
+
     for (let i = 0; i < evs.length; i++) {
       const ev = evs[i];
       if (ev.kind === 'slash') {
         spawnSlash(ev.x, ev.y, ev.angle, ev.unitType, ev.color);
+        const heavy = ev.unitType === 'cavalry' || ev.unitType === 'knight' || ev.unitType === 'chariot' || ev.unitType === 'elephant';
+        triggerSpatialSfx(heavy ? 'heavy' : 'sword', ev.x, ev.y, heavy ? 0.85 : 0.72);
       } else if (ev.kind === 'hit') {
         const count = ev.isCrit ? 5 : 3;
         for (let k = 0; k < count; k++) {
@@ -168,6 +189,7 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'hit_building') {
+        triggerSpatialSfx('hit_building', ev.x, ev.y, 0.72);
         for (let k = 0; k < 4; k++) {
           const a = Math.random() * Math.PI * 2;
           const sp = 1.2 + Math.random() * 2.2;
@@ -185,6 +207,7 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'chips') {
+        triggerSpatialSfx(ev.color === '#e53e3e' ? 'harvest' : 'chop', ev.x, ev.y, 0.55);
         for (let k = 0; k < 5; k++) {
           const a = Math.random() * Math.PI * 2;
           spawnParticle(
@@ -201,6 +224,7 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'convert') {
+        triggerSpatialSfx('convert', ev.x, ev.y, 0.95);
         spawnBeam(ev.x, ev.y, '#c084fc', false);
         for (let k = 0; k < 10; k++) {
           const a = (k / 10) * Math.PI * 2;
@@ -218,6 +242,7 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'mummy') {
+        triggerSpatialSfx('mummy', ev.x, ev.y, 0.9);
         spawnBeam(ev.x, ev.y, '#34d399', true);
         for (let k = 0; k < 8; k++) {
           const a = Math.random() * Math.PI * 2;
@@ -235,8 +260,10 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'death') {
+        triggerSpatialSfx('death', ev.x, ev.y, 0.65);
         spawnDeath(ev);
       } else if (ev.kind === 'rubble') {
+        triggerSpatialSfx('rubble', ev.x, ev.y, 0.95);
         for (let k = 0; k < 14; k++) {
           const a = Math.random() * Math.PI * 2;
           const sp = 1.4 + Math.random() * 3.4;
@@ -253,6 +280,8 @@ window.AOE_RENDER_FX = (function () {
             0.85
           );
         }
+      } else if (ev.kind === 'arrow_shot') {
+        triggerSpatialSfx('arrow', ev.x, ev.y, 0.62);
       }
     }
     evs.length = 0;
@@ -260,7 +289,7 @@ window.AOE_RENDER_FX = (function () {
 
   function update(sim, dt, viewMinX, viewMaxX, viewMinY, viewMaxY) {
     const stepDt = Math.min(dt, 0.06);
-    ingestSimEvents(sim);
+    ingestSimEvents(sim, viewMinX, viewMaxX, viewMinY, viewMaxY);
 
     // Emit subtle ambient particles ONLY for entities inside the current viewport!
     ambientAccum += stepDt;

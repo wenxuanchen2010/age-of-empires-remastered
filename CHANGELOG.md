@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.4.0] - 2026-12-12
+### Added & Fixed
+- **Procedural Medieval BGM & Spatialized SFX (`js/audio.js`)**: Dynamic D-Dorian lute, flute, brass horn & war-drum soundtrack that responds to live combat intensity, plus rate-limited spatial SFX for gathering, building, training, melee/arrow/heavy attacks, Priest conversions, Mummy undead, building collapse, squad commands, and Victory/Defeat fanfares. Synced Sound/Mute buttons added to Main Menu, Lobby, and In-Game HUD.
+- **Tablet Fullscreen Anti-Virtual-Keyboard-Spoofing Fix (`js/fullscreen.js`)**: Isolated battle fullscreen to input-free `#game-screen`, shielded off-screen Menu/Lobby/Modal inputs with `inert` + `disabled` during gameplay, suppressed canvas text-selection/callouts (`-webkit-touch-callout: none`, `selectstart`), auto-blurred HUD buttons, and gracefully stepped out of native fullscreen on touch text-input focus so tablet browsers no longer pop "virtual keyboard spoofing" prompts.
+
 ## [v2.3.1] - 2026-12-12
 ### Fixed & Added
 - **Serverless WebRTC P2P Multiplayer on GitHub Pages**: Added dual-transport networking in `js/multiplayer.js` with bundled first-party `js/vendor/peerjs.min.js`. Static hosts (`*.github.io`, `*.pages.dev`, `*.netlify.app`, `*.vercel.app`) automatically run 10-player Create Lobby / 6-character Join Code / Team Mode / real-time match sync over WebRTC DataChannels with zero backend server required, while `server.py` deployments continue using native WebSocket `/ws`.

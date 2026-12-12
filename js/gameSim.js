@@ -580,6 +580,9 @@ window.AOE_GAME_SIM = (function () {
       age: 0,
       duration: 1.6,
     });
+    if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('build');
+    }
 
     return { ok: true, building };
   }
@@ -1806,6 +1809,7 @@ window.AOE_GAME_SIM = (function () {
               damage: def.attack,
               angle: Math.atan2(destY - (b.y - 0.85), destX - b.x),
             });
+            pushVisualEvent(sim, { kind: 'arrow_shot', x: b.x, y: b.y - 0.85 });
           }
         }
         continue;
@@ -1845,6 +1849,9 @@ window.AOE_GAME_SIM = (function () {
           age: 0,
           duration: 1.4,
         });
+        if (window.AOE_AUDIO && b.ownerSlot === (sim.localSlot || 1)) {
+          window.AOE_AUDIO.play('train', { gain: 0.72 });
+        }
         hudDirty = true;
       }
     }
@@ -2168,6 +2175,9 @@ window.AOE_GAME_SIM = (function () {
           age: 0,
           duration: 1.7,
         });
+        if (window.AOE_AUDIO && v.ownerSlot === (sim.localSlot || 1)) {
+          window.AOE_AUDIO.play('train', { gain: 0.88 });
+        }
         hudDirty = true;
       }
     }
@@ -2278,6 +2288,7 @@ window.AOE_GAME_SIM = (function () {
               damage: def.attack,
               angle: Math.atan2(targetY - u.y, targetX - u.x),
             });
+            pushVisualEvent(sim, { kind: 'arrow_shot', x: u.x, y: u.y });
           } else {
             const ownerP = getPlayerBySlot(sim, u.ownerSlot);
             pushVisualEvent(sim, {

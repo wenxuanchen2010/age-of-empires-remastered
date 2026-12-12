@@ -401,6 +401,20 @@ window.AOE_MAP_VIEW = (function () {
     // Suppress native context menu across the entire game screen so right-click box-drag / long-press never triggers menus
     elGameScreen.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    // Prevent sticky focus on in-game HUD buttons (fixes tablet fullscreen virtual-keyboard prompts) + subtle UI click SFX
+    elGameScreen.addEventListener(
+      'click',
+      (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (!btn) return;
+        if (typeof btn.blur === 'function') btn.blur();
+        if (window.AOE_AUDIO && !btn.classList.contains('btn-audio') && !btn.classList.contains('btn-fullscreen')) {
+          window.AOE_AUDIO.play('click', { gain: 0.7 });
+        }
+      },
+      true
+    );
+
     // Prevent mouse Back/Forward side buttons (3 & 4) from kicking player out of an active match
     const blockBrowserNavMouse = (e) => {
       if (!isActive) return;
@@ -1316,6 +1330,7 @@ window.AOE_MAP_VIEW = (function () {
     // If the user has an unsaved boxed selection, assign it to this squad slot
     if (sim.selectedSquadUnitIds.length > 0 && sim.activeSquadSlot === null) {
       if (SIM.assignSquad(sim, slotNum)) {
+        if (window.AOE_AUDIO) window.AOE_AUDIO.play('squad');
         sim.floatingTexts.push({
           x: camera.x,
           y: camera.y - 1.5,
@@ -1331,6 +1346,7 @@ window.AOE_MAP_VIEW = (function () {
 
     // Otherwise recall an existing squad by its number
     if (SIM.recallSquad(sim, slotNum)) {
+      if (window.AOE_AUDIO) window.AOE_AUDIO.play('select');
       cancelActiveMode();
       hideAllPopups();
       refreshSquadUI();
@@ -1485,6 +1501,9 @@ window.AOE_MAP_VIEW = (function () {
         ok = SIM.commandSquadMove(sim, tx, ty, movingCommandMode);
       }
       if (ok) {
+        if (window.AOE_AUDIO) {
+          window.AOE_AUDIO.play('command');
+        }
         sim.floatingTexts.push({
           x: tx,
           y: ty - 0.3,
@@ -1674,6 +1693,9 @@ window.AOE_MAP_VIEW = (function () {
         ok = SIM.commandSquadMove(sim, tx, ty, 'go');
       }
       if (ok) {
+        if (window.AOE_AUDIO) {
+          window.AOE_AUDIO.play('command');
+        }
         sim.floatingTexts.push({
           x: tx,
           y: ty - 0.3,
@@ -2289,6 +2311,9 @@ window.AOE_MAP_VIEW = (function () {
     refreshSquadUI();
 
     const isVictory = gameOver.result === 'victory';
+    if (window.AOE_AUDIO) {
+      window.AOE_AUDIO.play(isVictory ? 'victory' : 'defeat');
+    }
     elGameOverCard.classList.toggle('defeat', !isVictory);
     elGameOverEyebrow.textContent = isVictory ? t('empire_triumphant') : t('empire_fallen');
     elGameOverTitle.textContent = isVictory ? t('victory') : t('defeat');
@@ -4291,10 +4316,13 @@ window.AOE_MAP_VIEW = (function () {
     const elLobbyScreen = document.getElementById('lobby-screen');
     if (elLobbyScreen) elLobbyScreen.classList.add('hidden');
     elGameScreen.classList.remove('hidden');
+    if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.setGameplayShield(true);
+    if (window.AOE_AUDIO) window.AOE_AUDIO.setScene('battle');
     closeExitModal();
     elGameOverModal.classList.add('hidden');
     loadWorld(config, options);
     if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.syncButtons();
+    if (window.AOE_AUDIO) window.AOE_AUDIO.syncButtons();
   }
 
   function openExitModal() {
@@ -4333,6 +4361,8 @@ window.AOE_MAP_VIEW = (function () {
     const elLobbyScreen = document.getElementById('lobby-screen');
     if (elLobbyScreen) elLobbyScreen.classList.add('hidden');
     elMenuScreen.classList.remove('hidden');
+    if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.setGameplayShield(false);
+    if (window.AOE_AUDIO) window.AOE_AUDIO.setScene('menu');
   }
 
   function revealArea(tx, ty, radius) {

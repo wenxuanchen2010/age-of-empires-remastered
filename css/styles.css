@@ -2680,7 +2680,35 @@ body.immersive-fs .app-shell {
   }
 }
 
-/* Safe-Area Insets & Tablet Responsive Ergonomics (placed last for clean cascade precedence) */
+/* Safe-Area Insets, Audio Controls, Anti-Touch-Callout & Tablet Ergonomics */
+#game-screen,
+#game-screen button,
+#world-canvas,
+#minimap-canvas {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-audio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-audio .audio-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn-audio.muted {
+  opacity: 0.72;
+  border-color: rgba(252, 129, 129, 0.45);
+  color: #feb2b2;
+}
+
 .hud-top-left {
   top: calc(14px + env(safe-area-inset-top, 0px));
   left: calc(14px + env(safe-area-inset-left, 0px));
@@ -2708,6 +2736,15 @@ body.immersive-fs .app-shell {
 @media (pointer: coarse), (max-width: 1220px) {
   .hud-meta-pills {
     display: none;
+  }
+
+  .hud-top-left .audio-label {
+    display: none;
+  }
+
+  .hud-top-left .btn-audio {
+    min-width: 44px;
+    padding: 0 10px;
   }
 
   .btn-exit,
