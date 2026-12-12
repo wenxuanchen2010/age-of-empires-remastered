@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.3.0] - 2026-12-12
+### Added
+- **Unified Multi-Touch Tablet Controls (`PointerEvent`)**: Single-finger map panning, smooth two-finger pinch-to-zoom anchored to midpoint (`[1.0, 2.6]`), touch minimap jump/drag, and expanded fingertip hit targets without browser scroll/bounce conflicts.
+- **Touch Squads & Two-Step Precision Build**: Added on-screen `Box Squad` toggle button (single-finger drag box select up to 10 units, tap-to-assign 1–9/0, recall, Go/Attack, Disband) and two-step touch building placement with draggable 2.5D preview ghost + `Confirm Place` / `Multi` / `Cancel` controls.
+- **Cross-Platform True Fullscreen (`F11`-equivalent)**: Added synced Fullscreen toggle buttons in Main Menu, Multiplayer Lobby, and In-Game HUD using Fullscreen API + `F11`/`Esc` synchronization + live canvas resize, plus `manifest.json` PWA standalone metadata, `100dvh` safe-area layout, and iPadOS Safari immersive fallback toast.
+- **Tablet Responsive Ergonomics**: Non-overlapping Landscape (`1180×820`) & Portrait (`768×1024`) HUD layouts with ≥ `44×44px` touch targets on coarse/tablet viewports.
+
 ## [v2.2.0] - 2026-12-12
 ### Added
 - **Trilingual Support (`EN` / `中文` / `ES`)**: Live language switcher in the Main Menu, Multiplayer Lobby, and In-Game HUD (persisted in `localStorage` and configurable via `?lang=en|zh|es`).

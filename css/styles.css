@@ -965,12 +965,16 @@ html, body {
 .game-screen {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100dvh;
   z-index: 20;
   background: #0e0c09;
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .world-canvas {
@@ -978,6 +982,100 @@ html, body {
   width: 100%;
   height: 100%;
   cursor: grab;
+  touch-action: none;
+}
+
+.minimap-frame,
+.minimap-frame canvas {
+  touch-action: none;
+}
+
+/* Fullscreen Button, Immersive Fallback & Toast */
+.btn-fullscreen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-fullscreen .fs-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn-fullscreen.active {
+  border-color: var(--gold-bright);
+  background: linear-gradient(180deg, rgba(201, 162, 75, 0.32) 0%, rgba(128, 94, 34, 0.3) 100%);
+  color: var(--gold-bright);
+}
+
+.fs-toast {
+  position: fixed;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translate(-50%, 16px);
+  z-index: 9998;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(18, 15, 11, 0.96);
+  border: 1px solid var(--gold-bright);
+  color: var(--gold-bright);
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  max-width: min(92vw, 520px);
+  text-align: center;
+}
+
+.fs-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+body.immersive-fs .app-shell {
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Left HUD Stack (Build + Tablet Box Squad) */
+.hud-left-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-box-select.active {
+  border-color: #f6e05e;
+  background: linear-gradient(180deg, rgba(214, 158, 46, 0.4) 0%, rgba(122, 86, 20, 0.45) 100%);
+  color: #fffbeb;
+  box-shadow: 0 0 0 2px rgba(246, 224, 94, 0.35), 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* Placement Banner Touch Confirm / Multi Buttons */
+.placement-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-place-confirm {
+  background: linear-gradient(180deg, #38a169 0%, #276749 100%);
+  border-color: #68d391;
+  color: #f0fff4;
+}
+
+.btn-place-confirm:hover:not(:disabled) {
+  color: #ffffff;
+  filter: brightness(1.1);
+}
+
+.btn-place-multi.active {
+  background: rgba(201, 162, 75, 0.32);
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
 }
 
 .world-canvas.dragging {
@@ -2579,5 +2677,164 @@ html, body {
 
   .map-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Safe-Area Insets & Tablet Responsive Ergonomics (placed last for clean cascade precedence) */
+.hud-top-left {
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+}
+
+.hud-resources {
+  top: calc(14px + env(safe-area-inset-top, 0px));
+}
+
+.minimap-dock {
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+}
+
+.hud-bottom-left {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+}
+
+.hud-pop-board {
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+}
+
+@media (pointer: coarse), (max-width: 1220px) {
+  .hud-meta-pills {
+    display: none;
+  }
+
+  .btn-exit,
+  .btn-hud,
+  .btn-build-toggle,
+  .btn-build-back,
+  .btn-mini,
+  .vpop-btn,
+  .squad-pill,
+  .sq-key-btn,
+  .lang-switcher.compact .lang-btn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn-mini.icon,
+  .sq-key-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .hud-left-build {
+    top: calc(70px + env(safe-area-inset-top, 0px));
+    left: calc(14px + env(safe-area-inset-left, 0px));
+  }
+
+  .minimap-dock {
+    width: 214px;
+    padding: 8px;
+  }
+
+  .minimap-frame {
+    width: 196px;
+    height: 196px;
+  }
+
+  .minimap-controls {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .placement-banner {
+    top: calc(68px + env(safe-area-inset-top, 0px));
+    max-width: calc(100vw - 450px);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .squad-panel {
+    max-width: min(460px, calc(100vw - 260px));
+  }
+
+  .tile-inspector {
+    display: none;
+  }
+}
+
+/* Tablet Portrait (e.g., 768x1024): Zero-overlap stacked top bar + compact minimap */
+@media (max-width: 900px) {
+  .hud-top-left {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    max-width: calc(100vw - 188px);
+    gap: 6px;
+  }
+
+  .hud-top-left .fs-label {
+    display: none;
+  }
+
+  .hud-top-left .btn-fullscreen {
+    min-width: 44px;
+    padding: 0 10px;
+  }
+
+  .hud-resources {
+    top: calc(66px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    transform: none;
+    gap: 10px;
+    padding: 6px 10px;
+  }
+
+  .hud-left-build {
+    top: calc(116px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+  }
+
+  .minimap-dock {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    width: 164px;
+    padding: 7px;
+    gap: 6px;
+  }
+
+  .minimap-hint {
+    display: none;
+  }
+
+  .minimap-frame {
+    width: 148px;
+    height: 148px;
+  }
+
+  .minimap-controls {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .placement-banner {
+    top: auto;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 28px);
+    z-index: 38;
+  }
+
+  .hud-bottom-left {
+    display: none;
+  }
+
+  .squad-panel {
+    max-width: calc(100vw - 24px);
   }
 }

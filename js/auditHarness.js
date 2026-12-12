@@ -744,12 +744,261 @@
     `;
   }
 
+  async function runTabletAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { UNIT_TYPES } = window.AOE_DATA;
+    const config = make10PlayerConfig('small', 'plains');
+    config.playerCount = 4;
+    config.players = config.players.slice(0, 4);
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 808080 });
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    sim._auditNoGameOver = true;
+    sim.ai = null;
+    const me = SIM.getPlayerBySlot(sim, 1);
+    if (me) {
+      me.resources.wood = 200;
+      me.resources.iron = 100;
+    }
+
+    const base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = base ? base.x : 120;
+    const cy = base ? base.y : 120;
+    flattenPatch(world, cx, cy, 18, 14);
+    // Add 3 extra friendly troops around the base for multi-unit touch squad box-select test
+    for (let i = 0; i < 3; i++) {
+      const def = UNIT_TYPES.melee;
+      sim.units.push({
+        id: `tu${i + 1}`,
+        label: def.name,
+        type: 'melee',
+        ownerSlot: 1,
+        x: cx - 3.5 + i * 2.2,
+        y: cy + 3.2,
+        lastTileX: Math.floor(cx),
+        lastTileY: Math.floor(cy + 3),
+        facing: 1,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        popCost: 1,
+        assignedTask: null,
+        state: 'idle',
+        targetTile: null,
+        targetBuildingId: null,
+        workTimer: 0,
+        gatherTimer: 0,
+        trainTimer: 0,
+        trainDuration: 0,
+        trainIronPaid: 0,
+        carrying: null,
+        paused: false,
+        moveDest: null,
+        moveMode: 'go',
+        attackTargetUnitId: null,
+        attackTargetBuildingId: null,
+        attackCooldownTimer: 0,
+        attackAnimTimer: 0,
+        hitFlashTimer: 0,
+        walkPhase: 0,
+        isMountedArcher: false,
+        undead: false,
+        undeadTimer: 0,
+        undeadExpired: false,
+        phalanxActive: false,
+        priestMarks: {},
+      });
+    }
+    if (window.AOE_MAP_VIEW.markAllChunksDirty) window.AOE_MAP_VIEW.markAllChunksDirty();
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    await sleep(250);
+
+    const canvas = document.getElementById('world-canvas');
+    const firePtr = (target, type, id, x, y, pointerType = 'touch') => {
+      const ev = new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: id,
+        pointerType,
+        isPrimary: id === 1,
+        clientX: x,
+        clientY: y,
+        button: 0,
+        buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+      });
+      target.dispatchEvent(ev);
+    };
+
+    const rect = canvas.getBoundingClientRect();
+    const midX = rect.left + rect.width * 0.5;
+    const midY = rect.top + rect.height * 0.5;
+
+    // 1. Single-finger pan test (verify camera moved & scrollY === 0)
+    const cam0 = window.AOE_MAP_VIEW.getCamera();
+    firePtr(canvas, 'pointerdown', 1, midX + 60, midY + 40);
+    firePtr(window, 'pointermove', 1, midX - 40, midY - 20);
+    firePtr(window, 'pointerup', 1, midX - 40, midY - 20);
+    await sleep(60);
+    const cam1 = window.AOE_MAP_VIEW.getCamera();
+    const panMoved = Math.hypot(cam1.x - cam0.x, cam1.y - cam0.y) > 1.5 && window.scrollY === 0;
+
+    // Reset camera cleanly on base
+    document.getElementById('btn-reset-cam').click();
+    await sleep(60);
+
+    // 2. Two-finger pinch-to-zoom test (verify zoom increases within [1.0, 2.6])
+    const camPrePinch = window.AOE_MAP_VIEW.getCamera();
+    firePtr(canvas, 'pointerdown', 11, midX - 40, midY);
+    firePtr(canvas, 'pointerdown', 12, midX + 40, midY);
+    firePtr(window, 'pointermove', 11, midX - 90, midY);
+    firePtr(window, 'pointermove', 12, midX + 90, midY);
+    firePtr(window, 'pointerup', 12, midX + 90, midY);
+    firePtr(window, 'pointerup', 11, midX - 90, midY);
+    await sleep(60);
+    const camPostPinch = window.AOE_MAP_VIEW.getCamera();
+    const pinchOk = camPostPinch.zoom > camPrePinch.zoom + 0.25 && camPostPinch.zoom <= 2.601;
+
+    // Reset camera zoom to 1.0x
+    document.getElementById('btn-reset-cam').click();
+    await sleep(60);
+
+    // 3. Zero-keyboard / zero-right-click Touch Box-Select -> Save Squad 1 -> Recall -> Go -> Disband
+    document.getElementById('btn-box-select').click();
+    await sleep(50);
+    firePtr(canvas, 'pointerdown', 21, midX - 170, midY - 110);
+    firePtr(window, 'pointermove', 21, midX + 170, midY + 170);
+    firePtr(window, 'pointerup', 21, midX + 170, midY + 170);
+    await sleep(80);
+    const boxedCount = sim.selectedSquadUnitIds.length;
+    const firstKeyBtn = document.querySelector('#sq-key-grid .sq-key-btn');
+    if (firstKeyBtn) firstKeyBtn.click();
+    await sleep(60);
+    const squadSaved = Boolean(sim.squads[1] && sim.squads[1].length >= 3);
+    // Tap Go then tap map destination
+    document.getElementById('sq-go').click();
+    await sleep(50);
+    firePtr(canvas, 'pointerdown', 22, midX + 95, midY - 70);
+    firePtr(window, 'pointerup', 22, midX + 95, midY - 70);
+    await sleep(60);
+    // Recall via Squad bar pill & Disband
+    const pill = document.querySelector('#squad-bar .squad-pill');
+    if (pill) pill.click();
+    await sleep(50);
+    document.getElementById('sq-disband').click();
+    await sleep(50);
+    const squadDisbanded = !sim.squads[1];
+
+    // 4. Two-step Touch Build Placement (select Hut -> tap empty area to preview -> tap Confirm Place)
+    const bCountBefore = sim.buildings.length;
+    document.getElementById('btn-open-build').click();
+    await sleep(60);
+    const hutBtn = document.querySelector('#build-list .build-item[data-building-id="hut"]');
+    if (hutBtn) hutBtn.click();
+    await sleep(60);
+    firePtr(canvas, 'pointerdown', 31, midX + 115, midY + 15);
+    firePtr(window, 'pointerup', 31, midX + 115, midY + 15);
+    await sleep(60);
+    const confirmBtn = document.getElementById('btn-confirm-place');
+    const previewReady = confirmBtn && !confirmBtn.classList.contains('hidden') && !confirmBtn.disabled;
+    if (confirmBtn) confirmBtn.click();
+    await sleep(80);
+    const touchBuildOk = previewReady && sim.buildings.length === bCountBefore + 1;
+
+    // 5. HUD Overlap & 44px Touch Target Geometry Audit
+    const hudSelectors = ['.hud-top-left', '.hud-resources', '.hud-left-build', '.minimap-dock', '.hud-pop-board'];
+    const rects = hudSelectors
+      .map((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? { sel, r } : null;
+      })
+      .filter(Boolean);
+    let overlapPairs = [];
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i].r;
+        const b = rects[j].r;
+        const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        if (ox * oy > 4) {
+          overlapPairs.push(`${rects[i].sel}×${rects[j].sel}`);
+        }
+      }
+    }
+
+    const touchBtns = ['#btn-exit-game', '#btn-game-fullscreen', '#btn-open-build', '#btn-box-select', '#btn-zoom-in', '#btn-zoom-out', '#btn-toggle-fog'];
+    let minBtnH = 999;
+    touchBtns.forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (el && el.offsetHeight > 0) minBtnH = Math.min(minBtnH, Math.round(el.getBoundingClientRect().height));
+    });
+
+    // 6. Fullscreen API toggle check
+    let fsToggleOk = false;
+    if (window.AOE_FULLSCREEN) {
+      await window.AOE_FULLSCREEN.enter();
+      const entered = window.AOE_FULLSCREEN.isFullscreen();
+      await window.AOE_FULLSCREEN.exit();
+      const exited = !window.AOE_FULLSCREEN.isFullscreen();
+      fsToggleOk = entered && exited;
+    }
+
+    const allPass =
+      panMoved &&
+      pinchOk &&
+      boxedCount >= 3 &&
+      squadSaved &&
+      squadDisbanded &&
+      touchBuildOk &&
+      overlapPairs.length === 0 &&
+      minBtnH >= 44 &&
+      fsToggleOk;
+
+    window.AOE_AUDIT_RESULT = {
+      viewport: `${window.innerWidth}×${window.innerHeight}`,
+      panMoved,
+      pinchZoom: Number(camPostPinch.zoom.toFixed(2)),
+      pinchOk,
+      boxedCount,
+      squadSaved,
+      squadDisbanded,
+      touchBuildOk,
+      overlapCount: overlapPairs.length,
+      overlapPairs,
+      minTouchBtnHeightPx: minBtnH,
+      fsToggleOk,
+      pass: allPass,
+    };
+
+    const badge = (ok) =>
+      `<span style="padding:1px 6px;border-radius:4px;font-weight:700;background:${ok ? '#22543d' : '#742a2a'};color:${ok ? '#9ae6b4' : '#feb2b2'}">${ok ? 'PASS' : 'FAIL'}</span>`;
+    const overlay = createOverlay(`OUTSIDE JUDGE · TABLET TOUCH & FULLSCREEN (${window.innerWidth}×${window.innerHeight})`);
+    overlay.style.top = 'auto';
+    overlay.style.bottom = '14px';
+    overlay.style.left = '14px';
+    overlay.querySelector('#audit-body').innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr auto;gap:3px 12px;">
+        <span>1-Finger Pan &amp; 0 Scroll:</span>${badge(panMoved)}
+        <span>2-Finger Pinch Zoom (${camPostPinch.zoom.toFixed(2)}×):</span>${badge(pinchOk)}
+        <span>Touch Box Squad (${boxedCount}u → Save/Go/Disband):</span>${badge(boxedCount >= 3 && squadSaved && squadDisbanded)}
+        <span>2-Step Touch Build Placement:</span>${badge(touchBuildOk)}
+        <span>HUD Zero Overlap (${overlapPairs.length} collisions):</span>${badge(overlapPairs.length === 0)}
+        <span>Min Touch Target (${minBtnH}px ≥ 44px):</span>${badge(minBtnH >= 44)}
+        <span>Fullscreen Enter &amp; Exit:</span>${badge(fsToggleOk)}
+      </div>
+      <div style="margin-top:6px;color:#9ae6b4;" id="audit-done-flag">TABLET_AUDIT_COMPLETE</div>
+    `;
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
       else if (mode === 'buildings') runBuildingsAudit();
       else if (mode === 'units') runUnitsAudit();
       else if (mode === 'battle') runBattleAudit();
+      else if (mode === 'tablet') runTabletAudit();
     }, 180);
   });
 })();

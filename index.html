@@ -2,13 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#14110d" />
   <title>Age of Empires — Remastered 2.5D</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%231b1712' stroke='%23f2d586' stroke-width='2'/%3E%3Cpath d='M8 22 L10 12 L14 16 L16 9 L18 16 L22 12 L24 22 Z' fill='%23f2d586'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=27" />
+  <link rel="stylesheet" href="css/styles.css?v=28" />
 </head>
 <body>
   <div class="bg-backdrop" aria-hidden="true"></div>
@@ -30,6 +35,10 @@
           <button type="button" class="lang-btn" data-lang="zh">中文</button>
           <button type="button" class="lang-btn" data-lang="es">ES</button>
         </div>
+        <button type="button" class="btn-rules btn-fullscreen" id="btn-menu-fullscreen" aria-pressed="false" title="Fullscreen">
+          <span class="fs-icon"></span>
+          <span class="fs-label">Fullscreen</span>
+        </button>
         <button type="button" class="btn-rules btn-release-notes" id="btn-open-release-notes" data-i18n-title="release_notes_title" title="View version history and changelog">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -199,6 +208,10 @@
             <button type="button" class="lang-btn" data-lang="zh">中文</button>
             <button type="button" class="lang-btn" data-lang="es">ES</button>
           </div>
+          <button type="button" class="btn-ghost btn-fullscreen" id="btn-lobby-fullscreen" aria-pressed="false" title="Fullscreen">
+            <span class="fs-icon"></span>
+            <span class="fs-label">Fullscreen</span>
+          </button>
           <button type="button" class="btn-ghost" id="btn-copy-code" data-i18n="copy_code">Copy Code</button>
           <button type="button" class="btn-ghost" id="btn-copy-link" data-i18n="copy_link">Copy Link</button>
           <button type="button" class="btn-exit" id="btn-leave-lobby" data-i18n="leave_lobby">Leave Lobby</button>
@@ -304,9 +317,13 @@
   <div class="game-screen hidden" id="game-screen" aria-label="World Map View">
     <canvas id="world-canvas" class="world-canvas"></canvas>
 
-    <!-- Top-Left HUD: Exit, Language & Map Metadata -->
+    <!-- Top-Left HUD: Exit, Fullscreen, Language & Map Metadata -->
     <div class="hud-top-left">
       <button type="button" class="btn-exit" id="btn-exit-game" data-i18n="exit">Exit</button>
+      <button type="button" class="btn-hud btn-fullscreen" id="btn-game-fullscreen" aria-pressed="false" title="Fullscreen">
+        <span class="fs-icon"></span>
+        <span class="fs-label">Fullscreen</span>
+      </button>
       <button type="button" class="btn-hud" id="btn-new-seed" data-i18n="new_seed" title="Generate a new random map layout">New Seed</button>
       <div class="lang-switcher compact" role="group" aria-label="Language">
         <button type="button" class="lang-btn active" data-lang="en">EN</button>
@@ -354,15 +371,24 @@
       </div>
     </div>
 
-    <!-- Left-Hand Side Build Button & Compact Build Menu -->
+    <!-- Left-Hand Side Build & Tablet Box-Select Buttons + Compact Build Menu -->
     <div class="hud-left-build">
-      <button type="button" class="btn-build-toggle" id="btn-open-build">
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12.5 3.5 L16.5 7.5 L8 16 L4 16 L4 12 Z"/>
-          <line x1="10.5" y1="5.5" x2="14.5" y2="9.5"/>
-        </svg>
-        <span data-i18n="build">Build</span>
-      </button>
+      <div class="hud-left-actions">
+        <button type="button" class="btn-build-toggle" id="btn-open-build">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.5 3.5 L16.5 7.5 L8 16 L4 16 L4 12 Z"/>
+            <line x1="10.5" y1="5.5" x2="14.5" y2="9.5"/>
+          </svg>
+          <span data-i18n="build">Build</span>
+        </button>
+
+        <button type="button" class="btn-build-toggle btn-box-select" id="btn-box-select" aria-pressed="false" data-i18n-title="box_select_title" title="Drag on map to box-select up to 10 units into a squad">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="14" height="14" rx="2"/>
+          </svg>
+          <span data-i18n="box_select">Box Squad</span>
+        </button>
+      </div>
 
       <aside class="build-menu hidden" id="build-menu" aria-label="Build Menu">
         <div class="build-menu-header">
@@ -375,10 +401,14 @@
       </aside>
     </div>
 
-    <!-- Building Placement Mode Banner -->
+    <!-- Building Placement / Command Mode Banner (supports two-step touch Confirm + Multi-place) -->
     <div class="placement-banner hidden" id="placement-banner">
       <span id="placement-text">Placing Hut</span>
-      <button type="button" class="btn-mini" id="btn-cancel-place" data-i18n="cancel">Cancel</button>
+      <div class="placement-banner-actions">
+        <button type="button" class="btn-mini btn-place-confirm hidden" id="btn-confirm-place" data-i18n="place_confirm">Confirm</button>
+        <button type="button" class="btn-mini btn-place-multi hidden" id="btn-multi-place" aria-pressed="false" data-i18n="place_multi">Multi</button>
+        <button type="button" class="btn-mini" id="btn-cancel-place" data-i18n="cancel">Cancel</button>
+      </div>
     </div>
 
     <!-- Top-Right HUD: Minimap (click or drag to jump POV) -->
@@ -711,18 +741,19 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=27"></script>
-  <script src="js/data.js?v=27"></script>
-  <script src="js/state.js?v=27"></script>
-  <script src="js/worldGen.js?v=27"></script>
-  <script src="js/aiController.js?v=27"></script>
-  <script src="js/gameSim.js?v=27"></script>
-  <script src="js/multiplayer.js?v=27"></script>
-  <script src="js/renderSprites.js?v=27"></script>
-  <script src="js/renderFx.js?v=27"></script>
-  <script src="js/renderWorld.js?v=27"></script>
-  <script src="js/mapView.js?v=27"></script>
-  <script src="js/menu.js?v=27"></script>
-  <script src="js/auditHarness.js?v=27"></script>
+  <script src="js/i18n.js?v=28"></script>
+  <script src="js/fullscreen.js?v=29"></script>
+  <script src="js/data.js?v=28"></script>
+  <script src="js/state.js?v=28"></script>
+  <script src="js/worldGen.js?v=28"></script>
+  <script src="js/aiController.js?v=28"></script>
+  <script src="js/gameSim.js?v=28"></script>
+  <script src="js/multiplayer.js?v=28"></script>
+  <script src="js/renderSprites.js?v=28"></script>
+  <script src="js/renderFx.js?v=28"></script>
+  <script src="js/renderWorld.js?v=28"></script>
+  <script src="js/mapView.js?v=28"></script>
+  <script src="js/menu.js?v=28"></script>
+  <script src="js/auditHarness.js?v=28"></script>
 </body>
 </html>

@@ -111,13 +111,16 @@ window.AOE_MAP_VIEW = (function () {
   let elResPop = null;
   let elPopBoardList = null;
 
-  // Build menu
+  // Build menu & tablet touch controls
   let btnOpenBuild = null;
+  let btnBoxSelect = null;
   let elBuildMenu = null;
   let btnBuildBack = null;
   let elBuildList = null;
   let elPlacementBanner = null;
   let elPlacementText = null;
+  let btnConfirmPlace = null;
+  let btnMultiPlace = null;
   let btnCancelPlace = null;
 
   // Villager popup
@@ -227,10 +230,23 @@ window.AOE_MAP_VIEW = (function () {
   let baseTilePx = 22;
 
   let placingBuildingType = null; // null | building id
+  let multiPlaceMode = false; // tablet toggle equivalent of Shift+click multi-build
+  let boxSelectMode = false; // tablet toggle equivalent of right-click box-drag
   let movingVillagerId = null; // null | unit id waiting for a click-to-go/attack destination
   let movingSquadMode = false; // true when Squad Go/Attack button is awaiting map click destination
   let movingCommandMode = 'go'; // 'go' (attack anything seen on way) | 'attack' (ignore all until dest)
   let hoverWorld = { x: 0, y: 0, valid: false };
+  let lastPointerType =
+    typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches
+      ? 'touch'
+      : 'mouse';
+  const activePointers = new Map(); // pointerId -> { x, y, pointerType }
+  let primaryPointerId = null;
+  let isPinching = false;
+  let pinchStartDist = 0;
+  let pinchStartZoom = MIN_ZOOM;
+  let pinchAnchorWorld = { tx: 0, ty: 0 };
+  let isDraggingBuildGhost = false;
   let pointerDownOnMap = false;
   let isDraggingMap = false;
   let dragStart = { x: 0, y: 0, camX: 0, camY: 0 };
@@ -239,6 +255,7 @@ window.AOE_MAP_VIEW = (function () {
   let boxStartScreen = { x: 0, y: 0 };
   let boxCurScreen = { x: 0, y: 0 };
   let isDraggingMinimap = false;
+  let minimapPointerId = null;
   let rafId = null;
   let hostBgInterval = null;
   let lastFrameTime = 0;
@@ -264,11 +281,14 @@ window.AOE_MAP_VIEW = (function () {
     elPopBoardList = document.getElementById('pop-board-list');
 
     btnOpenBuild = document.getElementById('btn-open-build');
+    btnBoxSelect = document.getElementById('btn-box-select');
     elBuildMenu = document.getElementById('build-menu');
     btnBuildBack = document.getElementById('btn-build-back');
     elBuildList = document.getElementById('build-list');
     elPlacementBanner = document.getElementById('placement-banner');
     elPlacementText = document.getElementById('placement-text');
+    btnConfirmPlace = document.getElementById('btn-confirm-place');
+    btnMultiPlace = document.getElementById('btn-multi-place');
     btnCancelPlace = document.getElementById('btn-cancel-place');
 
     elVillagerPopup = document.getElementById('villager-popup');
@@ -363,7 +383,22 @@ window.AOE_MAP_VIEW = (function () {
       positionActivePopup();
     });
 
-    // Suppress native context menu across the entire game screen so right-click box-drag never triggers menus
+    if (window.AOE_FULLSCREEN) {
+      window.AOE_FULLSCREEN.subscribe(() => {
+        if (!isActive) return;
+        resizeCanvas();
+        clampCamera();
+        positionActivePopup();
+        requestAnimationFrame(() => {
+          if (!isActive) return;
+          resizeCanvas();
+          clampCamera();
+          positionActivePopup();
+        });
+      });
+    }
+
+    // Suppress native context menu across the entire game screen so right-click box-drag / long-press never triggers menus
     elGameScreen.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // Prevent mouse Back/Forward side buttons (3 & 4) from kicking player out of an active match
@@ -406,12 +441,52 @@ window.AOE_MAP_VIEW = (function () {
       e.returnValue = '';
     });
 
-    worldCanvas.addEventListener('mousedown', (e) => {
-      // Blur any focused HUD button so Space/Enter can never re-trigger Exit or New Seed
+    function beginPinchGesture() {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return;
+      const p1 = pts[0];
+      const p2 = pts[1];
+      const rect = worldCanvas.getBoundingClientRect();
+      const midX = (p1.x + p2.x) * 0.5 - rect.left;
+      const midY = (p1.y + p2.y) * 0.5 - rect.top;
+      isPinching = true;
+      pointerDownOnMap = false;
+      isDraggingMap = false;
+      isDraggingBuildGhost = false;
+      rightDownOnMap = false;
+      isBoxSelecting = false;
+      worldCanvas.classList.remove('dragging');
+      pinchStartDist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      pinchStartZoom = camera.zoom;
+      pinchAnchorWorld = screenToTile(midX, midY);
+    }
+
+    // Unified PointerEvent handler (Desktop Mouse + Tablet Single-Finger Pan/Tap/Box-Select + Two-Finger Pinch Zoom)
+    worldCanvas.addEventListener('pointerdown', (e) => {
+      if (!isActive || !world) return;
       if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) {
         document.activeElement.blur();
       }
-      if (e.button === 2) {
+      lastPointerType = e.pointerType || 'mouse';
+      try {
+        worldCanvas.setPointerCapture(e.pointerId);
+      } catch (_) {}
+
+      activePointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        pointerType: e.pointerType || 'mouse',
+      });
+
+      // Second touch pointer immediately enters smooth two-finger pinch-to-zoom
+      if (activePointers.size >= 2 && e.pointerType !== 'mouse') {
+        beginPinchGesture();
+        return;
+      }
+
+      // Desktop right-click OR active Tablet Box-Select Mode -> draw squad box marquee
+      if ((e.pointerType === 'mouse' && e.button === 2) || (boxSelectMode && (e.pointerType !== 'mouse' || e.button === 0))) {
+        primaryPointerId = e.pointerId;
         rightDownOnMap = true;
         isBoxSelecting = false;
         boxStartScreen.x = e.clientX;
@@ -420,19 +495,67 @@ window.AOE_MAP_VIEW = (function () {
         boxCurScreen.y = e.clientY;
         return;
       }
-      if (e.button !== 0 && e.button !== 1) return;
+
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+
+      primaryPointerId = e.pointerId;
       pointerDownOnMap = true;
       isDraggingMap = false;
+      isDraggingBuildGhost = false;
       dragStart.x = e.clientX;
       dragStart.y = e.clientY;
       dragStart.camX = camera.x;
       dragStart.camY = camera.y;
+
+      // On touch during two-step placement, dragging directly on the preview ghost moves the ghost smoothly!
+      if (e.pointerType === 'touch' && placingBuildingType && hoverWorld.valid) {
+        const rect = worldCanvas.getBoundingClientRect();
+        const { tx, ty } = screenToTile(e.clientX - rect.left, e.clientY - rect.top);
+        const def = SIM.getBuildingDef(placingBuildingType);
+        const grabR = (def ? def.radius : 1.0) + 1.6;
+        if (Math.hypot(tx - hoverWorld.x, ty - hoverWorld.y) <= grabR) {
+          isDraggingBuildGhost = true;
+        }
+      }
     });
 
-    window.addEventListener('mousemove', (e) => {
-      if (!isActive) return;
+    window.addEventListener('pointermove', (e) => {
+      if (!isActive || !world) return;
 
-      if (rightDownOnMap) {
+      if (isDraggingMinimap && (minimapPointerId === null || e.pointerId === minimapPointerId)) {
+        jumpToMinimapEvent(e);
+        return;
+      }
+
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          pointerType: e.pointerType || 'mouse',
+        });
+      }
+
+      // Two-finger Pinch-to-Zoom anchored to midpoint
+      if (isPinching && activePointers.size >= 2) {
+        const pts = Array.from(activePointers.values());
+        const p1 = pts[0];
+        const p2 = pts[1];
+        const curDist = Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+        const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, pinchStartZoom * (curDist / pinchStartDist)));
+        const rect = worldCanvas.getBoundingClientRect();
+        const midX = (p1.x + p2.x) * 0.5 - rect.left;
+        const midY = (p1.y + p2.y) * 0.5 - rect.top;
+        camera.zoom = nextZoom;
+        const tilePx = getTilePx();
+        camera.x = pinchAnchorWorld.tx - (midX - rect.width / 2) / tilePx;
+        camera.y = pinchAnchorWorld.ty - (midY - rect.height / 2) / tilePx;
+        clampCamera();
+        updateZoomButtons();
+        positionActivePopup();
+        return;
+      }
+
+      if (rightDownOnMap && e.pointerId === primaryPointerId) {
         boxCurScreen.x = e.clientX;
         boxCurScreen.y = e.clientY;
         const distPx = Math.hypot(e.clientX - boxStartScreen.x, e.clientY - boxStartScreen.y);
@@ -442,10 +565,27 @@ window.AOE_MAP_VIEW = (function () {
         return;
       }
 
-      if (pointerDownOnMap) {
+      if (pointerDownOnMap && e.pointerId === primaryPointerId) {
         const distPx = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
-        // More forgiving drag threshold during placement / Go mode so small click jitter never swallows placement
-        const threshold = placingBuildingType || movingVillagerId || movingSquadMode ? 14 : DRAG_THRESHOLD_PX;
+        if (isDraggingBuildGhost && placingBuildingType) {
+          const rect = worldCanvas.getBoundingClientRect();
+          const { tx, ty } = screenToTile(e.clientX - rect.left, e.clientY - rect.top);
+          hoverWorld.x = tx;
+          hoverWorld.y = ty;
+          hoverWorld.valid = true;
+          updateTouchPlaceConfirmState();
+          return;
+        }
+        // Forgiving drag threshold during placement / Go / touch tap so finger jitter never swallows taps
+        const isTouch = e.pointerType === 'touch';
+        const threshold =
+          placingBuildingType || movingVillagerId || movingSquadMode
+            ? isTouch
+              ? 18
+              : 14
+            : isTouch
+            ? 11
+            : DRAG_THRESHOLD_PX;
         if (!isDraggingMap && distPx >= threshold) {
           isDraggingMap = true;
           worldCanvas.classList.add('dragging');
@@ -458,21 +598,18 @@ window.AOE_MAP_VIEW = (function () {
           camera.y = dragStart.camY - dy;
           clampCamera();
           positionActivePopup();
-          const rect = worldCanvas.getBoundingClientRect();
-          const { tx, ty } = screenToTile(e.clientX - rect.left, e.clientY - rect.top);
-          hoverWorld.x = tx;
-          hoverWorld.y = ty;
-          hoverWorld.valid = true;
+          if (!isTouch) {
+            const rect = worldCanvas.getBoundingClientRect();
+            const { tx, ty } = screenToTile(e.clientX - rect.left, e.clientY - rect.top);
+            hoverWorld.x = tx;
+            hoverWorld.y = ty;
+            hoverWorld.valid = true;
+          }
           return;
         }
       }
 
-      if (isDraggingMinimap) {
-        jumpToMinimapEvent(e);
-        return;
-      }
-
-      if (e.target === worldCanvas) {
+      if (e.target === worldCanvas && e.pointerType === 'mouse') {
         const rect = worldCanvas.getBoundingClientRect();
         const { tx, ty } = screenToTile(e.clientX - rect.left, e.clientY - rect.top);
         hoverWorld.x = tx;
@@ -482,12 +619,54 @@ window.AOE_MAP_VIEW = (function () {
       }
     });
 
-    window.addEventListener('mouseup', (e) => {
-      if (rightDownOnMap && e.button === 2) {
+    function handlePointerRelease(e) {
+      if (isDraggingMinimap && (minimapPointerId === null || e.pointerId === minimapPointerId)) {
+        isDraggingMinimap = false;
+        minimapPointerId = null;
+      }
+
+      const wasTracked = activePointers.delete(e.pointerId);
+
+      // Clean exit from two-finger pinch without jumping camera when 1 finger stays down
+      if (isPinching) {
+        if (activePointers.size < 2) {
+          isPinching = false;
+          if (activePointers.size === 1) {
+            const [remId, remPt] = activePointers.entries().next().value;
+            primaryPointerId = remId;
+            pointerDownOnMap = true;
+            isDraggingMap = true;
+            dragStart.x = remPt.x;
+            dragStart.y = remPt.y;
+            dragStart.camX = camera.x;
+            dragStart.camY = camera.y;
+          } else {
+            primaryPointerId = null;
+            pointerDownOnMap = false;
+            isDraggingMap = false;
+          }
+        }
+        return;
+      }
+
+      if (rightDownOnMap && e.pointerId === primaryPointerId) {
         const wasBox = isBoxSelecting;
+        const wasBoxMode = boxSelectMode;
         rightDownOnMap = false;
         isBoxSelecting = false;
+        primaryPointerId = null;
+
         if (wasBox) {
+          if (wasBoxMode) setBoxSelectMode(false);
+          finishRightClickBoxSelect();
+        } else if (wasBoxMode) {
+          // Small tap while Box Select mode is active: treat as single-tap box around finger or cancel
+          const pad = 28;
+          boxStartScreen.x = e.clientX - pad;
+          boxStartScreen.y = e.clientY - pad;
+          boxCurScreen.x = e.clientX + pad;
+          boxCurScreen.y = e.clientY + pad;
+          setBoxSelectMode(false);
           finishRightClickBoxSelect();
         } else {
           if (placingBuildingType || movingVillagerId || movingSquadMode) {
@@ -499,18 +678,23 @@ window.AOE_MAP_VIEW = (function () {
         return;
       }
 
-      if (pointerDownOnMap) {
+      if (pointerDownOnMap && e.pointerId === primaryPointerId) {
         const wasDrag = isDraggingMap;
+        const wasGhostDrag = isDraggingBuildGhost;
         pointerDownOnMap = false;
         isDraggingMap = false;
+        isDraggingBuildGhost = false;
+        primaryPointerId = null;
         worldCanvas.classList.remove('dragging');
 
-        if (!wasDrag && e.button === 0 && e.target === worldCanvas) {
-          handleMapLeftClick(e);
+        if (!wasDrag && !wasGhostDrag && wasTracked && (e.pointerType !== 'mouse' || e.button === 0)) {
+          handleMapLeftClick(e, e.pointerType === 'touch');
         }
       }
-      isDraggingMinimap = false;
-    });
+    }
+
+    window.addEventListener('pointerup', handlePointerRelease);
+    window.addEventListener('pointercancel', handlePointerRelease);
 
     // Mouse-wheel zoom in (capped at spawn-area MIN_ZOOM = 1.0)
     worldCanvas.addEventListener(
@@ -538,32 +722,63 @@ window.AOE_MAP_VIEW = (function () {
       { passive: false }
     );
 
-    // Top-right minimap click & drag to jump POV
-    minimapCanvas.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
+    // Top-right minimap click & touch-drag to jump POV
+    minimapCanvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
+      e.preventDefault();
+      try {
+        minimapCanvas.setPointerCapture(e.pointerId);
+      } catch (_) {}
       isDraggingMinimap = true;
+      minimapPointerId = e.pointerId;
       jumpToMinimapEvent(e);
     });
 
-    // Left-side Build button & Back button
+    // Left-side Build button, Box-Select Mode toggle & Placement controls
     btnOpenBuild.addEventListener('click', (e) => {
       e.stopPropagation();
       openBuildMenu();
     });
+
+    if (btnBoxSelect) {
+      btnBoxSelect.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        setBoxSelectMode(!boxSelectMode);
+      });
+    }
 
     btnBuildBack.addEventListener('click', (e) => {
       e.stopPropagation();
       closeBuildMenu();
     });
 
+    if (btnConfirmPlace) {
+      btnConfirmPlace.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        confirmPendingBuildPlacement(multiPlaceMode);
+      });
+    }
+
+    if (btnMultiPlace) {
+      btnMultiPlace.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        multiPlaceMode = !multiPlaceMode;
+        btnMultiPlace.classList.toggle('active', multiPlaceMode);
+        btnMultiPlace.setAttribute('aria-pressed', String(multiPlaceMode));
+      });
+    }
+
     btnCancelPlace.addEventListener('click', (e) => {
       e.stopPropagation();
       cancelActiveMode();
     });
 
-    elBuildMenu.addEventListener('mousedown', (e) => e.stopPropagation());
-    elPlacementBanner.addEventListener('mousedown', (e) => e.stopPropagation());
+    elBuildMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
+    elPlacementBanner.addEventListener('pointerdown', (e) => e.stopPropagation());
 
     // Villager "Go" click-to-move command
     btnVpopGo.addEventListener('click', (e) => {
@@ -754,7 +969,7 @@ window.AOE_MAP_VIEW = (function () {
       if (e.key === 'Escape') {
         if (!elExitModal.classList.contains('hidden')) {
           closeExitModal();
-        } else if (placingBuildingType || movingVillagerId || movingSquadMode) {
+        } else if (placingBuildingType || movingVillagerId || movingSquadMode || boxSelectMode) {
           cancelActiveMode();
         } else if (!elBuildMenu.classList.contains('hidden')) {
           closeBuildMenu();
@@ -783,17 +998,117 @@ window.AOE_MAP_VIEW = (function () {
     });
   }
 
-  // Build Menu & Placement Mode
+  // Build Menu, Tablet Box-Select Mode & Two-Step Placement Mode
+  function setBoxSelectMode(enabled) {
+    const next = Boolean(enabled);
+    if (next) {
+      cancelActiveMode();
+      closeBuildMenu();
+      hideAllPopups();
+      boxSelectMode = true;
+      if (btnBoxSelect) {
+        btnBoxSelect.classList.add('active');
+        btnBoxSelect.setAttribute('aria-pressed', 'true');
+      }
+      if (btnConfirmPlace) btnConfirmPlace.classList.add('hidden');
+      if (btnMultiPlace) btnMultiPlace.classList.add('hidden');
+      elPlacementText.textContent = t('box_select_banner');
+      elPlacementBanner.classList.remove('hidden');
+      if (worldCanvas) worldCanvas.style.cursor = 'crosshair';
+    } else {
+      boxSelectMode = false;
+      if (btnBoxSelect) {
+        btnBoxSelect.classList.remove('active');
+        btnBoxSelect.setAttribute('aria-pressed', 'false');
+      }
+      if (!placingBuildingType && !movingVillagerId && !movingSquadMode) {
+        elPlacementBanner.classList.add('hidden');
+        if (worldCanvas) worldCanvas.style.cursor = '';
+      }
+    }
+  }
+
+  function updateTouchPlaceConfirmState() {
+    if (!btnConfirmPlace || !placingBuildingType || !sim) return;
+    if (!hoverWorld.valid) {
+      btnConfirmPlace.disabled = true;
+      return;
+    }
+    const snapped = SIM.snapBuildingPos(placingBuildingType, hoverWorld.x, hoverWorld.y);
+    const check = SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y);
+    btnConfirmPlace.disabled = !check.ok;
+  }
+
+  function executePlaceAt(typeToPlace, tx, ty, keepOpen) {
+    if (!sim || !typeToPlace) return;
+    if (netMode === 'guest') {
+      const check = SIM.canPlaceBuilding(sim, mySlot, typeToPlace, tx, ty);
+      if (check.ok) {
+        window.AOE_NET.sendCommand('place_building', { typeId: typeToPlace, x: check.x, y: check.y });
+        if (!keepOpen) cancelPlacement();
+      } else {
+        sim.floatingTexts.push({
+          x: tx,
+          y: ty - 0.6,
+          text: check.reason,
+          color: '#ff8a7a',
+          age: 0,
+          duration: 1.4,
+        });
+      }
+      return;
+    }
+
+    const res = SIM.placeBuilding(sim, mySlot, typeToPlace, tx, ty);
+    if (res.ok) {
+      const def = SIM.getBuildingDef(typeToPlace);
+      const me = SIM.getPlayerBySlot(sim, mySlot);
+      const canPlaceAnother =
+        keepOpen &&
+        def &&
+        me &&
+        me.resources.wood >= (def.woodCost || 0) &&
+        me.resources.iron >= (def.ironCost || 0);
+      if (!canPlaceAnother) {
+        cancelPlacement();
+      } else {
+        // Offset preview slightly so next multi-placed building sits neatly adjacent
+        hoverWorld.x = res.building.x + (def.radius * 2 + 0.2);
+        hoverWorld.y = res.building.y;
+        hoverWorld.valid = true;
+        updateTouchPlaceConfirmState();
+      }
+      rebuildMinimapBuffer(true);
+      updateHudCounters();
+    } else {
+      sim.floatingTexts.push({
+        x: tx,
+        y: ty - 0.6,
+        text: res.reason,
+        color: '#ff8a7a',
+        age: 0,
+        duration: 1.4,
+      });
+    }
+  }
+
+  function confirmPendingBuildPlacement(keepOpen) {
+    if (!placingBuildingType || !hoverWorld.valid) return;
+    executePlaceAt(placingBuildingType, hoverWorld.x, hoverWorld.y, Boolean(keepOpen));
+  }
+
   function openBuildMenu() {
     cancelPlacement();
     renderBuildList();
     elBuildMenu.classList.remove('hidden');
     btnOpenBuild.classList.add('hidden');
+    if (btnBoxSelect) btnBoxSelect.classList.add('hidden');
   }
 
   function closeBuildMenu() {
     elBuildMenu.classList.add('hidden');
     btnOpenBuild.classList.remove('hidden');
+    if (btnBoxSelect) btnBoxSelect.classList.remove('hidden');
   }
 
   function getBuildingSummaryForSociety(b, socId) {
@@ -868,16 +1183,39 @@ window.AOE_MAP_VIEW = (function () {
     refreshSquadUI();
     closeBuildMenu();
     placingBuildingType = typeId;
+    multiPlaceMode = false;
+    const isTouch =
+      lastPointerType === 'touch' ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+
+    // Seed preview ghost right near camera center on touch so player sees footprint immediately and can drag/tap to adjust!
+    if (isTouch || !hoverWorld.valid) {
+      hoverWorld.x = camera.x;
+      hoverWorld.y = camera.y;
+      hoverWorld.valid = true;
+    }
+
     const costLabel = I18N ? I18N.costText(def.woodCost, def.ironCost) : `${def.woodCost} Wood`;
     const bName = I18N ? I18N.buildingName(def.id) : def.name;
-    elPlacementText.textContent = t('placing_banner', { name: bName, cost: costLabel });
+    elPlacementText.textContent = isTouch
+      ? t('touch_place_banner', { name: bName, cost: costLabel })
+      : t('placing_banner', { name: bName, cost: costLabel });
+
+    if (btnConfirmPlace) {
+      btnConfirmPlace.classList.remove('hidden');
+      updateTouchPlaceConfirmState();
+    }
+    if (btnMultiPlace) {
+      btnMultiPlace.classList.remove('hidden');
+      btnMultiPlace.classList.remove('active');
+      btnMultiPlace.setAttribute('aria-pressed', 'false');
+    }
     elPlacementBanner.classList.remove('hidden');
     worldCanvas.style.cursor = 'crosshair';
   }
 
   function startUnitGoMode(u, mode = 'go') {
-    placingBuildingType = null;
-    movingSquadMode = false;
+    cancelActiveMode();
     closeBuildMenu();
     hideAllPopups();
     movingVillagerId = u.id;
@@ -897,6 +1235,8 @@ window.AOE_MAP_VIEW = (function () {
     } else {
       elPlacementText.textContent = t('cmd_unit_go', { name });
     }
+    if (btnConfirmPlace) btnConfirmPlace.classList.add('hidden');
+    if (btnMultiPlace) btnMultiPlace.classList.add('hidden');
     elPlacementBanner.classList.remove('hidden');
     worldCanvas.style.cursor = 'crosshair';
   }
@@ -904,6 +1244,11 @@ window.AOE_MAP_VIEW = (function () {
   function startSquadGoMode(mode = 'go') {
     placingBuildingType = null;
     movingVillagerId = null;
+    boxSelectMode = false;
+    if (btnBoxSelect) {
+      btnBoxSelect.classList.remove('active');
+      btnBoxSelect.setAttribute('aria-pressed', 'false');
+    }
     closeBuildMenu();
     movingSquadMode = true;
     movingCommandMode = mode === 'attack' ? 'attack' : 'go';
@@ -914,6 +1259,8 @@ window.AOE_MAP_VIEW = (function () {
       movingCommandMode === 'attack'
         ? t('cmd_squad_attack', { label })
         : t('cmd_squad_go', { label });
+    if (btnConfirmPlace) btnConfirmPlace.classList.add('hidden');
+    if (btnMultiPlace) btnMultiPlace.classList.add('hidden');
     elPlacementBanner.classList.remove('hidden');
     worldCanvas.style.cursor = 'crosshair';
   }
@@ -923,9 +1270,22 @@ window.AOE_MAP_VIEW = (function () {
       SIM.deselectAll(sim);
     }
     placingBuildingType = null;
+    multiPlaceMode = false;
+    boxSelectMode = false;
+    isDraggingBuildGhost = false;
     movingVillagerId = null;
     movingSquadMode = false;
     movingCommandMode = 'go';
+    if (btnBoxSelect) {
+      btnBoxSelect.classList.remove('active');
+      btnBoxSelect.setAttribute('aria-pressed', 'false');
+    }
+    if (btnConfirmPlace) btnConfirmPlace.classList.add('hidden');
+    if (btnMultiPlace) {
+      btnMultiPlace.classList.add('hidden');
+      btnMultiPlace.classList.remove('active');
+      btnMultiPlace.setAttribute('aria-pressed', 'false');
+    }
     elPlacementBanner.classList.add('hidden');
     if (worldCanvas) worldCanvas.style.cursor = '';
   }
@@ -1102,7 +1462,7 @@ window.AOE_MAP_VIEW = (function () {
     cancelActiveMode();
   }
 
-  function handleMapLeftClick(e) {
+  function handleMapLeftClick(e, isTouch = false) {
     if (!sim || !world || sim.gameOver) return;
     const rect = worldCanvas.getBoundingClientRect();
     const { tx, ty } = screenToTile(e.clientX - rect.left, e.clientY - rect.top);
@@ -1204,57 +1564,28 @@ window.AOE_MAP_VIEW = (function () {
       return;
     }
 
-    // 1. Building placement mode (hold Shift while clicking to place multiple in a row)
+    // 1. Building placement mode (Desktop: immediate place + Shift multi; Touch: two-step preview -> Confirm button or tap preview again!)
     if (placingBuildingType) {
-      const typeToPlace = placingBuildingType;
-      if (netMode === 'guest') {
-        const check = SIM.canPlaceBuilding(sim, mySlot, typeToPlace, tx, ty);
-        if (check.ok) {
-          window.AOE_NET.sendCommand('place_building', { typeId: typeToPlace, x: check.x, y: check.y });
-          if (!e.shiftKey) cancelPlacement();
+      if (isTouch) {
+        const snappedTap = SIM.snapBuildingPos(placingBuildingType, tx, ty);
+        const snappedCur = hoverWorld.valid ? SIM.snapBuildingPos(placingBuildingType, hoverWorld.x, hoverWorld.y) : null;
+        // Tapping directly on the already-positioned preview ghost confirms placement; tapping elsewhere moves the preview!
+        if (snappedCur && Math.hypot(snappedTap.x - snappedCur.x, snappedTap.y - snappedCur.y) <= 0.85) {
+          executePlaceAt(placingBuildingType, snappedCur.x, snappedCur.y, multiPlaceMode);
         } else {
-          sim.floatingTexts.push({
-            x: tx,
-            y: ty - 0.6,
-            text: check.reason,
-            color: '#ff8a7a',
-            age: 0,
-            duration: 1.4,
-          });
+          hoverWorld.x = tx;
+          hoverWorld.y = ty;
+          hoverWorld.valid = true;
+          updateTouchPlaceConfirmState();
         }
         return;
       }
-
-      const res = SIM.placeBuilding(sim, mySlot, typeToPlace, tx, ty);
-      if (res.ok) {
-        const def = SIM.getBuildingDef(typeToPlace);
-        const me = SIM.getPlayerBySlot(sim, mySlot);
-        const canPlaceAnother =
-          e.shiftKey &&
-          def &&
-          me &&
-          me.resources.wood >= (def.woodCost || 0) &&
-          me.resources.iron >= (def.ironCost || 0);
-        if (!canPlaceAnother) {
-          cancelPlacement();
-        }
-        rebuildMinimapBuffer(true);
-        updateHudCounters();
-      } else {
-        sim.floatingTexts.push({
-          x: tx,
-          y: ty - 0.6,
-          text: res.reason,
-          color: '#ff8a7a',
-          age: 0,
-          duration: 1.4,
-        });
-      }
+      executePlaceAt(placingBuildingType, tx, ty, Boolean(e.shiftKey || multiPlaceMode));
       return;
     }
 
-    // 2. Click on a Unit (Local player's Villager/Troop, or any unit to inspect HP/Damage)
-    const hitRadius = Math.max(1.15, 22 / getTilePx());
+    // 2. Click on a Unit (Generous hit radius for touch fingers so 1.0x zoom selection is effortless)
+    const hitRadius = isTouch ? Math.max(1.75, 36 / getTilePx()) : Math.max(1.15, 22 / getTilePx());
     const prevSelectedId = sim.selectedUnitId;
     const prevSelectedUnit = prevSelectedId ? SIM.getUnitById(sim, prevSelectedId) : null;
 
@@ -3951,6 +4282,11 @@ window.AOE_MAP_VIEW = (function () {
       history.pushState({ aoeInGame: true }, '');
     } catch (_) {}
     isActive = true;
+    activePointers.clear();
+    primaryPointerId = null;
+    isPinching = false;
+    boxSelectMode = false;
+    multiPlaceMode = false;
     elMenuScreen.classList.add('hidden');
     const elLobbyScreen = document.getElementById('lobby-screen');
     if (elLobbyScreen) elLobbyScreen.classList.add('hidden');
@@ -3958,6 +4294,7 @@ window.AOE_MAP_VIEW = (function () {
     closeExitModal();
     elGameOverModal.classList.add('hidden');
     loadWorld(config, options);
+    if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.syncButtons();
   }
 
   function openExitModal() {
@@ -3986,6 +4323,12 @@ window.AOE_MAP_VIEW = (function () {
     pointerDownOnMap = false;
     isDraggingMap = false;
     isDraggingMinimap = false;
+    isPinching = false;
+    activePointers.clear();
+    primaryPointerId = null;
+    minimapPointerId = null;
+    boxSelectMode = false;
+    multiPlaceMode = false;
     elGameScreen.classList.add('hidden');
     const elLobbyScreen = document.getElementById('lobby-screen');
     if (elLobbyScreen) elLobbyScreen.classList.add('hidden');
@@ -4031,6 +4374,7 @@ window.AOE_MAP_VIEW = (function () {
     revealArea,
     exitToMainMenu,
     markAllChunksDirty,
+    getCamera: () => ({ ...camera }),
     getWorld: () => world,
     getSim: () => sim,
   };
