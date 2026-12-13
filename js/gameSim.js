@@ -207,6 +207,7 @@ window.AOE_GAME_SIM = (function () {
         maxHp: baseDef.maxHp,
         spawnQueue: 0,
         spawnTimer: 0,
+        spawnOrders: [],
       });
 
       const offsets = [
@@ -579,10 +580,61 @@ window.AOE_GAME_SIM = (function () {
     let pending = 0;
     for (const b of sim.buildings) {
       if (b.ownerSlot === slot && b.type === 'base') {
-        pending += b.spawnQueue;
+        if (Array.isArray(b.spawnOrders) && b.spawnOrders.length > 0) {
+          for (let i = 0; i < b.spawnOrders.length; i++) {
+            const ord = b.spawnOrders[i];
+            pending += ord && ord.popCost ? ord.popCost : 1;
+          }
+          if (b.spawnQueue > b.spawnOrders.length) {
+            pending += b.spawnQueue - b.spawnOrders.length;
+          }
+        } else {
+          pending += b.spawnQueue || 0;
+        }
       }
     }
     return pending;
+  }
+
+  function hasPendingSpawnOrderForBuilding(sim, buildingId) {
+    for (const b of sim.buildings) {
+      if (b.type !== 'base' || !Array.isArray(b.spawnOrders)) continue;
+      for (let i = 0; i < b.spawnOrders.length; i++) {
+        const ord = b.spawnOrders[i];
+        if (ord && ord.targetBuildingId === buildingId) return { base: b, order: ord };
+      }
+    }
+    return null;
+  }
+
+  function refundBaseSpawnOrdersForTarget(sim, targetBuildingId) {
+    for (const b of sim.buildings) {
+      if (b.type !== 'base' || !Array.isArray(b.spawnOrders)) continue;
+      for (let i = 0; i < b.spawnOrders.length; i++) {
+        const ord = b.spawnOrders[i];
+        if (ord && ord.targetBuildingId === targetBuildingId) {
+          const p = getPlayerBySlot(sim, b.ownerSlot);
+          if (p) {
+            if (ord.ironPaid > 0) p.resources.iron += ord.ironPaid;
+            if (ord.goldPaid > 0) p.resources.gold += ord.goldPaid;
+          }
+          b.spawnOrders[i] = null;
+        }
+      }
+    }
+  }
+
+  function refundAllBaseSpawnOrders(sim, baseBuilding) {
+    if (!baseBuilding || !Array.isArray(baseBuilding.spawnOrders)) return;
+    const p = getPlayerBySlot(sim, baseBuilding.ownerSlot);
+    if (p) {
+      for (const ord of baseBuilding.spawnOrders) {
+        if (!ord) continue;
+        if (ord.ironPaid > 0) p.resources.iron += ord.ironPaid;
+        if (ord.goldPaid > 0) p.resources.gold += ord.goldPaid;
+      }
+    }
+    baseBuilding.spawnOrders = [];
   }
 
   function getPendingTrainPopIncrease(sim, slot, excludeUnitId) {
@@ -626,6 +678,10 @@ window.AOE_GAME_SIM = (function () {
       if (u.id === excludeUnitId || u.type !== 'villager' || u.hp <= 0) continue;
       if (
         u.targetBuildingId === buildingId &&
+        (u.state === 'moving_to_building' ||
+          u.state === 'working_farm' ||
+          u.state === 'working_mine' ||
+          u.state === 'training') &&
         (u.assignedTask === 'farm' ||
           u.assignedTask === 'mine' ||
           Boolean(TRAIN_TASK_MAP[u.assignedTask]))
@@ -633,6 +689,7 @@ window.AOE_GAME_SIM = (function () {
         return true;
       }
     }
+    if (hasPendingSpawnOrderForBuilding(sim, buildingId)) return true;
     return false;
   }
 
@@ -1067,6 +1124,7 @@ window.AOE_GAME_SIM = (function () {
     if (!mover) return { ok: false, reason: tr('err_no_villager') };
 
     // Release any villager currently working/training/repairing this building cleanly
+    refundBaseSpawnOrdersForTarget(sim, b.id);
     for (const u of sim.units) {
       if (u.id === mover.id || u.type !== 'villager') continue;
       if (u.targetBuildingId === b.id) {
@@ -1127,7 +1185,94 @@ window.AOE_GAME_SIM = (function () {
     }
 
     base.spawnQueue += 1;
+    if (!Array.isArray(base.spawnOrders)) base.spawnOrders = [];
+    base.spawnOrders.push(null);
     return { ok: true };
+  }
+
+  function getBuildingTrainTasks(sim, building) {
+    if (!sim || !building) return [];
+    const soc = getPlayerSocietyId(sim, building.ownerSlot);
+    const out = [];
+    for (const [taskKey, cfg] of Object.entries(TRAIN_TASK_MAP)) {
+      if (cfg.buildingType !== building.type) continue;
+      if (cfg.societyId && cfg.societyId !== soc) continue;
+      if (cfg.forbiddenSocieties && cfg.forbiddenSocieties.includes(soc)) continue;
+      out.push({ taskKey, cfg, def: UNIT_TYPES[cfg.unitType] });
+    }
+    return out;
+  }
+
+  /**
+   * Direct training from a military/gold_mine building:
+   * Summons a new villager from the nearest completed Base and dispatches them
+   * automatically to train as the selected troop at this building.
+   * No per-unit-type cap exists — limited only by Empire Population Cap & resources.
+   */
+  function queueBuildingTrain(sim, slot, buildingId, taskKey) {
+    const b = getBuildingById(sim, buildingId);
+    if (!b || b.ownerSlot !== slot) return { ok: false, reason: 'Invalid building' };
+    if (b.underConstruction || b.relocating) return { ok: false, reason: tr('err_building_busy') };
+
+    const cfg = TRAIN_TASK_MAP[taskKey];
+    if (!cfg || cfg.buildingType !== b.type) return { ok: false, reason: 'Invalid train task' };
+
+    const soc = getPlayerSocietyId(sim, slot);
+    if (cfg.societyId && cfg.societyId !== soc) return { ok: false, reason: 'Not available for your society' };
+    if (cfg.forbiddenSocieties && cfg.forbiddenSocieties.includes(soc)) {
+      return { ok: false, reason: 'Not available for your society' };
+    }
+
+    const base = findNearestOwnedBuilding(sim, slot, 'base', b.x, b.y);
+    if (!base) return { ok: false, reason: tr('err_need_base') };
+
+    if (isWorkBuildingOccupied(sim, b.id, null)) {
+      return { ok: false, reason: 'Station busy (1 villager at a time)' };
+    }
+
+    const targetDef = UNIT_TYPES[cfg.unitType];
+    const pop = getPlayerPopulation(sim, slot);
+    const pending = getPendingVillagerSpawns(sim, slot) + getPendingTrainPopIncrease(sim, slot, null);
+    const cap = getPlayerPopCap(sim, slot);
+    if (pop + pending + targetDef.popCost > cap) {
+      return { ok: false, reason: `Population cap reached (${cap})` };
+    }
+
+    const player = getPlayerBySlot(sim, slot);
+    if (!player) return { ok: false, reason: 'Missing player' };
+    const reqIron = targetDef.ironCost || 0;
+    const reqGold = targetDef.goldCost || 0;
+    if (player.resources.iron < reqIron) return { ok: false, reason: tr('err_need_iron', { n: reqIron }) };
+    if (player.resources.gold < reqGold) return { ok: false, reason: tr('err_need_gold', { n: reqGold }) };
+
+    player.resources.iron -= reqIron;
+    player.resources.gold -= reqGold;
+
+    if (!Array.isArray(base.spawnOrders)) base.spawnOrders = [];
+    while (base.spawnOrders.length < (base.spawnQueue || 0)) {
+      base.spawnOrders.push(null);
+    }
+    base.spawnQueue = (base.spawnQueue || 0) + 1;
+    base.spawnOrders.push({
+      task: taskKey,
+      targetBuildingId: b.id,
+      ironPaid: reqIron,
+      goldPaid: reqGold,
+      popCost: targetDef.popCost,
+    });
+
+    sim.floatingTexts.push({
+      x: b.x,
+      y: b.y - b.radius - 0.5,
+      text: tr('ft_recruit_summoned', { name: uName(cfg.unitType, cfg.unitType === 'archer' && soc === 'mongolia', targetDef.name) }),
+      color: '#f2d586',
+      age: 0,
+      duration: 1.6,
+    });
+    if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('click', { gain: 0.85 });
+    }
+    return { ok: true, baseId: base.id };
   }
 
   function tileHasResource(world, tx, ty, kind) {
@@ -2362,6 +2507,11 @@ window.AOE_GAME_SIM = (function () {
           recordStat(sim, b._lastAttackerSlot, 'buildingsDestroyed', 1);
         }
         if (sim.selectedBuildingId === b.id) sim.selectedBuildingId = null;
+        if (b.type === 'base') {
+          refundAllBaseSpawnOrders(sim, b);
+        } else {
+          refundBaseSpawnOrdersForTarget(sim, b.id);
+        }
         // Release any villagers working/training/building/repairing at this destroyed building
         for (const u of sim.units) {
           if (u.targetBuildingId === b.id) {
@@ -2582,6 +2732,7 @@ window.AOE_GAME_SIM = (function () {
       if (b.spawnTimer >= BASE_VILLAGER_SPAWN_TIME) {
         b.spawnTimer = 0;
         b.spawnQueue -= 1;
+        const order = Array.isArray(b.spawnOrders) && b.spawnOrders.length > 0 ? b.spawnOrders.shift() : null;
         const angle = (sim.nextUnitId * 1.15) % (Math.PI * 2);
         const sx = Math.max(1.5, Math.min(world.width - 1.5, b.x + Math.cos(angle) * (b.radius + 1.15)));
         const sy = Math.max(1.5, Math.min(world.height - 1.5, b.y + Math.sin(angle) * (b.radius + 1.15)));
@@ -2596,6 +2747,40 @@ window.AOE_GAME_SIM = (function () {
           UNIT_TYPES.villager
         );
         sim.units.push(newV);
+
+        // If this villager was summoned directly by a military building, dispatch them immediately to train!
+        if (order && order.task && order.targetBuildingId) {
+          const tBld = getBuildingById(sim, order.targetBuildingId);
+          const cfg = TRAIN_TASK_MAP[order.task];
+          const targetDef = cfg ? UNIT_TYPES[cfg.unitType] : null;
+          if (
+            tBld &&
+            tBld.hp > 0 &&
+            tBld.ownerSlot === b.ownerSlot &&
+            !tBld.underConstruction &&
+            !tBld.relocating &&
+            cfg &&
+            targetDef &&
+            !isWorkBuildingOccupied(sim, tBld.id, newV.id)
+          ) {
+            newV.trainIronPaid = order.ironPaid || 0;
+            newV.trainGoldPaid = order.goldPaid || 0;
+            newV.assignedTask = order.task;
+            newV.targetTile = null;
+            newV.targetBuildingId = tBld.id;
+            newV.trainTimer = 0;
+            newV.trainDuration = targetDef.trainTime;
+            newV.state = 'moving_to_building';
+            newV.paused = false;
+          } else {
+            const p = getPlayerBySlot(sim, b.ownerSlot);
+            if (p) {
+              if (order.ironPaid > 0) p.resources.iron += order.ironPaid;
+              if (order.goldPaid > 0) p.resources.gold += order.goldPaid;
+            }
+          }
+        }
+
         recordStat(sim, b.ownerSlot, 'unitsTrained', 1);
         updatePeakPop(sim, b.ownerSlot);
         sim.floatingTexts.push({
@@ -3505,6 +3690,9 @@ window.AOE_GAME_SIM = (function () {
         return queueVillagerAtBase(sim, b.id);
       }
 
+      case 'queue_building_train':
+        return queueBuildingTrain(sim, senderSlot, data.buildingId, data.task);
+
       case 'assign_villager': {
         const v = getUnitById(sim, data.unitId);
         if (!v || v.ownerSlot !== senderSlot || v.type !== 'villager') return { ok: false };
@@ -3731,6 +3919,9 @@ window.AOE_GAME_SIM = (function () {
         };
         if (b.spawnQueue) o.sq = b.spawnQueue;
         if (b.spawnTimer) o.st = r2(b.spawnTimer);
+        if (Array.isArray(b.spawnOrders) && b.spawnOrders.length > 0) {
+          o.so = b.spawnOrders.map((ord) => (ord ? { tb: ord.targetBuildingId, tk: ord.task, pc: ord.popCost || 1 } : null));
+        }
         if (b.facing === -1) o.fa = -1;
         if (b.underConstruction) {
           o.uc = 1;
@@ -3903,6 +4094,9 @@ window.AOE_GAME_SIM = (function () {
           maxHp: bs.mhp,
           spawnQueue: bs.sq || 0,
           spawnTimer: bs.st || 0,
+          spawnOrders: Array.isArray(bs.so)
+            ? bs.so.map((o) => (o ? { targetBuildingId: o.tb, task: o.tk, popCost: o.pc || 1 } : null))
+            : [],
           facing: bs.fa || 1,
           underConstruction: Boolean(bs.uc),
           buildProgress: bs.bp || 0,
@@ -4027,6 +4221,7 @@ window.AOE_GAME_SIM = (function () {
     getPendingTrainPopIncrease,
     getPendingCavalryPopIncrease,
     getOwnedBuildings,
+    findNearestOwnedBuilding,
     isWorkBuildingOccupied,
     findNearestAvailableWorkBuilding,
     snapBuildingPos,
@@ -4037,6 +4232,9 @@ window.AOE_GAME_SIM = (function () {
     findAvailableBuilderVillager,
     countAvailableBuilderVillagers,
     queueVillagerAtBase,
+    queueBuildingTrain,
+    getBuildingTrainTasks,
+    hasPendingSpawnOrderForBuilding,
     hasNearbyResource,
     findNearestGoldMine,
     hasActiveGoldMine,

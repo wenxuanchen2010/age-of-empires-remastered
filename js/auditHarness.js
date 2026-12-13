@@ -1587,6 +1587,128 @@
     sim.buildings = sim.buildings.filter((b) => SIM.arePlayersAllied(sim, 1, b.ownerSlot));
   }
 
+  function runBldTrainAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { UNIT_TYPES, SOCIETIES } = window.AOE_DATA;
+    const overlay = createOverlay('V2.11.0 DIRECT BUILDING TRAINING & NO-CAV-CAP AUDIT');
+    const body = overlay.querySelector('#audit-body');
+
+    const config = make10PlayerConfig('small', 'plains');
+    config.playerCount = 2;
+    config.players = config.players.slice(0, 2);
+    // Make Player 1 France so Horse Field exposes BOTH Train Cavalry & Train Knight!
+    const franceSoc = SOCIETIES.find((s) => s.id === 'france');
+    config.players[0].society = { id: franceSoc.id, name: franceSoc.name, perk: franceSoc.perk || '' };
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 211001 });
+
+    const sim = window.AOE_ACTIVE_SIM;
+    const base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = base ? base.x : 120;
+    const cy = base ? base.y : 120;
+    const p1 = SIM.getPlayerBySlot(sim, 1);
+    p1.resources.wood = 2000;
+    p1.resources.iron = 2000;
+    p1.resources.gold = 2000;
+    p1.resources.food = 2000;
+
+    // Add 29 Huts (150 pop cap) + 40 existing Cavalry (80 pop) + 5 Horse Fields right near Base
+    const hutDef = SIM.getBuildingDef('hut');
+    for (let i = 0; i < 29; i++) {
+      sim.buildings.push({
+        id: `ahut${i}`,
+        type: 'hut',
+        ownerSlot: 1,
+        x: cx - 18 + (i % 10) * 3.0,
+        y: cy - 12 - Math.floor(i / 10) * 3.0,
+        radius: hutDef.radius,
+        hp: hutDef.maxHp,
+        maxHp: hutDef.maxHp,
+      });
+    }
+    const cavDef = UNIT_TYPES.cavalry;
+    for (let i = 0; i < 40; i++) {
+      sim.units.push({
+        id: `acav${i}`,
+        label: cavDef.name,
+        type: 'cavalry',
+        ownerSlot: 1,
+        x: cx + 10 + (i % 8) * 1.4,
+        y: cy - 6 + Math.floor(i / 8) * 1.4,
+        lastTileX: Math.floor(cx),
+        lastTileY: Math.floor(cy),
+        facing: 1,
+        hp: cavDef.maxHp,
+        maxHp: cavDef.maxHp,
+        popCost: cavDef.popCost,
+        state: 'idle',
+        moveMode: 'go',
+        priestMarks: {},
+      });
+    }
+    const hfDef = SIM.getBuildingDef('horse_field');
+    const hfs = [];
+    for (let i = 0; i < 5; i++) {
+      const hf = {
+        id: `ahf${i}`,
+        type: 'horse_field',
+        ownerSlot: 1,
+        x: cx - 6 + i * 3.4,
+        y: cy + 5.2,
+        radius: hfDef.radius,
+        hp: hfDef.maxHp,
+        maxHp: hfDef.maxHp,
+      };
+      sim.buildings.push(hf);
+      hfs.push(hf);
+    }
+
+    // Verify 1: Direct click-train from Horse Field #0 works AND Base queues villager order
+    const cavBefore = sim.units.filter((u) => u.ownerSlot === 1 && u.type === 'cavalry').length;
+    const ironBefore = p1.resources.iron;
+    const goldBefore = p1.resources.gold;
+    const q0 = SIM.queueBuildingTrain(sim, 1, hfs[0].id, 'train_cavalry');
+
+    // Verify 2: No per-type cap — queue 4 more Cavalry (total 45) across remaining 4 Horse Fields!
+    const extraResults = [1, 2, 3, 4].map((idx) => SIM.queueBuildingTrain(sim, 1, hfs[idx].id, 'train_cavalry').ok);
+
+    // Step simulation 5.2s so Base summons first recruit -> auto-dispatched to hfs[0]
+    for (let s = 0; s < 52; s++) SIM.update(sim, 0.1);
+    const recruitDispatched = sim.units.some(
+      (u) => u.ownerSlot === 1 && u.type === 'villager' && u.assignedTask === 'train_cavalry' && u.targetBuildingId === hfs[0].id
+    );
+
+    // Step another 46s so all 5 sequential Base spawns (25s) + walk (~2s) + 15s Cavalry training finish!
+    for (let s = 0; s < 460; s++) SIM.update(sim, 0.1);
+    const cavAfter = sim.units.filter((u) => u.ownerSlot === 1 && u.type === 'cavalry').length;
+
+    // Also select hfs[0] so the live UI popup displays BOTH Train Cavalry & Train Knight for France!
+    SIM.selectBuilding(sim, hfs[0].id);
+    const bPopup = document.getElementById('base-popup');
+    if (bPopup) bPopup.classList.remove('hidden');
+
+    const pass =
+      q0.ok &&
+      extraResults.every(Boolean) &&
+      ironBefore - p1.resources.iron === 75 &&
+      goldBefore - p1.resources.gold === 100 &&
+      recruitDispatched &&
+      cavBefore === 40 &&
+      cavAfter === 45;
+
+    const report = {
+      version: window.AOE_DATA.APP_VERSION,
+      popCap: SIM.getPlayerPopCap(sim, 1),
+      cavBefore,
+      cavAfter,
+      allFiveQueued: q0.ok && extraResults.every(Boolean),
+      ironSpent: ironBefore - p1.resources.iron,
+      goldSpent: goldBefore - p1.resources.gold,
+      recruitAutoDispatched: recruitDispatched,
+      PASS: pass,
+    };
+    body.innerHTML = `<pre id="bldtrain-json" style="margin:0;font-size:11px;">${JSON.stringify(report, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:${pass ? '#9ae6b4' : '#feb2b2'};font-weight:700;">${pass ? 'BLDTRAIN_PASS' : 'BLDTRAIN_FAIL'}</div>`;
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
@@ -1598,6 +1720,7 @@
       else if (mode === 'builder') runBuilderAudit();
       else if (mode === 'dblsquad') runDblSquadAudit();
       else if (mode === 'gameover') runGameOverAudit();
+      else if (mode === 'bldtrain') runBldTrainAudit();
     }, 180);
   });
 })();

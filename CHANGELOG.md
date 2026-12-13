@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.11.0] - 2026-12-13
+### Added
+- **Direct Military Building Training (`js/gameSim.js`, `js/mapView.js`, `index.html`, `js/i18n.js`)**: Clicking any owned military/training building (`training_grounds`, `archery_academy`, `horse_field`, `gold_mine`, `cart_grounds`, `agoge`, `elephant_training`, `mosque`) now displays direct **Train &lt;Unit&gt;** button(s) (including both Cavalry and Knight on France's Horse Field). Clicking summons a villager from your nearest Base (`5s`) who automatically walks straight to that building and trains into that troop (fully synced in 10-player Multiplayer via `queue_building_train` with full Iron/Gold refund on cancellation or destruction).
+
+### Fixed & Clarified
+- **No Per-Type Troop Cap & Hardened Station Occupancy (`js/gameSim.js`, `js/mapView.js`)**: Hardened `isWorkBuildingOccupied` so only villagers actively in `moving_to_building` / `working_*` / `training` states (or active Base recruit orders) lock a building — preventing stale locks on Horse Fields — verified zero per-unit-type caps (players can train Cavalry up to full 150/170 Pop Cap), and updated Villager & Building training buttons to show exact missing requirements (`Need 20 Gold`, `Need 15 Iron`, `Need 2 Pop`, `Need Base`, or `Busy`).
+
 ## [v2.10.0] - 2026-12-13
 ### Added
 - **Post-Game Match Statistics Page (`js/gameSim.js`, `js/mapView.js`, `index.html`, `css/styles.css`, `js/i18n.js`)**: Tracks lifetime per-player match stats (**Kills, Deaths, Damage Dealt, Buildings Destroyed, Conversions, Wood/Iron/Gold/Food Acquired, Tribute Sent/Received, Peak Population, Units Trained, Buildings Built**) across Singleplayer and 10-player Multiplayer. Click **Match Stats** on the Victory/Defeat screen to inspect personal summary cards, MVP highlights, and the 4-tab All-Empires Scoreboard (**Overview / Military / Economy / Empire**).

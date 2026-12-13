@@ -179,6 +179,8 @@ window.AOE_MAP_VIEW = (function () {
   let elBpopStatus = null;
   let elBpopActions = null;
   let btnBpopAddVillager = null;
+  let btnBpopTrain1 = null;
+  let btnBpopTrain2 = null;
   let btnBpopRepair = null;
   let btnBpopMove = null;
 
@@ -565,6 +567,8 @@ window.AOE_MAP_VIEW = (function () {
     elBpopStatus = document.getElementById('bpop-status');
     elBpopActions = document.getElementById('bpop-actions');
     btnBpopAddVillager = document.getElementById('bpop-add-villager');
+    btnBpopTrain1 = document.getElementById('bpop-train-1');
+    btnBpopTrain2 = document.getElementById('bpop-train-2');
     btnBpopRepair = document.getElementById('bpop-repair');
     btnBpopMove = document.getElementById('bpop-move');
 
@@ -1188,6 +1192,30 @@ window.AOE_MAP_VIEW = (function () {
         updateHudCounters();
       }
     });
+
+    const bindBpopTrainBtn = (btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!sim || !sim.selectedBuildingId) return;
+        const taskKey = btn.dataset.taskKey;
+        if (!taskKey) return;
+        if (netMode === 'guest') {
+          window.AOE_NET.sendCommand('queue_building_train', {
+            buildingId: sim.selectedBuildingId,
+            task: taskKey,
+          });
+          return;
+        }
+        const res = SIM.queueBuildingTrain(sim, mySlot, sim.selectedBuildingId, taskKey);
+        if (res.ok) {
+          refreshBasePopup();
+          updateHudCounters();
+        }
+      });
+    };
+    bindBpopTrainBtn(btnBpopTrain1);
+    bindBpopTrainBtn(btnBpopTrain2);
 
     if (btnBpopRepair) {
       btnBpopRepair.addEventListener('click', (e) => {
@@ -2649,8 +2677,10 @@ window.AOE_MAP_VIEW = (function () {
       ? t('busy_station')
       : !canFitCav
       ? t('pop_cap_n', { n: 2 })
-      : isMongolia
-      ? `15 ${iLbl} · ${cavGold} ${gLbl} · 2 ${pLbl}`
+      : iron < 15
+      ? t('need_iron_short', { n: 15 })
+      : gold < cavGold
+      ? t('need_gold_short', { n: cavGold })
       : `15 ${iLbl} · ${cavGold} ${gLbl} · 2 ${pLbl}`;
 
     // Society-exclusive special troop buttons (strictly shown ONLY for matching society)
@@ -2767,8 +2797,14 @@ window.AOE_MAP_VIEW = (function () {
         b.type === 'elephant_training' ||
         b.type === 'mosque'
       ) {
+        const pendingOrder = SIM.hasPendingSpawnOrderForBuilding ? SIM.hasPendingSpawnOrderForBuilding(sim, b.id) : null;
         const occupied = SIM.isWorkBuildingOccupied(sim, b.id, null);
-        extra = `${occupied ? t('training_busy') : t('available_station')} · ${extra}`;
+        const statusTag = pendingOrder
+          ? t('bpop_summoning_recruit')
+          : occupied
+          ? t('training_busy')
+          : t('available_station');
+        extra = `${statusTag} · ${extra}`;
       } else if (b.type === 'archer_tower') {
         const effRange = SIM.getTowerEffectiveRange(world, b);
         extra = t('tower_stats', { dmg: def.attack, range: effRange.toFixed(1) });
@@ -2797,8 +2833,100 @@ window.AOE_MAP_VIEW = (function () {
         btnBpopAddVillager.classList.add('hidden');
       }
 
+      // 1b. Direct Military / Gold Mine Troop Training (summons villager from Base -> auto-trains!)
+      const trainButtons = [btnBpopTrain1, btnBpopTrain2];
+      const trainOptions =
+        !isOwnBase && !isConstructing && !isRelocating && SIM.getBuildingTrainTasks
+          ? SIM.getBuildingTrainTasks(sim, b)
+          : [];
+      const me = SIM.getPlayerBySlot(sim, mySlot);
+      const mySocId = SIM.getPlayerSocietyId(sim, mySlot);
+      const myBase = trainOptions.length > 0 ? SIM.findNearestOwnedBuilding(sim, mySlot, 'base', b.x, b.y) : null;
+      const stationBusy = trainOptions.length > 0 ? SIM.isWorkBuildingOccupied(sim, b.id, null) : false;
+      const curPop = trainOptions.length > 0 ? SIM.getPlayerPopulation(sim, mySlot) : 0;
+      const pendPop =
+        trainOptions.length > 0
+          ? SIM.getPendingVillagerSpawns(sim, mySlot) + SIM.getPendingTrainPopIncrease(sim, mySlot)
+          : 0;
+      const popCap = trainOptions.length > 0 ? SIM.getPlayerPopCap(sim, mySlot) : 0;
+      const myIron = me ? me.resources.iron : 0;
+      const myGold = me ? me.resources.gold || 0 : 0;
+      const iLbl = t('res_iron');
+      const gLbl = t('res_gold');
+      const pLbl = t('pop_short');
+
+      trainButtons.forEach((btn, idx) => {
+        if (!btn) return;
+        const opt = trainOptions[idx];
+        if (!opt) {
+          btn.classList.add('hidden');
+          delete btn.dataset.taskKey;
+          return;
+        }
+        const { taskKey, cfg, def: uDef } = opt;
+        const reqIron = uDef.ironCost || 0;
+        const reqGold = uDef.goldCost || 0;
+        const reqPop = uDef.popCost || 1;
+        const fitsPop = curPop + pendPop + reqPop <= popCap;
+        const hasRes = myIron >= reqIron && myGold >= reqGold;
+        const canTrain = Boolean(myBase) && !stationBusy && fitsPop && hasRes;
+
+        const isMA = cfg.unitType === 'archer' && mySocId === 'mongolia';
+        const unitLabel = I18N ? I18N.unitName(cfg.unitType, isMA) : uDef.name;
+        btn.dataset.taskKey = taskKey;
+        btn.classList.remove('hidden');
+        btn.disabled = !canTrain;
+        const spanEl = btn.querySelector('span');
+        const smallEl = btn.querySelector('small');
+        if (spanEl) spanEl.textContent = t('bpop_train_unit', { unit: unitLabel });
+        if (smallEl) {
+          if (!myBase) {
+            smallEl.textContent = t('need_base_short');
+          } else if (stationBusy) {
+            smallEl.textContent = t('busy_station');
+          } else if (!fitsPop) {
+            smallEl.textContent = t('pop_cap_n', { n: reqPop });
+          } else if (myIron < reqIron) {
+            smallEl.textContent = t('need_iron_short', { n: reqIron });
+          } else if (myGold < reqGold) {
+            smallEl.textContent = t('need_gold_short', { n: reqGold });
+          } else {
+            const costParts = [];
+            if (reqIron > 0) costParts.push(`${reqIron} ${iLbl}`);
+            if (reqGold > 0) costParts.push(`${reqGold} ${gLbl}`);
+            costParts.push(`${reqPop} ${pLbl}`);
+            costParts.push(`5s+${uDef.trainTime}s`);
+            smallEl.textContent = costParts.join(' · ');
+          }
+        }
+      });
+
       // 2. Repair / Resume Build button
-      if (btnBpopRepair) {
+      const bindBpopTrainBtn = (btn) => {
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!sim || !sim.selectedBuildingId) return;
+        const taskKey = btn.dataset.taskKey;
+        if (!taskKey) return;
+        if (netMode === 'guest') {
+          window.AOE_NET.sendCommand('queue_building_train', {
+            buildingId: sim.selectedBuildingId,
+            task: taskKey,
+          });
+          return;
+        }
+        const res = SIM.queueBuildingTrain(sim, mySlot, sim.selectedBuildingId, taskKey);
+        if (res.ok) {
+          refreshBasePopup();
+          updateHudCounters();
+        }
+      });
+    };
+    bindBpopTrainBtn(btnBpopTrain1);
+    bindBpopTrainBtn(btnBpopTrain2);
+
+    if (btnBpopRepair) {
         const canResume = isConstructing && !b.builderUnitId;
         const needsRepair = !isConstructing && !isRelocating && b.hp < b.maxHp;
         const showRepair = !isRelocating;
