@@ -211,6 +211,8 @@ window.AOE_I18N = (function () {
       attack: 'Attack',
       stop: 'Stop',
       disband: 'Disband',
+      disband_clear: 'Disband / Clear',
+      squad_disbanded: 'Squad {n} ({key}) Disbanded',
       fight_on_way: 'Fight on way',
       ignore_to_dest: 'Ignore to dest.',
       move_to_loc: 'Move to location',
@@ -571,6 +573,8 @@ window.AOE_I18N = (function () {
       attack: '强攻目标点',
       stop: '停止',
       disband: '解散编队',
+      disband_clear: '解散 / 取消',
+      squad_disbanded: '第 {n} 编队（按键 {key}）已解散',
       fight_on_way: '沿途交战',
       ignore_to_dest: '直达目标',
       move_to_loc: '移动到指定点',
@@ -927,6 +931,8 @@ window.AOE_I18N = (function () {
       attack: 'Atacar',
       stop: 'Detener',
       disband: 'Disolver',
+      disband_clear: 'Disolver / Limpiar',
+      squad_disbanded: 'Escuadrón {n} ({key}) disuelto',
       fight_on_way: 'Luchar en ruta',
       ignore_to_dest: 'Directo al destino',
       move_to_loc: 'Mover a ubicación',
@@ -2048,9 +2054,34 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.6.0',
+        version: 'v2.6.1',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Squad UI Fix', zh: '编队面板与解散修复', es: 'Corrección Escuadrones' },
+        title: {
+          en: 'Squad Panel Containment Fix & Always-Available Disband Controls',
+          zh: '编队面板防溢出布局修复与随时解散编队按钮',
+          es: 'Panel de Escuadrones Contenidos y Botón Disolver Siempre Disponible',
+        },
+        items: {
+          en: [
+            'Fixed Squad key buttons (1–9, 0) and command buttons overflowing outside the Squad Panel border on tablets/laptops by switching keys to a responsive <strong>5×2 grid</strong> and commands to a balanced <strong>2×2 grid</strong>.',
+            'Made <strong>Disband</strong> always accessible inside the Squad Panel — disbands saved squads cleanly or detaches/clears boxed unit selections immediately.',
+          ],
+          zh: [
+            '修复平板/笔记本窄屏下编队编号按钮（1–9、0）与指令按钮超出编队面板边框的问题：编号区改为自适应 <strong>5×2 网格</strong>，指令区改为规整 <strong>2×2 网格</strong>，全部按钮严丝合缝位于面板框内。',
+            '新增常驻<strong>解散编队 / 取消</strong>按钮：无论是在框选草稿还是召回已保存编队状态，均可一键解散编队或退出当前框选。',
+          ],
+          es: [
+            'Corregido el desbordamiento de botones en el panel de escuadrones usando una cuadrícula <strong>5×2</strong> para teclas y <strong>2×2</strong> para comandos.',
+            'Botón <strong>Disolver</strong> siempre visible dentro del panel para disolver escuadrones o limpiar la selección actual.',
+          ],
+        },
+      },
+      {
+        version: 'v2.6.0',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Net Engine, Clock & Ready', zh: '联机分片/黑匣子/找主机/准备', es: 'Red, Reloj y Listo' },
         title: {
           en: '≤12KB WebRTC Chunking, Match Clock, Flight Recorder, Active Host Discovery & I\'m Ready Gate',

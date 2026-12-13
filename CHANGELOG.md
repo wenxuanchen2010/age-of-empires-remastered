@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.6.1] - 2026-12-12
+### Fixed
+- **Squad Panel Layout & Overflow (`css/styles.css`, `index.html`)**: Fixed squad number buttons (`1–9, 0`) and command buttons overflowing past the right border of `.squad-panel` on tablets/laptops by switching key grid to responsive `5×2` and command buttons (`Go`, `Attack`, `Stop`, `Disband`) to a `2×2` grid strictly contained within `.squad-panel`.
+- **Always-Available Squad Disband (`js/mapView.js`, `js/i18n.js`)**: Made `#sq-disband` always visible inside the Squad Panel so players can disband saved squads or clear/detach unsaved boxed selections at any time.
+
 ## [v2.6.0] - 2026-12-12
 ### Added & Fixed
 - **WebRTC ≤12 KB Application-Layer Auto-Chunking (`js/multiplayer.js`)**: Automatically splits snapshots larger than 12 KB into numbered chunks (`__chunk`) and reassembles them with stale-entry eviction, preventing WebRTC `sctp.maxMessageSize` (16–64 KB) DataChannel closures during 150–400 unit battles or full-world rejoins.

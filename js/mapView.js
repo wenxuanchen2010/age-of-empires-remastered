@@ -1076,18 +1076,29 @@ window.AOE_MAP_VIEW = (function () {
 
     btnSqDisband.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!sim || !sim.activeSquadSlot) return;
-      const num = sim.activeSquadSlot;
-      const keyLabel = num === 10 ? '0' : String(num);
-      SIM.disbandSquad(sim, num);
-      sim.floatingTexts.push({
-        x: camera.x,
-        y: camera.y - 1.5,
-        text: `Squad ${num} (${keyLabel}) Disbanded`,
-        color: '#f2d586',
-        age: 0,
-        duration: 1.4,
-      });
+      if (!sim) return;
+      if (sim.activeSquadSlot) {
+        const num = sim.activeSquadSlot;
+        const keyLabel = num === 10 ? '0' : String(num);
+        SIM.disbandSquad(sim, num);
+        sim.floatingTexts.push({
+          x: camera.x,
+          y: camera.y - 1.5,
+          text: t('squad_disbanded', { n: num, key: keyLabel }),
+          color: '#f2d586',
+          age: 0,
+          duration: 1.4,
+        });
+      } else if (sim.selectedSquadUnitIds && sim.selectedSquadUnitIds.length > 0) {
+        // Also allow disbanding/clearing an unsaved box selection (and detaching boxed units from any prior squad)
+        const selectedSet = new Set(sim.selectedSquadUnitIds);
+        for (const key of Object.keys(sim.squads)) {
+          sim.squads[key] = sim.squads[key].filter((id) => !selectedSet.has(id));
+          if (sim.squads[key].length === 0) delete sim.squads[key];
+        }
+        SIM.deselectAll(sim);
+      }
+      cancelActiveMode();
       refreshSquadUI();
     });
 
@@ -1697,9 +1708,13 @@ window.AOE_MAP_VIEW = (function () {
     elSqCount.textContent = `${members.length} / ${SIM.MAX_SQUAD_SIZE}`;
     elSqSummary.textContent = parts.join(' · ') || t('empty');
 
-    // Show key assignment row when unsaved box draft; show Disband button when calling a saved squad
+    // Show key assignment row when unsaved box draft; ALWAYS keep Disband visible inside the 2x2 command grid
     elSqAssignRow.classList.toggle('hidden', isNamed);
-    btnSqDisband.classList.toggle('hidden', !isNamed);
+    btnSqDisband.classList.remove('hidden');
+    const disbandLabel = btnSqDisband.querySelector('span');
+    if (disbandLabel) {
+      disbandLabel.textContent = isNamed ? t('disband') : t('disband_clear');
+    }
     elSqHint.textContent = isNamed
       ? t('squad_hint_named', { key: slotKeyLabel })
       : t('squad_hint_draft');
