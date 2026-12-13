@@ -1565,6 +1565,28 @@
     body.innerHTML = `<pre id="dblsquad-json" style="margin:0;font-size:11px;">${JSON.stringify(report, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:${pass ? '#9ae6b4' : '#feb2b2'};font-weight:700;">${pass ? 'DBLSQUAD_PASS' : 'DBLSQUAD_FAIL'}</div>`;
   }
 
+  function runGameOverAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const config = make10PlayerConfig('small', 'plains');
+    config.playerCount = 4;
+    config.players = config.players.slice(0, 4);
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 210001 });
+    const sim = window.AOE_ACTIVE_SIM;
+    sim.elapsed = 428; // 07:08 match
+    // Seed realistic match stats across all 4 empires and trigger real victory by clearing enemy bases
+    const sample = [
+      { kills: 34, deaths: 9, damageDealt: 2840, buildingsDestroyed: 7, conversions: 0, woodGathered: 1420, ironGathered: 680, goldGathered: 310, foodGathered: 950, tributeSent: 150, tributeReceived: 50, peakPop: 42, unitsTrained: 38, buildingsBuilt: 11 },
+      { kills: 19, deaths: 24, damageDealt: 1620, buildingsDestroyed: 2, conversions: 0, woodGathered: 1180, ironGathered: 520, goldGathered: 190, foodGathered: 720, tributeSent: 0, tributeReceived: 0, peakPop: 31, unitsTrained: 27, buildingsBuilt: 8 },
+      { kills: 26, deaths: 12, damageDealt: 2150, buildingsDestroyed: 4, conversions: 3, woodGathered: 1290, ironGathered: 740, goldGathered: 420, foodGathered: 810, tributeSent: 50, tributeReceived: 150, peakPop: 36, unitsTrained: 32, buildingsBuilt: 9 },
+      { kills: 11, deaths: 28, damageDealt: 980, buildingsDestroyed: 1, conversions: 0, woodGathered: 890, ironGathered: 340, goldGathered: 120, foodGathered: 610, tributeSent: 0, tributeReceived: 0, peakPop: 22, unitsTrained: 19, buildingsBuilt: 6 },
+    ];
+    sim.players.forEach((p, idx) => {
+      p.stats = { ...sample[idx % sample.length] };
+    });
+    // Destroy all enemy team bases to trigger genuine Victory screen via gameSim!
+    sim.buildings = sim.buildings.filter((b) => SIM.arePlayersAllied(sim, 1, b.ownerSlot));
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
@@ -1575,6 +1597,7 @@
       else if (mode === 'tablet') runTabletAudit();
       else if (mode === 'builder') runBuilderAudit();
       else if (mode === 'dblsquad') runDblSquadAudit();
+      else if (mode === 'gameover') runGameOverAudit();
     }, 180);
   });
 })();

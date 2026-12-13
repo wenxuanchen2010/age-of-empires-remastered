@@ -746,9 +746,39 @@
       <h2 id="gameover-title" class="section-title gameover-heading">Victory!</h2>
       <p class="modal-note" id="gameover-reason"></p>
       <div class="gameover-stats" id="gameover-stats"></div>
-      <div class="exit-modal-actions">
+      <div class="exit-modal-actions gameover-actions">
+        <button type="button" class="btn-secondary btn-gameover-stats" id="btn-gameover-stats" data-i18n="view_match_stats">Match Stats</button>
         <button type="button" class="btn-secondary" id="btn-gameover-replay" data-i18n="play_again">Play Again</button>
         <button type="button" class="btn-primary" id="btn-gameover-menu" data-i18n="return_main">Return to Main Screen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Post-Game Match Statistics Modal -->
+  <div class="modal-backdrop hidden" id="match-stats-modal" role="dialog" aria-modal="true" aria-labelledby="match-stats-title">
+    <div class="modal-card rules-modal-card match-stats-card">
+      <div class="rules-modal-header">
+        <div>
+          <div class="eyebrow" id="match-stats-eyebrow" data-i18n="stats_eyebrow">Post-Match Chronicle</div>
+          <h2 id="match-stats-title" class="section-title rules-heading" data-i18n="stats_heading">Battle Statistics &amp; Scoreboard</h2>
+        </div>
+        <button type="button" class="btn-rules-close" id="btn-close-stats" aria-label="Close Match Statistics">✕</button>
+      </div>
+
+      <div class="stats-hero-cards" id="stats-hero-cards"></div>
+
+      <div class="rules-tabs stats-tabs" id="stats-tabs" role="tablist" aria-label="Statistics categories">
+        <button type="button" class="rules-tab active" role="tab" aria-selected="true" data-stab="overview" data-i18n="stats_tab_overview">Overview</button>
+        <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="military" data-i18n="stats_tab_military">Military</button>
+        <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="economy" data-i18n="stats_tab_economy">Economy</button>
+        <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="empire" data-i18n="stats_tab_empire">Empire</button>
+      </div>
+
+      <div class="rules-body stats-body" id="stats-body"></div>
+
+      <div class="modal-footer rules-modal-footer">
+        <button type="button" class="btn-secondary" id="btn-stats-back" data-i18n="back_arrow">← Back</button>
+        <button type="button" class="btn-primary" id="btn-stats-menu" data-i18n="return_main">Return to Main Screen</button>
       </div>
     </div>
   </div>
@@ -878,21 +908,21 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=46"></script>
-  <script src="js/audio.js?v=46"></script>
-  <script src="js/fullscreen.js?v=46"></script>
-  <script src="js/data.js?v=46"></script>
-  <script src="js/state.js?v=46"></script>
-  <script src="js/worldGen.js?v=46"></script>
-  <script src="js/aiController.js?v=46"></script>
-  <script src="js/gameSim.js?v=46"></script>
-  <script src="js/vendor/peerjs.min.js?v=46"></script>
-  <script src="js/multiplayer.js?v=46"></script>
-  <script src="js/renderSprites.js?v=46"></script>
-  <script src="js/renderFx.js?v=46"></script>
-  <script src="js/renderWorld.js?v=46"></script>
-  <script src="js/mapView.js?v=46"></script>
-  <script src="js/menu.js?v=46"></script>
-  <script src="js/auditHarness.js?v=46"></script>
+  <script src="js/i18n.js?v=47"></script>
+  <script src="js/audio.js?v=47"></script>
+  <script src="js/fullscreen.js?v=47"></script>
+  <script src="js/data.js?v=47"></script>
+  <script src="js/state.js?v=47"></script>
+  <script src="js/worldGen.js?v=47"></script>
+  <script src="js/aiController.js?v=47"></script>
+  <script src="js/gameSim.js?v=47"></script>
+  <script src="js/vendor/peerjs.min.js?v=47"></script>
+  <script src="js/multiplayer.js?v=47"></script>
+  <script src="js/renderSprites.js?v=47"></script>
+  <script src="js/renderFx.js?v=47"></script>
+  <script src="js/renderWorld.js?v=47"></script>
+  <script src="js/mapView.js?v=47"></script>
+  <script src="js/menu.js?v=47"></script>
+  <script src="js/auditHarness.js?v=47"></script>
 </body>
 </html>

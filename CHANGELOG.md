@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.10.0] - 2026-12-13
+### Added
+- **Post-Game Match Statistics Page (`js/gameSim.js`, `js/mapView.js`, `index.html`, `css/styles.css`, `js/i18n.js`)**: Tracks lifetime per-player match stats (**Kills, Deaths, Damage Dealt, Buildings Destroyed, Conversions, Wood/Iron/Gold/Food Acquired, Tribute Sent/Received, Peak Population, Units Trained, Buildings Built**) across Singleplayer and 10-player Multiplayer. Click **Match Stats** on the Victory/Defeat screen to inspect personal summary cards, MVP highlights, and the 4-tab All-Empires Scoreboard (**Overview / Military / Economy / Empire**).
+
+### Fixed
+- **End-of-Game "Return to Main Screen" Button Unclickable (`js/fullscreen.js`, `js/mapView.js`)**: Fixed a typo in `AOE_FULLSCREEN.setGameplayShield` (`'game-over-modal'` instead of `'gameover-modal'`) that left `inert=""` applied to the Victory/Defeat modal and blocked clicks on **Return to Main Screen** and **Play Again** at the end of every match.
+
 ## [v2.9.2] - 2026-12-13
 ### Changed
 - **Unsquaded-First Double-Click Auto-Squadding (`js/gameSim.js`, `js/i18n.js`)**: Double-clicking an unsquaded unit now prioritizes and groups up to **10 unsquaded units of the same type** without stealing from existing saved squads (`sim.squads`), allowing players to cleanly split 20 same-type troops into Squad 1 (10) + Squad 2 (10) in two double-clicks.

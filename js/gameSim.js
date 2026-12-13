@@ -128,6 +128,42 @@ window.AOE_GAME_SIM = (function () {
     return BUILDINGS.find((b) => b.id === typeId) || null;
   }
 
+  function createInitialPlayerStats() {
+    return {
+      kills: 0,
+      deaths: 0,
+      damageDealt: 0,
+      buildingsDestroyed: 0,
+      conversions: 0,
+      woodGathered: 0,
+      ironGathered: 0,
+      goldGathered: 0,
+      foodGathered: 0,
+      tributeSent: 0,
+      tributeReceived: 0,
+      peakPop: 2,
+      unitsTrained: 0,
+      buildingsBuilt: 0,
+    };
+  }
+
+  function recordStat(sim, slot, key, delta) {
+    if (!sim || !slot || !delta) return;
+    const p = getPlayerBySlot(sim, slot);
+    if (!p) return;
+    if (!p.stats) p.stats = createInitialPlayerStats();
+    p.stats[key] = (p.stats[key] || 0) + delta;
+  }
+
+  function updatePeakPop(sim, slot) {
+    if (!sim || !slot) return;
+    const p = getPlayerBySlot(sim, slot);
+    if (!p) return;
+    if (!p.stats) p.stats = createInitialPlayerStats();
+    const cur = getPlayerPopulation(sim, slot);
+    if (cur > (p.stats.peakPop || 0)) p.stats.peakPop = cur;
+  }
+
   function createSimulation(world, config) {
     let nextUnitId = 1;
     let nextBuildingId = 1;
@@ -148,6 +184,7 @@ window.AOE_GAME_SIM = (function () {
         gold: 0,
         food: 50,
       },
+      stats: createInitialPlayerStats(),
     }));
 
     const buildings = [];
@@ -336,6 +373,8 @@ window.AOE_GAME_SIM = (function () {
 
     sender.resources[resourceType] = avail - amt;
     receiver.resources[resourceType] = (receiver.resources[resourceType] || 0) + amt;
+    recordStat(sim, fromSlot, 'tributeSent', amt);
+    recordStat(sim, toSlot, 'tributeReceived', amt);
 
     const resLabelMap = { wood: 'Wood', iron: 'Iron', gold: 'Gold', food: 'Food' };
     const resColorMap = { wood: '#e5b869', iron: '#cbd5e1', gold: '#fde047', food: '#fca5a5' };
@@ -2019,7 +2058,13 @@ window.AOE_GAME_SIM = (function () {
     if (atkSlot && arePlayersAllied(sim, atkSlot, targetUnit.ownerSlot)) return;
 
     const bonus = atkType ? getCounterBonusDamage(atkType, targetUnit.type) : 0;
-    targetUnit.hp -= baseDamage + bonus;
+    const totalDmg = baseDamage + bonus;
+    const applied = Math.min(Math.max(0, targetUnit.hp), totalDmg);
+    targetUnit.hp -= totalDmg;
+    if (atkSlot) {
+      targetUnit._lastAttackerSlot = atkSlot;
+      recordStat(sim, atkSlot, 'damageDealt', applied);
+    }
     targetUnit.hitFlashTimer = 0.16;
     pushVisualEvent(sim, {
       kind: 'hit',
@@ -2053,8 +2098,13 @@ window.AOE_GAME_SIM = (function () {
     }
   }
 
-  function applyDamageToBuilding(sim, targetBuilding, damage) {
+  function applyDamageToBuilding(sim, targetBuilding, damage, attackerSlot) {
+    const applied = Math.min(Math.max(0, targetBuilding.hp), damage);
     targetBuilding.hp -= damage;
+    if (attackerSlot) {
+      targetBuilding._lastAttackerSlot = attackerSlot;
+      recordStat(sim, attackerSlot, 'damageDealt', applied);
+    }
     pushVisualEvent(sim, {
       kind: 'hit_building',
       x: targetBuilding.x,
@@ -2231,6 +2281,8 @@ window.AOE_GAME_SIM = (function () {
       duration: 1.8,
     });
     const newOwner = getPlayerBySlot(sim, bestSlot);
+    recordStat(sim, bestSlot, 'conversions', 1);
+    updatePeakPop(sim, bestSlot);
     pushVisualEvent(sim, {
       kind: 'convert',
       x: u.x,
@@ -2281,6 +2333,10 @@ window.AOE_GAME_SIM = (function () {
         }
 
         const ownerPlayer = getPlayerBySlot(sim, u.ownerSlot);
+        recordStat(sim, u.ownerSlot, 'deaths', 1);
+        if (u._lastAttackerSlot && arePlayersEnemies(sim, u._lastAttackerSlot, u.ownerSlot)) {
+          recordStat(sim, u._lastAttackerSlot, 'kills', 1);
+        }
         pushVisualEvent(sim, {
           kind: 'death',
           x: u.x,
@@ -2302,6 +2358,9 @@ window.AOE_GAME_SIM = (function () {
     for (let i = sim.buildings.length - 1; i >= 0; i--) {
       const b = sim.buildings[i];
       if (b.hp <= 0) {
+        if (b._lastAttackerSlot && arePlayersEnemies(sim, b._lastAttackerSlot, b.ownerSlot)) {
+          recordStat(sim, b._lastAttackerSlot, 'buildingsDestroyed', 1);
+        }
         if (sim.selectedBuildingId === b.id) sim.selectedBuildingId = null;
         // Release any villagers working/training/building/repairing at this destroyed building
         for (const u of sim.units) {
@@ -2537,6 +2596,8 @@ window.AOE_GAME_SIM = (function () {
           UNIT_TYPES.villager
         );
         sim.units.push(newV);
+        recordStat(sim, b.ownerSlot, 'unitsTrained', 1);
+        updatePeakPop(sim, b.ownerSlot);
         sim.floatingTexts.push({
           x: b.x,
           y: b.y - b.radius - 0.5,
@@ -2625,7 +2686,7 @@ window.AOE_GAME_SIM = (function () {
         if (tUnit && tUnit.hp > 0) {
           applyDamageToUnit(sim, tUnit, proj.damage, attacker, proj.attackerType || null, proj.ownerSlot);
         } else if (tBld && tBld.hp > 0) {
-          applyDamageToBuilding(sim, tBld, proj.damage);
+          applyDamageToBuilding(sim, tBld, proj.damage, proj.ownerSlot);
         }
         sim.projectiles.splice(i, 1);
       } else {
@@ -2716,6 +2777,7 @@ window.AOE_GAME_SIM = (function () {
         b.hp = Math.min(b.maxHp, Math.max(b.hp, Math.round(goalHp)));
         const wasMoved = Boolean(b.wasRelocated);
         b.wasRelocated = false;
+        if (!wasMoved) recordStat(sim, b.ownerSlot, 'buildingsBuilt', 1);
         if (arePlayersAllied(sim, b.ownerSlot, sim.localSlot || 1)) {
           revealCircle(world, Math.floor(b.x), Math.floor(b.y), 12);
         }
@@ -2902,6 +2964,12 @@ window.AOE_GAME_SIM = (function () {
       if (Math.hypot(base.x - v.x, base.y - v.y) <= base.radius + 0.9) {
         if (v.carrying) {
           player.resources[v.carrying.type] += v.carrying.amount;
+          recordStat(
+            sim,
+            v.ownerSlot,
+            v.carrying.type === 'wood' ? 'woodGathered' : 'foodGathered',
+            v.carrying.amount
+          );
           const label =
             v.carrying.type === 'wood'
               ? tr('ft_plus_wood', { n: v.carrying.amount })
@@ -2976,6 +3044,7 @@ window.AOE_GAME_SIM = (function () {
         const foodYield =
           getPlayerSocietyId(sim, v.ownerSlot) === 'china' ? FARM_FOOD_YIELD * 2 : FARM_FOOD_YIELD;
         player.resources.food += foodYield;
+        recordStat(sim, v.ownerSlot, 'foodGathered', foodYield);
         sim.floatingTexts.push({
           x: b.x,
           y: b.y - b.radius - 0.3,
@@ -2999,6 +3068,7 @@ window.AOE_GAME_SIM = (function () {
         const ironYield =
           getPlayerSocietyId(sim, v.ownerSlot) === 'china' ? MINE_IRON_YIELD * 2 : MINE_IRON_YIELD;
         player.resources.iron += ironYield;
+        recordStat(sim, v.ownerSlot, 'ironGathered', ironYield);
         hudDirty = true;
       }
     } else if (v.state === 'training') {
@@ -3033,6 +3103,8 @@ window.AOE_GAME_SIM = (function () {
         v.trainGoldPaid = 0;
         v.state = 'idle';
         v.paused = false;
+        recordStat(sim, v.ownerSlot, 'unitsTrained', 1);
+        updatePeakPop(sim, v.ownerSlot);
 
         // Newly trained Miners immediately seek the nearest active Gold Mountain!
         if (newType === 'miner') {
@@ -3166,6 +3238,7 @@ window.AOE_GAME_SIM = (function () {
       if (Math.hypot(dropoff.x - m.x, dropoff.y - m.y) <= dropoff.radius + 0.95) {
         if (m.carrying && m.carrying.amount > 0) {
           player.resources.gold += m.carrying.amount;
+          recordStat(sim, m.ownerSlot, 'goldGathered', m.carrying.amount);
           sim.floatingTexts.push({
             x: dropoff.x,
             y: dropoff.y - dropoff.radius - 0.5,
@@ -3317,7 +3390,7 @@ window.AOE_GAME_SIM = (function () {
               color: ownerP ? ownerP.color.hex : '#f8fafc',
             });
             if (tUnit) applyDamageToUnit(sim, tUnit, def.attack, u, u.type, u.ownerSlot);
-            else if (tBld) applyDamageToBuilding(sim, tBld, def.attack);
+            else if (tBld) applyDamageToBuilding(sim, tBld, def.attack, u.ownerSlot);
           }
         }
       }
@@ -3618,14 +3691,33 @@ window.AOE_GAME_SIM = (function () {
       mwt: sim.matchWinningTeam,
       mr: sim.matchWinReason || '',
       tn: (sim.tributeLog || []).slice(-4),
-      p: sim.players.map((pl) => ({
-        s: pl.slot,
-        w: pl.resources.wood,
-        i: pl.resources.iron,
-        g: pl.resources.gold || 0,
-        f: pl.resources.food,
-        el: pl.eliminated ? 1 : 0,
-      })),
+      p: sim.players.map((pl) => {
+        const st = pl.stats || createInitialPlayerStats();
+        return {
+          s: pl.slot,
+          w: pl.resources.wood,
+          i: pl.resources.iron,
+          g: pl.resources.gold || 0,
+          f: pl.resources.food,
+          el: pl.eliminated ? 1 : 0,
+          st: [
+            st.kills || 0,
+            st.deaths || 0,
+            Math.round(st.damageDealt || 0),
+            st.buildingsDestroyed || 0,
+            st.conversions || 0,
+            Math.round(st.woodGathered || 0),
+            Math.round(st.ironGathered || 0),
+            Math.round(st.goldGathered || 0),
+            Math.round(st.foodGathered || 0),
+            Math.round(st.tributeSent || 0),
+            Math.round(st.tributeReceived || 0),
+            st.peakPop || 2,
+            st.unitsTrained || 0,
+            st.buildingsBuilt || 0,
+          ],
+        };
+      }),
       b: sim.buildings.map((b) => {
         const o = {
           id: b.id,
@@ -3724,6 +3816,24 @@ window.AOE_GAME_SIM = (function () {
         pl.resources.gold = ps.g || 0;
         pl.resources.food = ps.f;
         pl.eliminated = Boolean(ps.el);
+        if (Array.isArray(ps.st) && ps.st.length >= 14) {
+          pl.stats = {
+            kills: ps.st[0],
+            deaths: ps.st[1],
+            damageDealt: ps.st[2],
+            buildingsDestroyed: ps.st[3],
+            conversions: ps.st[4],
+            woodGathered: ps.st[5],
+            ironGathered: ps.st[6],
+            goldGathered: ps.st[7],
+            foodGathered: ps.st[8],
+            tributeSent: ps.st[9],
+            tributeReceived: ps.st[10],
+            peakPop: ps.st[11],
+            unitsTrained: ps.st[12],
+            buildingsBuilt: ps.st[13],
+          };
+        }
       }
     }
 

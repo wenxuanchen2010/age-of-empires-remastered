@@ -230,8 +230,18 @@ window.AOE_MAP_VIEW = (function () {
   let elGameOverTitle = null;
   let elGameOverReason = null;
   let elGameOverStats = null;
+  let btnGameOverStats = null;
   let btnGameOverMenu = null;
   let btnGameOverReplay = null;
+
+  let elMatchStatsModal = null;
+  let elStatsHeroCards = null;
+  let elStatsTabs = null;
+  let elStatsBody = null;
+  let btnCloseStats = null;
+  let btnStatsBack = null;
+  let btnStatsMenu = null;
+  let activeStatsTab = 'overview';
 
   // Offscreen minimap buffer (reused in place — zero per-frame allocations)
   let minimapBuffer = null;
@@ -603,8 +613,17 @@ window.AOE_MAP_VIEW = (function () {
     elGameOverTitle = document.getElementById('gameover-title');
     elGameOverReason = document.getElementById('gameover-reason');
     elGameOverStats = document.getElementById('gameover-stats');
+    btnGameOverStats = document.getElementById('btn-gameover-stats');
     btnGameOverMenu = document.getElementById('btn-gameover-menu');
     btnGameOverReplay = document.getElementById('btn-gameover-replay');
+
+    elMatchStatsModal = document.getElementById('match-stats-modal');
+    elStatsHeroCards = document.getElementById('stats-hero-cards');
+    elStatsTabs = document.getElementById('stats-tabs');
+    elStatsBody = document.getElementById('stats-body');
+    btnCloseStats = document.getElementById('btn-close-stats');
+    btnStatsBack = document.getElementById('btn-stats-back');
+    btnStatsMenu = document.getElementById('btn-stats-menu');
 
     minimapBuffer = document.createElement('canvas');
     minimapBufferCtx = minimapBuffer.getContext('2d');
@@ -1340,17 +1359,46 @@ window.AOE_MAP_VIEW = (function () {
     });
 
     btnGameOverMenu.addEventListener('click', exitToMainMenu);
+    if (btnGameOverStats) {
+      btnGameOverStats.addEventListener('click', () => {
+        openMatchStatsModal();
+      });
+    }
     btnGameOverReplay.addEventListener('click', () => {
       elGameOverModal.classList.add('hidden');
+      if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
       if (currentConfig) loadWorld(currentConfig);
     });
+    if (btnCloseStats) btnCloseStats.addEventListener('click', closeMatchStatsModal);
+    if (btnStatsBack) btnStatsBack.addEventListener('click', closeMatchStatsModal);
+    if (btnStatsMenu) btnStatsMenu.addEventListener('click', exitToMainMenu);
+    if (elMatchStatsModal) {
+      elMatchStatsModal.addEventListener('click', (e) => {
+        if (e.target === elMatchStatsModal) closeMatchStatsModal();
+      });
+    }
+    if (elStatsTabs) {
+      elStatsTabs.addEventListener('click', (e) => {
+        const tab = e.target.closest('.rules-tab');
+        if (!tab || !tab.dataset.stab) return;
+        activeStatsTab = tab.dataset.stab;
+        elStatsTabs.querySelectorAll('.rules-tab').forEach((btn) => {
+          const isAct = btn === tab;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-selected', String(isAct));
+        });
+        renderMatchStatsContent();
+      });
+    }
 
     document.addEventListener('keydown', (e) => {
       if (!isActive || !sim) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
 
       if (e.key === 'Escape') {
-        if (!elExitModal.classList.contains('hidden')) {
+        if (elMatchStatsModal && !elMatchStatsModal.classList.contains('hidden')) {
+          closeMatchStatsModal();
+        } else if (!elExitModal.classList.contains('hidden')) {
           closeExitModal();
         } else if (placingBuildingType || movingVillagerId || movingSquadMode || boxSelectMode) {
           cancelActiveMode();
@@ -3229,7 +3277,248 @@ window.AOE_MAP_VIEW = (function () {
     }
 
     btnGameOverReplay.classList.toggle('hidden', netMode !== 'single');
+    elGameOverModal.removeAttribute('inert');
+    if (elMatchStatsModal) elMatchStatsModal.removeAttribute('inert');
     elGameOverModal.classList.remove('hidden');
+  }
+
+  function openMatchStatsModal() {
+    if (!sim || !elMatchStatsModal) return;
+    activeStatsTab = 'overview';
+    if (elStatsTabs) {
+      elStatsTabs.querySelectorAll('.rules-tab').forEach((btn) => {
+        const isAct = btn.dataset.stab === 'overview';
+        btn.classList.toggle('active', isAct);
+        btn.setAttribute('aria-selected', String(isAct));
+      });
+    }
+    renderMatchStatsContent();
+    elGameOverModal.classList.add('hidden');
+    elMatchStatsModal.removeAttribute('inert');
+    elMatchStatsModal.classList.remove('hidden');
+  }
+
+  function closeMatchStatsModal() {
+    if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
+    if (sim && sim.gameOver && elGameOverModal) {
+      elGameOverModal.removeAttribute('inert');
+      elGameOverModal.classList.remove('hidden');
+    }
+  }
+
+  function renderMatchStatsContent() {
+    if (!sim || !elStatsHeroCards || !elStatsBody) return;
+    const rows = sim.players.map((p) => {
+      const st = p.stats || {};
+      const curPop = SIM.getPlayerPopulation(sim, p.slot);
+      const cap = SIM.getPlayerPopCap(sim, p.slot);
+      const peakPop = Math.max(curPop, st.peakPop || 2);
+      const wood = Math.round(st.woodGathered || 0);
+      const iron = Math.round(st.ironGathered || 0);
+      const gold = Math.round(st.goldGathered || 0);
+      const food = Math.round(st.foodGathered || 0);
+      const totalRes = wood + iron + gold + food;
+      const kills = st.kills || 0;
+      const deaths = st.deaths || 0;
+      const dmg = Math.round(st.damageDealt || 0);
+      const razed = st.buildingsDestroyed || 0;
+      const conv = st.conversions || 0;
+      const trained = st.unitsTrained || 0;
+      const built = st.buildingsBuilt || 0;
+      const bAlive = SIM.getOwnedBuildings(sim, p.slot).length;
+      const tribSent = Math.round(st.tributeSent || 0);
+      const tribRecv = Math.round(st.tributeReceived || 0);
+      const isWinner =
+        (sim.matchWinningTeam != null && p.team === sim.matchWinningTeam) ||
+        (sim.matchWinnerSlot != null && p.slot === sim.matchWinnerSlot);
+      const socName = p.society && I18N ? I18N.societyName(p.society.id) : (p.society ? p.society.name : '');
+      return {
+        slot: p.slot,
+        name: p.name,
+        socName,
+        colorHex: p.color ? p.color.hex : '#888',
+        team: p.team,
+        eliminated: Boolean(p.eliminated),
+        isWinner,
+        isLocal: p.slot === mySlot,
+        kills,
+        deaths,
+        dmg,
+        razed,
+        conv,
+        wood,
+        iron,
+        gold,
+        food,
+        totalRes,
+        curPop,
+        cap,
+        peakPop,
+        trained,
+        built,
+        bAlive,
+        tribSent,
+        tribRecv,
+      };
+    });
+
+    rows.sort((a, b) => {
+      if (a.isWinner !== b.isWinner) return a.isWinner ? -1 : 1;
+      return (b.kills * 50 + b.dmg + b.totalRes) - (a.kills * 50 + a.dmg + a.totalRes);
+    });
+
+    const me = rows.find((r) => r.isLocal) || rows[0];
+    const maxKills = Math.max(1, ...rows.map((r) => r.kills));
+    const maxDmg = Math.max(1, ...rows.map((r) => r.dmg));
+    const maxRes = Math.max(1, ...rows.map((r) => r.totalRes));
+    const maxPop = Math.max(1, ...rows.map((r) => r.peakPop));
+
+    if (me) {
+      const kdStr = me.deaths > 0 ? (me.kills / me.deaths).toFixed(2) : String(me.kills);
+      elStatsHeroCards.innerHTML = `
+        <div class="stats-hero-card">
+          <div class="stats-hero-label">${escapeHtml(t('stats_kills_losses'))}</div>
+          <div class="stats-hero-val">${me.kills} / ${me.deaths}</div>
+          <div class="stats-hero-sub">K/D ${kdStr} · ${escapeHtml(t('stats_razed_short'))} ${me.razed}</div>
+        </div>
+        <div class="stats-hero-card">
+          <div class="stats-hero-label">${escapeHtml(t('stats_damage_dealt'))}</div>
+          <div class="stats-hero-val">${me.dmg.toLocaleString()}</div>
+          <div class="stats-hero-sub">${escapeHtml(t('stats_conv_short'))}: ${me.conv}</div>
+        </div>
+        <div class="stats-hero-card">
+          <div class="stats-hero-label">${escapeHtml(t('stats_peak_pop'))}</div>
+          <div class="stats-hero-val">${me.peakPop}</div>
+          <div class="stats-hero-sub">${escapeHtml(t('stats_end_pop'))}: ${me.curPop}/${me.cap} · ${escapeHtml(t('stats_trained'))}: ${me.trained}</div>
+        </div>
+        <div class="stats-hero-card">
+          <div class="stats-hero-label">${escapeHtml(t('stats_total_res'))}</div>
+          <div class="stats-hero-val">${me.totalRes.toLocaleString()}</div>
+          <div class="stats-hero-sub">🪵${me.wood} ⛏️${me.iron} 🪙${me.gold} 🍓${me.food}</div>
+        </div>
+      `;
+    }
+
+    const topKiller = rows.reduce((best, r) => (r.kills > best.kills ? r : best), rows[0]);
+    const topDamager = rows.reduce((best, r) => (r.dmg > best.dmg ? r : best), rows[0]);
+    const topEcon = rows.reduce((best, r) => (r.totalRes > best.totalRes ? r : best), rows[0]);
+
+    const mvpBar = `
+      <div class="stats-mvp-bar">
+        <span class="stats-mvp-chip">⚔️ ${escapeHtml(t('stats_mvp_kills'))}: <strong>${escapeHtml(topKiller.name)}</strong> (${topKiller.kills})</span>
+        <span class="stats-mvp-chip">💥 ${escapeHtml(t('stats_mvp_dmg'))}: <strong>${escapeHtml(topDamager.name)}</strong> (${topDamager.dmg.toLocaleString()})</span>
+        <span class="stats-mvp-chip">💰 ${escapeHtml(t('stats_mvp_econ'))}: <strong>${escapeHtml(topEcon.name)}</strong> (${topEcon.totalRes.toLocaleString()})</span>
+      </div>
+    `;
+
+    const playerCell = (r) => {
+      const tBadge = sim.teamMode && r.team ? `<span class="pop-team-badge team-${r.team}">T${r.team}</span>` : '';
+      const crown = r.isWinner ? '👑 ' : '';
+      return `<div class="stats-player-cell"><span class="pop-dot" style="background:${r.colorHex}"></span>${tBadge}<span>${crown}${escapeHtml(r.name)}</span><span class="muted" style="font-size:11px;">(${escapeHtml(r.socName)})</span></div>`;
+    };
+
+    let headers = [];
+    let bodyRows = '';
+
+    if (activeStatsTab === 'military') {
+      headers = [
+        t('stats_col_empire'),
+        t('stats_col_kills'),
+        t('stats_col_deaths'),
+        t('stats_col_damage'),
+        t('stats_col_razed'),
+        t('stats_col_conv'),
+      ];
+      bodyRows = rows
+        .map(
+          (r) => `<tr class="${r.isLocal ? 'is-local' : ''}${r.isWinner ? ' is-winner' : ''}">
+            <td>${playerCell(r)}</td>
+            <td class="${r.kills > 0 && r.kills === maxKills ? 'is-top' : ''}">${r.kills}</td>
+            <td>${r.deaths}</td>
+            <td class="${r.dmg > 0 && r.dmg === maxDmg ? 'is-top' : ''}">${r.dmg.toLocaleString()}</td>
+            <td>${r.razed}</td>
+            <td>${r.conv}</td>
+          </tr>`
+        )
+        .join('');
+    } else if (activeStatsTab === 'economy') {
+      headers = [
+        t('stats_col_empire'),
+        t('res_wood'),
+        t('res_iron'),
+        t('res_gold'),
+        t('res_food'),
+        t('stats_col_total_res'),
+        t('stats_col_tribute'),
+      ];
+      bodyRows = rows
+        .map(
+          (r) => `<tr class="${r.isLocal ? 'is-local' : ''}${r.isWinner ? ' is-winner' : ''}">
+            <td>${playerCell(r)}</td>
+            <td>${r.wood.toLocaleString()}</td>
+            <td>${r.iron.toLocaleString()}</td>
+            <td>${r.gold.toLocaleString()}</td>
+            <td>${r.food.toLocaleString()}</td>
+            <td class="${r.totalRes > 0 && r.totalRes === maxRes ? 'is-top' : ''}">${r.totalRes.toLocaleString()}</td>
+            <td>${r.tribSent} / ${r.tribRecv}</td>
+          </tr>`
+        )
+        .join('');
+    } else if (activeStatsTab === 'empire') {
+      headers = [
+        t('stats_col_empire'),
+        t('stats_col_peak_pop'),
+        t('stats_col_end_pop'),
+        t('stats_col_trained'),
+        t('stats_col_built'),
+        t('stats_col_bldgs_left'),
+      ];
+      bodyRows = rows
+        .map(
+          (r) => `<tr class="${r.isLocal ? 'is-local' : ''}${r.isWinner ? ' is-winner' : ''}">
+            <td>${playerCell(r)}</td>
+            <td class="${r.peakPop === maxPop ? 'is-top' : ''}">${r.peakPop}</td>
+            <td>${r.curPop}/${r.cap}</td>
+            <td>${r.trained}</td>
+            <td>${r.built}</td>
+            <td>${r.bAlive}</td>
+          </tr>`
+        )
+        .join('');
+    } else {
+      headers = [
+        t('stats_col_empire'),
+        t('stats_col_kills'),
+        t('stats_col_damage'),
+        t('stats_col_peak_pop'),
+        t('stats_col_total_res'),
+        t('stats_col_trained'),
+        t('stats_col_built'),
+      ];
+      bodyRows = rows
+        .map(
+          (r) => `<tr class="${r.isLocal ? 'is-local' : ''}${r.isWinner ? ' is-winner' : ''}">
+            <td>${playerCell(r)}</td>
+            <td class="${r.kills > 0 && r.kills === maxKills ? 'is-top' : ''}">${r.kills}</td>
+            <td class="${r.dmg > 0 && r.dmg === maxDmg ? 'is-top' : ''}">${r.dmg.toLocaleString()}</td>
+            <td class="${r.peakPop === maxPop ? 'is-top' : ''}">${r.peakPop}</td>
+            <td class="${r.totalRes > 0 && r.totalRes === maxRes ? 'is-top' : ''}">${r.totalRes.toLocaleString()}</td>
+            <td>${r.trained}</td>
+            <td>${r.built}</td>
+          </tr>`
+        )
+        .join('');
+    }
+
+    elStatsBody.innerHTML = `
+      ${mvpBar}
+      <div class="rules-table-wrap">
+        <table class="stats-table">
+          <thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+    `;
   }
 
   function formatMatchTime(sec) {
@@ -3717,6 +4006,7 @@ window.AOE_MAP_VIEW = (function () {
     if (elTributeToast) elTributeToast.classList.add('hidden');
     if (btnOpenTribute) btnOpenTribute.classList.add('hidden');
     elGameOverModal.classList.add('hidden');
+    if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
     if (btnNewSeed) btnNewSeed.classList.toggle('hidden', netMode !== 'single');
     lastUpkeepDisplaySec = -1;
     lastSquadBarSig = '';
@@ -3811,6 +4101,7 @@ window.AOE_MAP_VIEW = (function () {
   function exitToMainMenu() {
     closeExitModal();
     elGameOverModal.classList.add('hidden');
+    if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
     hideAllPopups();
     cancelPlacement();
     closeBuildMenu();
@@ -3874,6 +4165,9 @@ window.AOE_MAP_VIEW = (function () {
       if (elTroopPopup && !elTroopPopup.classList.contains('hidden')) refreshTroopPopup();
       if (elGameOverModal && !elGameOverModal.classList.contains('hidden') && sim.gameOver) {
         showGameOverModal(sim.gameOver);
+      }
+      if (elMatchStatsModal && !elMatchStatsModal.classList.contains('hidden')) {
+        renderMatchStatsContent();
       }
     });
   }
