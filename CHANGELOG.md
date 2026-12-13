@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.9.2] - 2026-12-13
+### Changed
+- **Unsquaded-First Double-Click Auto-Squadding (`js/gameSim.js`, `js/i18n.js`)**: Double-clicking an unsquaded unit now prioritizes and groups up to **10 unsquaded units of the same type** without stealing from existing saved squads (`sim.squads`), allowing players to cleanly split 20 same-type troops into Squad 1 (10) + Squad 2 (10) in two double-clicks.
+
 ## [v2.9.1] - 2026-12-13
 ### Added
 - **Double-Click / Double-Tap Same-Type Auto-Squadding (`js/gameSim.js`, `js/mapView.js`, `js/i18n.js`)**: Double-clicking (or double-tapping on touchscreens) any owned unit automatically groups up to **10 nearest living units of the exact same type** into an active Squad (`SIM.selectSameTypeSquad`), opening the Squad Command Panel immediately for `Go` / `Attack` / `Stop` / `Disband` or key binding (`1–9, 0`).

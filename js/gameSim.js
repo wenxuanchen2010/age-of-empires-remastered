@@ -1316,13 +1316,33 @@ window.AOE_GAME_SIM = (function () {
     const ax = anchor.x;
     const ay = anchor.y;
 
+    pruneSquads(sim);
+    const squadedIds = new Set();
+    if (sim.squads) {
+      for (const ids of Object.values(sim.squads)) {
+        if (Array.isArray(ids)) {
+          for (let i = 0; i < ids.length; i++) squadedIds.add(ids[i]);
+        }
+      }
+    }
+    const anchorIsUnsquaded = !squadedIds.has(anchorUnitId);
+
     deselectAll(sim);
 
-    const sameType = sim.units
-      .filter((u) => u.hp > 0 && u.ownerSlot === ownerSlot && u.type === targetType)
+    const candidates = sim.units.filter(
+      (u) => u.hp > 0 && u.ownerSlot === ownerSlot && u.type === targetType
+    );
+    const unsquaded = candidates.filter((u) => !squadedIds.has(u.id));
+    // If double-clicking an unsquaded unit, group only unsquaded same-type units so existing squads stay intact
+    const pool = anchorIsUnsquaded && unsquaded.length > 0 ? unsquaded : candidates;
+
+    const sameType = pool
       .sort((a, b) => {
         if (a.id === anchorUnitId) return -1;
         if (b.id === anchorUnitId) return 1;
+        const aIn = squadedIds.has(a.id) ? 1 : 0;
+        const bIn = squadedIds.has(b.id) ? 1 : 0;
+        if (aIn !== bIn) return aIn - bIn;
         return Math.hypot(a.x - ax, a.y - ay) - Math.hypot(b.x - ax, b.y - ay);
       })
       .slice(0, MAX_SQUAD_SIZE);

@@ -1884,7 +1884,7 @@ window.AOE_I18N = (function () {
           <section class="rules-card">
             <h3>Squads (1–10) &amp; Hotkeys</h3>
             <ul class="rules-list">
-              <li><strong>Box Select &amp; Double-Click:</strong> Hold <strong>Right-Click &amp; Drag</strong> to box up to <strong>10 units</strong>, or <strong>Double-Click / Double-Tap</strong> any owned unit to instantly group up to <strong>10 nearby units of the same type</strong>.</li>
+              <li><strong>Box Select &amp; Double-Click:</strong> Hold <strong>Right-Click &amp; Drag</strong> to box up to <strong>10 units</strong>, or <strong>Double-Click / Double-Tap</strong> an unsquaded unit to instantly group up to <strong>10 unsquaded units of the same type</strong> without stealing from existing squads.</li>
               <li><strong>Assign &amp; Recall:</strong> Press <span class="rules-kbd">1</span>–<span class="rules-kbd">9</span> or <span class="rules-kbd">0</span> (Squad 10) to save/recall, then move as 1 unit or click <strong>Disband</strong>.</li>
             </ul>
           </section>
@@ -2156,9 +2156,31 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.9.1',
+        version: 'v2.9.2',
         date: '2026-12-13',
         latest: true,
+        tag: { en: 'Smart Auto-Squad', zh: '智能未编队优先', es: 'Escuadrón Inteligente' },
+        title: {
+          en: 'Unsquaded-First Double-Click Grouping (Clean 10 + 10 Army Splitting)',
+          zh: '双击编组优先选取未编队同兵种（大军轻松拆分成多队）',
+          es: 'Doble Clic Prioriza Unidades Sin Escuadrón',
+        },
+        items: {
+          en: [
+            '<strong>Unsquaded-First Priority</strong>: Double-clicking an unsquaded unit now strictly groups up to <strong>10 unsquaded same-type units</strong> without pulling units out of existing saved squads — making it effortless to split 20 Melee Troops into Squad 1 (10) + Squad 2 (10) in two quick double-clicks.',
+          ],
+          zh: [
+            '<strong>未编队单位优先</strong>：双击尚未编队的己方单位时，只选取同样<strong>尚未编队</strong>的同类型单位（最多 10 人），绝不抢占已有编队成员——例如 20 名近战兵可双击编成 1 队（10 人），再双击另一名未编队近战兵即可直接编成 2 队（剩余 10 人）。',
+          ],
+          es: [
+            '<strong>Prioridad Sin Escuadrón</strong>: Hacer doble clic en una unidad sin escuadrón agrupa hasta <strong>10 unidades del mismo tipo que aún no estén en un escuadrón</strong>, permitiendo dividir 20 tropas en Escuadrón 1 (10) + Escuadrón 2 (10) sin solapamientos.',
+          ],
+        },
+      },
+      {
+        version: 'v2.9.1',
+        date: '2026-12-13',
+        latest: false,
         tag: { en: 'Unit Control QoL', zh: '编队操控升级', es: 'Control de Unidades' },
         title: {
           en: 'Double-Click Same-Type Auto-Squadding (Up to 10 Units)',

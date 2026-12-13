@@ -1485,6 +1485,86 @@
     });
   }
 
+  function runDblSquadAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { UNIT_TYPES } = window.AOE_DATA;
+    const overlay = createOverlay('V2.9.2 DOUBLE-CLICK UNSQUADED-FIRST AUDIT');
+    const body = overlay.querySelector('#audit-body');
+    const config = make10PlayerConfig('small', 'plains');
+    window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 292001 });
+    const sim = window.AOE_ACTIVE_SIM;
+    const world = window.AOE_ACTIVE_WORLD;
+    const base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+    const cx = base ? base.x : 120;
+    const cy = base ? base.y : 120;
+
+    // Spawn 20 Melee Troops for Player 1 in a clean 5x4 formation
+    const def = UNIT_TYPES.melee;
+    const spawnedIds = [];
+    for (let i = 0; i < 20; i++) {
+      const id = `m_test_${i + 1}`;
+      spawnedIds.push(id);
+      sim.units.push({
+        id,
+        label: def.name,
+        type: 'melee',
+        ownerSlot: 1,
+        x: cx - 5 + (i % 5) * 2.4,
+        y: cy + 3 + Math.floor(i / 5) * 2.2,
+        lastTileX: Math.floor(cx),
+        lastTileY: Math.floor(cy),
+        facing: 1,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        popCost: def.popCost,
+        state: 'idle',
+        moveMode: 'go',
+        priestMarks: {},
+      });
+    }
+
+    // 1. Double-click unit #1 -> groups first 10 -> assign Squad 1
+    const g1 = SIM.selectSameTypeSquad(sim, spawnedIds[0], 1);
+    SIM.assignSquad(sim, 1);
+    const sq1Set = new Set(sim.squads[1] || []);
+
+    // 2. Pick any melee NOT in Squad 1 and double-click it -> must group the remaining 10 with 0 overlap!
+    const remainingAnchor = spawnedIds.find((id) => !sq1Set.has(id));
+    const g2 = SIM.selectSameTypeSquad(sim, remainingAnchor, 1);
+    SIM.assignSquad(sim, 2);
+    const sq2Set = new Set(sim.squads[2] || []);
+    const overlap20 = [...sq2Set].filter((id) => sq1Set.has(id)).length;
+    const union20 = new Set([...sq1Set, ...sq2Set]).size;
+
+    // 3. Test 15-unit partial remainder (remove 5 from Squad 2, disband Squad 2, re-double-click unsquaded -> must pick exact 5 without stealing from Squad 1!)
+    const toRemove = new Set([...sq2Set].slice(0, 5));
+    sim.units = sim.units.filter((u) => !toRemove.has(u.id));
+    SIM.disbandSquad(sim, 2);
+    const rem5Anchor = [...sq2Set].find((id) => !toRemove.has(id));
+    const g3 = SIM.selectSameTypeSquad(sim, rem5Anchor, 1);
+    const overlap15 = g3.filter((u) => sq1Set.has(u.id)).length;
+
+    const pass =
+      g1.length === 10 &&
+      g2.length === 10 &&
+      overlap20 === 0 &&
+      union20 === 20 &&
+      g3.length === 5 &&
+      overlap15 === 0;
+
+    const report = {
+      version: window.AOE_DATA.APP_VERSION,
+      sq1Count: g1.length,
+      sq2Count: g2.length,
+      overlap20,
+      union20,
+      partialRemainderCount: g3.length,
+      overlap15,
+      PASS: pass,
+    };
+    body.innerHTML = `<pre id="dblsquad-json" style="margin:0;font-size:11px;">${JSON.stringify(report, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:${pass ? '#9ae6b4' : '#feb2b2'};font-weight:700;">${pass ? 'DBLSQUAD_PASS' : 'DBLSQUAD_FAIL'}</div>`;
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
@@ -1494,6 +1574,7 @@
       else if (mode === 'battle') runBattleAudit();
       else if (mode === 'tablet') runTabletAudit();
       else if (mode === 'builder') runBuilderAudit();
+      else if (mode === 'dblsquad') runDblSquadAudit();
     }, 180);
   });
 })();
