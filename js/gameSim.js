@@ -9,7 +9,7 @@
  * - Victory & Defeat conditions
  */
 window.AOE_GAME_SIM = (function () {
-  const { TERRAIN, revealCircle, regenerateTrees } = window.AOE_WORLD_GEN;
+  const { TERRAIN, revealCircle, regenerateTrees, stampGoldMountain, spawnNewGoldMountain } = window.AOE_WORLD_GEN;
   const { BUILDINGS, UNIT_TYPES } = window.AOE_DATA;
   const tr = (k, v) => (window.AOE_I18N ? window.AOE_I18N.t(k, v) : k);
   const bName = (id, fb) => (window.AOE_I18N ? window.AOE_I18N.buildingName(id) : fb || id);
@@ -2931,13 +2931,30 @@ window.AOE_GAME_SIM = (function () {
         pushVisualEvent(sim, { kind: 'chips', x: gm.x, y: gm.y, color: '#fde047' });
         if (gm.goldRemaining <= 0) {
           clearGoldMineTiles(sim, gm);
+          // Immediately respawn a fresh 4-tile 500-Gold Mountain elsewhere on the map!
+          const respawned = spawnNewGoldMountain(world, sim.buildings, gm.x, gm.y);
+          if (respawned) {
+            for (let dy = 0; dy < 2; dy++) {
+              for (let dx = 0; dx < 2; dx++) {
+                markTileDirty(sim, respawned.tx + dx, respawned.ty + dy);
+              }
+            }
+            sim.floatingTexts.push({
+              x: respawned.x,
+              y: respawned.y - 1.2,
+              text: tr('ft_gold_spawned'),
+              color: '#fde047',
+              age: 0,
+              duration: 2.2,
+            });
+          }
           sim.floatingTexts.push({
             x: gm.x,
             y: gm.y - 1.2,
-            text: tr('ft_gold_depleted'),
+            text: respawned ? tr('ft_gold_depleted_respawn') : tr('ft_gold_depleted'),
             color: '#f6e05e',
             age: 0,
-            duration: 1.8,
+            duration: 2.2,
           });
           worldDirty = true;
         }
@@ -3368,14 +3385,27 @@ window.AOE_GAME_SIM = (function () {
     }
 
     const goldMines = world.goldMines || [];
-    if (!sim._lastSentGold || sim._lastSentGold.length !== goldMines.length) {
+    if (typeof sim._initialGoldMineCount !== 'number') {
+      sim._initialGoldMineCount = goldMines.length;
+    }
+    if (!sim._lastSentGold) {
       sim._lastSentGold = goldMines.map((g) => g.goldRemaining);
     }
+    const newGoldMines = [];
     const goldDiffs = [];
+    const newStartIdx = fullWorld ? sim._initialGoldMineCount : sim._lastSentGold.length;
+    for (let i = newStartIdx; i < goldMines.length; i++) {
+      const gm = goldMines[i];
+      if (!gm) continue;
+      newGoldMines.push({ i: gm.index, tx: gm.tx, ty: gm.ty, r: gm.goldRemaining, m: gm.maxGold });
+    }
+    while (sim._lastSentGold.length < goldMines.length) {
+      sim._lastSentGold.push(goldMines[sim._lastSentGold.length].goldRemaining);
+    }
     for (let i = 0; i < goldMines.length; i++) {
       const cur = goldMines[i].goldRemaining;
       if (fullWorld) {
-        if (cur !== goldMines[i].maxGold) goldDiffs.push(i, cur);
+        if (i < sim._initialGoldMineCount && cur !== goldMines[i].maxGold) goldDiffs.push(i, cur);
       } else if (cur !== sim._lastSentGold[i]) {
         sim._lastSentGold[i] = cur;
         goldDiffs.push(i, cur);
@@ -3467,6 +3497,7 @@ window.AOE_GAME_SIM = (function () {
     };
     if (treeDiffs.length > 0) snap.td = treeDiffs;
     if (bushDiffs.length > 0) snap.bd = bushDiffs;
+    if (newGoldMines.length > 0) snap.gmn = newGoldMines;
     if (goldDiffs.length > 0) snap.gm = goldDiffs;
     return snap;
   }
@@ -3512,6 +3543,20 @@ window.AOE_GAME_SIM = (function () {
         const idx = snap.bd[i];
         world.bushes[idx] = snap.bd[i + 1];
         markTileDirty(sim, idx % world.width, Math.floor(idx / world.width));
+      }
+      worldDirty = true;
+    }
+    if (Array.isArray(snap.gmn) && snap.gmn.length > 0 && world.goldMines) {
+      for (let k = 0; k < snap.gmn.length; k++) {
+        const g = snap.gmn[k];
+        if (!world.goldMines[g.i]) {
+          stampGoldMountain(world, g.tx, g.ty, g.i, g.r, g.m);
+          for (let dy = 0; dy < 2; dy++) {
+            for (let dx = 0; dx < 2; dx++) {
+              markTileDirty(sim, g.tx + dx, g.ty + dy);
+            }
+          }
+        }
       }
       worldDirty = true;
     }

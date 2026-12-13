@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.7.1] - 2026-12-12
+### Added
+- **Gold Mountain Auto-Respawn (`js/worldGen.js`, `js/gameSim.js`, `js/i18n.js`)**: Whenever a 4-tile Gold Mountain is completely mined out (`0 / 500 Gold`), a fresh 4-tile `500-Gold` Mountain automatically spawns on open passable land (avoiding buildings, water, mountains, and existing mines), updating the Minimap, terrain chunks, and 10-player Multiplayer (`snap.gmn` + full-world rejoin sync). Updated Rules & Perks Codex accordingly.
+
 ## [v2.7.0] - 2026-12-12
 ### Added
 - **New Gold Resource & 4-Tile Gold Mountains (`js/worldGen.js`, `js/renderSprites.js`, `js/renderWorld.js`, `index.html`)**: Every map randomly generates multiple 4-tile (`2×2`) Gold Mountains (`500 Gold` each, with 1 guaranteed near every player's starting Base plus contested deposits map-wide), rendered in 2.5D with golden shimmer, shrinkage tiers, minimap gold markers, tile inspector readout, and multiplayer diff sync.

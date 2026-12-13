@@ -312,6 +312,8 @@ window.AOE_I18N = (function () {
       ft_plus_food: '+{n} Food',
       ft_plus_gold: '+{n} Gold',
       ft_gold_depleted: 'Gold Mountain Depleted!',
+      ft_gold_depleted_respawn: 'Gold Mountain Depleted — New Gold Mountain Spawned!',
+      ft_gold_spawned: 'New Gold Mountain! (500 Gold)',
       gold_mtn_detail: '{rem} / {max} Gold · 4 tiles · Mine with Miner (+5 Gold)',
       ft_unit_ready: '{name} Ready!',
       ft_built: '{name} Built!',
@@ -683,6 +685,8 @@ window.AOE_I18N = (function () {
       ft_plus_food: '+{n} 食物',
       ft_plus_gold: '+{n} 金子',
       ft_gold_depleted: '该小金山已采尽！',
+      ft_gold_depleted_respawn: '小金山已采尽 — 地图已刷新新金山！',
+      ft_gold_spawned: '新小金山刷新！(500 金子)',
       gold_mtn_detail: '剩余 {rem} / {max} 金子 · 占 4 格 · 矿工每次采 5 金',
       ft_unit_ready: '{name}训练完成！',
       ft_built: '{name}建造完成！',
@@ -1053,6 +1057,8 @@ window.AOE_I18N = (function () {
       ft_plus_food: '+{n} Comida',
       ft_plus_gold: '+{n} Oro',
       ft_gold_depleted: '¡Montaña de Oro agotada!',
+      ft_gold_depleted_respawn: '¡Agotada — Nueva Montaña de Oro aparecida!',
+      ft_gold_spawned: '¡Nueva Montaña de Oro! (500 Oro)',
       gold_mtn_detail: '{rem} / {max} Oro · 4 casillas · Minero extrae +5 Oro',
       ft_unit_ready: '¡{name} listo!',
       ft_built: '¡{name} construido!',
@@ -1737,7 +1743,7 @@ window.AOE_I18N = (function () {
                 <li><strong>开局配置：</strong>每个帝国开局拥有 <strong>1 座基地</strong>、<strong>2 名村民</strong>（45 生命）、<strong>50 食物</strong>、<strong>0 木材</strong>、<strong>0 铁矿</strong>、<strong>0 金子</strong>，人口 <strong>2 / 5</strong>。</li>
                 <li><strong>出生资源保障：</strong>每个出生点附近均保证生成<strong>树林群</strong>（10 棵一组）、<strong>浆果丛</strong>以及 <strong>1 座 4 格小金山</strong>。</li>
                 <li><strong>木材与食物：</strong>每棵树产 <strong>+5 木材</strong>，每丛浆果产 <strong>+5 食物</strong>（耗时 3 秒）。地图定期再生树群，确保资源不断档。</li>
-                <li><strong>金矿与矿工：</strong>建造<strong>金矿场</strong>（<strong>50 木材</strong>）可将村民训练为<strong>矿工</strong>（<strong>10 秒</strong>）。矿工专门前往地图上的 <strong>4 格小金山</strong>（每座储量 <strong>500 金子</strong>）挖金，每次开采 <strong>+5 金子</strong>并运回基地或金矿场。</li>
+                <li><strong>金矿与矿工：</strong>建造<strong>金矿场</strong>（<strong>50 木材</strong>）可将村民训练为<strong>矿工</strong>（<strong>10 秒</strong>）。矿工专门前往地图上的 <strong>4 格小金山</strong>（每座储量 <strong>500 金子</strong>）挖金，每次开采 <strong>+5 金子</strong>并运回基地或金矿场；<strong>每采完一座小金山，地图会自动刷新一座新的 500 金小金山</strong>！</li>
                 <li><strong>高级特种兵用金规则：</strong>除<strong>村民、矿工、近战兵（步兵）、弓箭手</strong>外，<strong>所有高级与文明特色兵种</strong>（骑兵、重甲骑士、罗马战车、斯巴达、战象、波斯牧师）均额外需要 <strong>20 金子</strong>作为基础训练费用！</li>
               </ul>
             </section>
@@ -1781,7 +1787,7 @@ window.AOE_I18N = (function () {
               <ul class="rules-list">
                 <li><strong>Comienzo:</strong> Cada imperio empieza con <strong>1 Base</strong>, <strong>2 Aldeanos</strong> (45 HP), <strong>50 Comida</strong>, <strong>0 Madera</strong>, <strong>0 Hierro</strong>, <strong>0 Oro</strong> y <strong>2 / 5 Población</strong>.</li>
                 <li><strong>Madera y Comida:</strong> Cada árbol da <strong>+5 Madera</strong> y cada arbusto da <strong>+5 Comida</strong> (3s). Los árboles se regeneran en grupos de 10.</li>
-                <li><strong>Oro y Mineros:</strong> Construye una <strong>Mina de Oro</strong> (<strong>50 Madera</strong>) para entrenar <strong>Mineros</strong> (<strong>10s</strong>). Los Mineros extraen <strong>+5 Oro</strong> por viaje de las <strong>Montañas de Oro de 4 casillas</strong> (<strong>500 Oro</strong> cada una).</li>
+                <li><strong>Oro y Mineros:</strong> Construye una <strong>Mina de Oro</strong> (<strong>50 Madera</strong>) para entrenar <strong>Mineros</strong> (<strong>10s</strong>). Los Mineros extraen <strong>+5 Oro</strong> por viaje de las <strong>Montañas de Oro de 4 casillas</strong> (<strong>500 Oro</strong> cada una); <strong>al agotarse una, aparece una nueva automáticamente</strong>.</li>
                 <li><strong>Tropas Avanzadas (20 Oro):</strong> Todas las tropas salvo Aldeano, Minero, Infantería y Arquero requieren <strong>20 Oro</strong> base además de su costo en Hierro.</li>
               </ul>
             </section>
@@ -1822,7 +1828,7 @@ window.AOE_I18N = (function () {
             <ul class="rules-list">
               <li><strong>Start of Match:</strong> Every empire starts with <strong>1 Base</strong>, <strong>2 Villagers</strong> (45 HP each), <strong>50 Food</strong>, <strong>0 Wood</strong>, <strong>0 Iron</strong>, <strong>0 Gold</strong>, and <strong>2 / 5 Population</strong>.</li>
               <li><strong>Wood &amp; Food:</strong> Each tree gives <strong>+5 Wood</strong> and each berry bush gives <strong>+5 Food</strong> (3s). Trees periodically regrow in groups of 10.</li>
-              <li><strong>Gold Mountains &amp; Miners:</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every Base). Build a <strong>Gold Mine</strong> (<strong>50 Wood</strong>) to train <strong>Miners</strong> (<strong>10s</strong>) who mine <strong>+5 Gold per trip</strong> and carry it back to your Base or Gold Mine.</li>
+              <li><strong>Gold Mountains &amp; Miners:</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every Base). Build a <strong>Gold Mine</strong> (<strong>50 Wood</strong>) to train <strong>Miners</strong> (<strong>10s</strong>) who mine <strong>+5 Gold per trip</strong> and carry it back to your Base or Gold Mine. <strong>Whenever a Gold Mountain is depleted, a new 500-Gold Mountain automatically spawns on the map!</strong></li>
               <li><strong>20-Gold Elite Troop Rule:</strong> All advanced &amp; special troops (every unit except Villagers, Miners, Melee Troops, and Archers — i.e., Cavalry, Knight, Chariot, Spartan, Elephant Rider, and Priest) require <strong>20 Gold</strong> in addition to their Iron training cost!</li>
             </ul>
           </section>
@@ -2020,7 +2026,7 @@ window.AOE_I18N = (function () {
               <li><strong>三种尺寸：</strong><strong>小型</strong>（240×240）、<strong>中型</strong>（336×336）、<strong>大型</strong>（440×440）。</li>
               <li><strong>海拔深浅：</strong>共 6 级海拔，<strong>颜色越深代表海拔越高</strong>，并配有立体高地阴影带。</li>
               <li><strong>上坡减速与高地射程：</strong>从低海拔走向高海拔会减速；弓手、牧师与箭塔在高地上可获得<strong>额外射程加成</strong>。</li>
-              <li><strong>随机 4 格小金山：</strong>每张地图随机生成多座占 <strong>4 格（2×2）</strong>的小金山（含每位玩家出生点附近保底 1 座 + 野外争夺金矿），每座储量 <strong>500 金子</strong>，专供矿工采集（小地图显示金色标记）。</li>
+              <li><strong>随机 4 格小金山（采完自动刷新）：</strong>每张地图随机生成多座占 <strong>4 格（2×2）</strong>的小金山（含每位玩家出生点附近保底 1 座 + 野外争夺金矿），每座储量 <strong>500 金子</strong>，专供矿工采集（小地图显示金色标记）。<strong>每当一座小金山开采完毕，地图空地上会自动刷新一座新的 500 金小金山。</strong></li>
             </ul>
           </section>
           <section class="rules-card">
@@ -2054,7 +2060,7 @@ window.AOE_I18N = (function () {
               <li><strong>Escalas:</strong> <strong>Pequeño</strong> (240×240), <strong>Mediano</strong> (336×336) y <strong>Grande</strong> (440×440).</li>
               <li><strong>Altitud:</strong> 6 niveles — <strong>cuanto más oscuro el tono, mayor la altitud</strong>.</li>
               <li><strong>Colinas:</strong> Subir ralentiza el paso, pero otorga <strong>alcance adicional</strong> a arqueros, sacerdotes y torres.</li>
-              <li><strong>Montañas de Oro (4 casillas):</strong> Cada mapa genera múltiples Montañas de Oro de <strong>4 casillas (2×2)</strong> con <strong>500 Oro</strong> cada una (1 garantizada cerca de cada Base + depósitos disputados).</li>
+              <li><strong>Montañas de Oro (4 casillas, regeneración):</strong> Cada mapa genera múltiples Montañas de Oro de <strong>4 casillas (2×2)</strong> con <strong>500 Oro</strong> cada una; al agotarse una, <strong>aparece otra nueva automáticamente</strong> en terreno libre.</li>
             </ul>
           </section>
           <section class="rules-card">
@@ -2087,7 +2093,7 @@ window.AOE_I18N = (function () {
             <li><strong>Map Scales:</strong> <strong>Small</strong> (240×240), <strong>Medium</strong> (336×336), and <strong>Big</strong> (440×440 tiles).</li>
             <li><strong>Elevation Shading:</strong> 6 altitude levels — <strong>darker shades mean higher elevation</strong>.</li>
             <li><strong>Uphill &amp; High Ground:</strong> Climbing slows movement while granting extra attack range to ranged units and Archer Towers.</li>
-            <li><strong>4-Tile Gold Mountains (500 Gold):</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every starting Base + contested deposits across the map, marked in gold on the Minimap).</li>
+            <li><strong>4-Tile Gold Mountains (500 Gold, Auto-Respawn):</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every starting Base + contested deposits across the map, marked in gold on the Minimap). <strong>Whenever a Gold Mountain runs out, a fresh 500-Gold Mountain automatically spawns on open land.</strong></li>
           </ul>
         </section>
         <section class="rules-card">
@@ -2117,9 +2123,31 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.7.0',
+        version: 'v2.7.1',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Gold Respawn', zh: '金山采尽刷新', es: 'Regeneración Oro' },
+        title: {
+          en: 'Automatic Gold Mountain Respawn on Depletion',
+          zh: '小金山采完后自动刷新新金山',
+          es: 'Regeneración Automática de Montañas de Oro',
+        },
+        items: {
+          en: [
+            'Whenever a 4-tile <strong>Gold Mountain</strong> is completely mined out (0 / 500 Gold), a fresh <strong>500-Gold Mountain</strong> automatically spawns on open land across the map (synced on Minimap &amp; 10-player Multiplayer).',
+          ],
+          zh: [
+            '每当一座 4 格<strong>小金山</strong>的 500 金子全部开采完毕后，地图空地上会自动刷新一座全新的 <strong>500 金小金山</strong>（小地图实时出现金色标记，10 人联机与重连完全同步）。',
+          ],
+          es: [
+            'Cada vez que se agota una <strong>Montaña de Oro</strong> (0 / 500 Oro), aparece automáticamente una nueva de <strong>500 Oro</strong> en terreno libre (sincronizada en minimapa y multijugador).',
+          ],
+        },
+      },
+      {
+        version: 'v2.7.0',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Gold Economy', zh: '金矿与矿工系统', es: 'Economía de Oro' },
         title: {
           en: 'Gold Resource, 4-Tile Gold Mountains, Gold Mine, Miners & 20-Gold Elite Troops',

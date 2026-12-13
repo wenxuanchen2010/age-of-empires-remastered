@@ -774,9 +774,11 @@ window.AOE_WORLD_GEN = (function () {
     return true;
   }
 
-  function stampGoldMountain(world, tx, ty) {
+  function stampGoldMountain(world, tx, ty, customIndex, customRemaining, customMax) {
     const { width, terrain, elevation, trees, bushes, goldMines, goldTileIndex } = world;
-    const gmIdx = goldMines.length;
+    const gmIdx = typeof customIndex === 'number' ? customIndex : goldMines.length;
+    const maxGold = typeof customMax === 'number' ? customMax : GOLD_MOUNTAIN_MAX_GOLD;
+    const remGold = typeof customRemaining === 'number' ? customRemaining : maxGold;
     const gm = {
       id: `gm${gmIdx + 1}`,
       index: gmIdx,
@@ -785,15 +787,15 @@ window.AOE_WORLD_GEN = (function () {
       x: tx + 1.0,
       y: ty + 1.0,
       radius: 1.0,
-      goldRemaining: GOLD_MOUNTAIN_MAX_GOLD,
-      maxGold: GOLD_MOUNTAIN_MAX_GOLD,
+      goldRemaining: remGold,
+      maxGold,
     };
-    goldMines.push(gm);
+    goldMines[gmIdx] = gm;
 
     for (let dy = 0; dy < 2; dy++) {
       for (let dx = 0; dx < 2; dx++) {
         const idx = (ty + dy) * width + (tx + dx);
-        goldTileIndex[idx] = gmIdx;
+        goldTileIndex[idx] = remGold > 0 ? gmIdx : -1;
         trees[idx] = 0;
         bushes[idx] = 0;
         const t = terrain[idx];
@@ -804,6 +806,55 @@ window.AOE_WORLD_GEN = (function () {
       }
     }
     return gm;
+  }
+
+  /**
+   * Spawns a fresh 4-tile (2x2) 500-Gold Mountain on open passable land whenever
+   * an existing Gold Mountain is completely mined out.
+   */
+  function spawnNewGoldMountain(world, buildings, avoidX, avoidY) {
+    if (!world || !world.goldMines || !world.goldTileIndex) return null;
+    const { width, height, goldMines } = world;
+    const activeMines = goldMines.filter((g) => g && g.goldRemaining > 0);
+
+    for (let attempt = 0; attempt < 220; attempt++) {
+      const tx = 6 + Math.floor(Math.random() * (width - 14));
+      const ty = 6 + Math.floor(Math.random() * (height - 14));
+      const cx = tx + 1.0;
+      const cy = ty + 1.0;
+
+      const forceLand = attempt > 170;
+      if (!canStampGoldFootprint(world, tx, ty, forceLand)) continue;
+
+      // Never overlap any existing building or relocate destination
+      let nearBuilding = false;
+      if (buildings) {
+        for (let b = 0; b < buildings.length; b++) {
+          const bld = buildings[b];
+          const minClear = (bld.radius || 1) + (attempt > 140 ? 2.4 : 4.2);
+          if (Math.hypot(bld.x - cx, bld.y - cy) < minClear) {
+            nearBuilding = true;
+            break;
+          }
+          if (bld.relocateTarget && Math.hypot(bld.relocateTarget.x - cx, bld.relocateTarget.y - cy) < minClear) {
+            nearBuilding = true;
+            break;
+          }
+        }
+      }
+      if (nearBuilding) continue;
+
+      if (typeof avoidX === 'number' && typeof avoidY === 'number' && attempt < 150) {
+        if (Math.hypot(avoidX - cx, avoidY - cy) < 10) continue;
+      }
+
+      const minMineSpace = attempt < 120 ? 12 : 6;
+      if (activeMines.some((g) => Math.hypot(g.x - cx, g.y - cy) < minMineSpace)) continue;
+
+      return stampGoldMountain(world, tx, ty);
+    }
+
+    return null;
   }
 
   function scatterGoldMountains(world, rng, spawns) {
@@ -1101,6 +1152,8 @@ window.AOE_WORLD_GEN = (function () {
     generateWorld,
     revealCircle,
     regenerateTrees,
+    stampGoldMountain,
+    spawnNewGoldMountain,
     getGoldMineAtTile,
     getTerrainInfo,
   };
