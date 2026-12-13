@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.5.1] - 2026-12-12
+### Fixed & Improved
+- **Multiplayer Anti-Lag & Anti-Freeze (`js/multiplayer.js`, `js/gameSim.js`, `js/mapView.js`, `server.py`)**:
+  - Compacted state snapshots by omitting zero/default fields (~45–55% smaller JSON) and throttled snapshot bursts + cadence to ~9 Hz (`110ms`) to prevent WebRTC SCTP congestion.
+  - Added per-guest 64 KB send-buffer backpressure protection so slow/jittery WiFi connections skip stale state frames instead of freezing or crashing.
+  - Added Host PeerJS signaling auto-reconnect, 3s P2P ping/pong keepalive, and 7.5s silent-freeze detection.
+  - Enabled **Seamless In-Game Reconnect** (both automatic background reconnect without triggering Defeat AND manual rejoin by re-entering the 6-character room code), restoring human control (`restorePlayerToHuman`) with a targeted full-world terrain/entity resync snapshot.
+
 ## [v2.5.0] - 2026-12-12
 ### Added & Changed
 - **Scrollable Mobile & iPad Menus (`css/styles.css`, `js/mapView.js`)**: Constrained `.build-menu` and `.villager-popup` (Villager/Building/Troop popups) strictly inside safe-area `100dvh` with smooth touch/wheel vertical scrolling on `.build-list` and `.vpop-actions` so every building and training button is reachable on phones and iPads.

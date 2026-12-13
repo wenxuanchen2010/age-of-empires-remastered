@@ -225,7 +225,7 @@ window.AOE_MAP_VIEW = (function () {
   let netMode = 'single'; // 'single' | 'host' | 'guest'
   let roomCode = null;
   let lastSnapshotSentAt = 0;
-  const SNAPSHOT_INTERVAL_MS = 80;
+  const SNAPSHOT_INTERVAL_MS = 110; // ~9Hz adaptive snapshot cadence (prevents WebRTC SCTP congestion)
   let netUnsubscribers = [];
   let fogEnabled = false;
   let camera = { x: 0, y: 0, zoom: MIN_ZOOM };
@@ -2607,6 +2607,30 @@ window.AOE_MAP_VIEW = (function () {
     clearNetListeners();
     if (netMode === 'single' || !window.AOE_NET) return;
 
+    let elReconnectBanner = null;
+    function setReconnectBanner(msg) {
+      if (!elGameScreen) return;
+      if (!msg) {
+        if (elReconnectBanner) elReconnectBanner.classList.add('hidden');
+        return;
+      }
+      if (!elReconnectBanner) {
+        elReconnectBanner = document.getElementById('net-reconnect-banner');
+      }
+      if (!elReconnectBanner) {
+        elReconnectBanner = document.createElement('div');
+        elReconnectBanner.id = 'net-reconnect-banner';
+        elReconnectBanner.style.cssText =
+          'position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:55;' +
+          'padding:8px 16px;border-radius:999px;background:rgba(36,24,12,0.95);' +
+          'border:1px solid #f2d586;color:#f2d586;font-size:0.82rem;font-weight:700;' +
+          'box-shadow:0 8px 24px rgba(0,0,0,0.6);pointer-events:none;white-space:nowrap;';
+        elGameScreen.appendChild(elReconnectBanner);
+      }
+      elReconnectBanner.textContent = msg;
+      elReconnectBanner.classList.remove('hidden');
+    }
+
     if (netMode === 'host') {
       netUnsubscribers.push(
         window.AOE_NET.on('command', (senderSlot, action, payload) => {
@@ -2614,10 +2638,13 @@ window.AOE_MAP_VIEW = (function () {
           const res = SIM.executeRemoteCommand(sim, senderSlot, action, payload);
           if (res && res.ok) {
             updateHudCounters();
-            if (action === 'place_building') markMinimapDirty();
-            // Immediately push a fresh snapshot for responsive multiplayer feel
-            lastSnapshotSentAt = performance.now();
-            window.AOE_NET.sendState(SIM.createSnapshot(sim));
+            if (action === 'place_building' || action === 'move_building') markMinimapDirty();
+            // Push responsive snapshot with 60ms burst throttle so multi-player clicks never flood SCTP
+            const now = performance.now();
+            if (now - lastSnapshotSentAt >= 60) {
+              lastSnapshotSentAt = now;
+              window.AOE_NET.sendState(SIM.createSnapshot(sim));
+            }
           }
         })
       );
@@ -2631,7 +2658,7 @@ window.AOE_MAP_VIEW = (function () {
             sim.floatingTexts.push({
               x: camera.x,
               y: camera.y - 2,
-              text: `${p.name} left (AI took over)`,
+              text: t('ft_left_ai', { name: p.name }),
               color: '#f2d586',
               age: 0,
               duration: 2.5,
@@ -2639,10 +2666,32 @@ window.AOE_MAP_VIEW = (function () {
           }
         })
       );
+
+      netUnsubscribers.push(
+        window.AOE_NET.on('playerRejoined', (slot, playerName) => {
+          if (!sim || !isActive) return;
+          SIM.restorePlayerToHuman(sim, slot);
+          const p = SIM.getPlayerBySlot(sim, slot);
+          const label = (p && p.name) || playerName || `Player ${slot}`;
+          sim.floatingTexts.push({
+            x: camera.x,
+            y: camera.y - 2,
+            text: t('ft_rejoined', { name: label }),
+            color: '#9ae6b4',
+            age: 0,
+            duration: 2.5,
+          });
+          // Send targeted full-world resync snapshot immediately to the rejoining player
+          if (window.AOE_NET && typeof window.AOE_NET.sendStateToSlot === 'function') {
+            window.AOE_NET.sendStateToSlot(slot, SIM.createSnapshot(sim, { fullWorld: true }));
+          }
+        })
+      );
     } else if (netMode === 'guest') {
       netUnsubscribers.push(
         window.AOE_NET.on('state', (snap) => {
           if (!sim || !isActive) return;
+          setReconnectBanner(null);
           const res = SIM.applySnapshot(sim, snap);
           if (res.worldDirty) markMinimapDirty();
           if (res.hudDirty) updateHudCounters();
@@ -2651,8 +2700,31 @@ window.AOE_MAP_VIEW = (function () {
       );
 
       netUnsubscribers.push(
+        window.AOE_NET.on('reconnecting', ({ attempt, maxAttempts }) => {
+          if (!isActive) return;
+          setReconnectBanner(t('net_reconnecting', { a: attempt, m: maxAttempts }));
+        })
+      );
+
+      netUnsubscribers.push(
+        window.AOE_NET.on('reconnected', () => {
+          if (!isActive || !sim) return;
+          setReconnectBanner(null);
+          sim.floatingTexts.push({
+            x: camera.x,
+            y: camera.y - 1.8,
+            text: t('net_reconnected'),
+            color: '#9ae6b4',
+            age: 0,
+            duration: 2.2,
+          });
+        })
+      );
+
+      netUnsubscribers.push(
         window.AOE_NET.on('hostDisconnected', (message) => {
           if (!isActive) return;
+          setReconnectBanner(null);
           showGameOverModal({
             result: 'defeat',
             reason: message || 'The host disconnected from the match.',
@@ -4617,6 +4689,7 @@ window.AOE_MAP_VIEW = (function () {
     revealArea,
     exitToMainMenu,
     markAllChunksDirty,
+    isOpen: () => isActive,
     getCamera: () => ({ ...camera }),
     getWorld: () => world,
     getSim: () => sim,

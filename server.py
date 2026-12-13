@@ -72,9 +72,15 @@ class Client:
         self.closed = False
         self._send_lock = asyncio.Lock()
 
-    async def send_json(self, obj: dict):
+    async def send_json(self, obj: dict, droppable: bool = False):
         if self.closed:
             return
+        if droppable:
+            try:
+                if self.writer.transport.get_write_buffer_size() > 65536:
+                    return
+            except Exception:
+                pass
         payload = json.dumps(obj, separators=(",", ":")).encode("utf-8")
         frame = encode_ws_frame(payload, opcode=0x1)
         try:
@@ -120,6 +126,8 @@ class Room:
         self.code = code
         self.host_slot = 1
         self.in_game = False
+        self.match_seed = None
+        self.match_config = None
         self.world_size = settings.get("worldSize", "medium")
         self.map_type = settings.get("mapType", "hills")
         self.ai_difficulty = settings.get("aiDifficulty", "medium")
@@ -135,8 +143,10 @@ class Room:
             self.slots.append({
                 "slot": idx + 1,
                 "name": SOCIETY_NAMES[soc],
+                "reservedName": None,
                 "customName": False,
                 "isHuman": False,
+                "disconnectedInGame": False,
                 "societyId": soc,
                 "colorId": COLOR_IDS[idx % len(COLOR_IDS)],
                 "team": (idx % 2) + 1,
@@ -189,17 +199,80 @@ class Room:
     def human_count(self) -> int:
         return sum(1 for s in self.slots if s["isHuman"])
 
-    def add_guest(self, client: Client, name: str) -> tuple[bool, str, int | None]:
+    def add_guest(self, client: Client, name: str, rejoin_slot: int | None = None) -> tuple[bool, str, int | None, bool]:
         if self.in_game:
-            return False, "Match is already in progress", None
+            # In-game rejoin: reclaim requested slot, matching disconnected human name, any disconnected human, or open AI slot
+            active_slots = (
+                {int(p["slot"]) for p in self.match_config.get("players", []) if "slot" in p}
+                if isinstance(self.match_config, dict)
+                else set(range(1, self.player_count + 1))
+            )
+            clean_name = (name or "").strip()[:24]
+            lower_name = clean_name.lower()
+            target = None
+            if rejoin_slot and rejoin_slot != self.host_slot and rejoin_slot in active_slots:
+                cand = self.slots[rejoin_slot - 1]
+                target = cand
+            if target is None and lower_name:
+                target = next(
+                    (
+                        s for s in self.slots
+                        if s["slot"] != self.host_slot
+                        and s["slot"] in active_slots
+                        and s.get("disconnectedInGame")
+                        and (s.get("reservedName") or s["name"] or "").lower() == lower_name
+                    ),
+                    None,
+                )
+            if target is None:
+                target = next(
+                    (
+                        s for s in self.slots
+                        if s["slot"] != self.host_slot
+                        and s["slot"] in active_slots
+                        and s.get("disconnectedInGame")
+                    ),
+                    None,
+                )
+            if target is None:
+                target = next(
+                    (
+                        s for s in self.slots
+                        if s["slot"] != self.host_slot
+                        and s["slot"] in active_slots
+                        and not s["isHuman"]
+                        and s["client"] is None
+                    ),
+                    None,
+                )
+            if target is None:
+                return False, "No open player slot left to rejoin this match.", None, False
+
+            slot_num = target["slot"]
+            old_client = target["client"]
+            if old_client is not None and old_client is not client:
+                old_client.room_code = None
+                old_client.slot = None
+            target["isHuman"] = True
+            target["disconnectedInGame"] = False
+            if clean_name and not target.get("reservedName"):
+                target["name"] = clean_name
+                target["reservedName"] = clean_name
+            target["client"] = client
+            client.room_code = self.code
+            client.slot = slot_num
+            return True, "", slot_num, True
+
         free = next((s for s in self.slots if not s["isHuman"]), None)
         if not free:
-            return False, f"Lobby is full ({MAX_PLAYERS}/{MAX_PLAYERS} players)", None
+            return False, f"Lobby is full ({MAX_PLAYERS}/{MAX_PLAYERS} players)", None, False
 
         slot_num = free["slot"]
         clean_name = (name or f"Player {slot_num}").strip()[:24] or f"Player {slot_num}"
         free["isHuman"] = True
+        free["disconnectedInGame"] = False
         free["name"] = clean_name
+        free["reservedName"] = clean_name
         free["customName"] = True
         free["client"] = client
         client.room_code = self.code
@@ -208,7 +281,7 @@ class Room:
         if self.player_count < slot_num:
             self.player_count = slot_num
 
-        return True, "", slot_num
+        return True, "", slot_num, False
 
     def remove_client(self, client: Client) -> dict:
         slot_num = client.slot
@@ -221,8 +294,14 @@ class Room:
         if s["client"] is client:
             s["client"] = None
             s["isHuman"] = False
-            s["customName"] = False
-            s["name"] = SOCIETY_NAMES.get(s["societyId"], "Empire")
+            if self.in_game:
+                s["disconnectedInGame"] = True
+                s["reservedName"] = s.get("reservedName") or s["name"]
+            else:
+                s["disconnectedInGame"] = False
+                s["reservedName"] = None
+                s["customName"] = False
+                s["name"] = SOCIETY_NAMES.get(s["societyId"], "Empire")
 
         remaining = self.human_clients()
         if not remaining:
@@ -270,9 +349,9 @@ class Room:
             "players": players_out,
         }
 
-    async def broadcast(self, msg: dict, exclude: Client | None = None):
+    async def broadcast(self, msg: dict, exclude: Client | None = None, droppable: bool = False):
         tasks = [
-            c.send_json(msg)
+            c.send_json(msg, droppable=droppable)
             for c in self.human_clients()
             if c is not exclude
         ]
@@ -377,7 +456,14 @@ async def handle_ws_message(client: Client, msg: dict):
             await client.send_json({"type": "error", "message": f"Lobby '{code}' not found. Check the code and try again."})
             return
 
-        ok, err, slot_num = room.add_guest(client, msg.get("name", ""))
+        rejoin_slot = None
+        if msg.get("rejoinSlot") is not None:
+            try:
+                rejoin_slot = int(msg.get("rejoinSlot"))
+            except Exception:
+                rejoin_slot = None
+
+        ok, err, slot_num, is_rejoin = room.add_guest(client, msg.get("name", ""), rejoin_slot=rejoin_slot)
         if not ok:
             await client.send_json({"type": "error", "message": err})
             return
@@ -388,9 +474,26 @@ async def handle_ws_message(client: Client, msg: dict):
             "code": code,
             "mySlot": slot_num,
             "isHost": slot_num == room.host_slot,
+            "rejoin": is_rejoin,
             "lobby": lobby_data,
         })
-        await room.broadcast({"type": "lobby_state", "lobby": lobby_data}, exclude=client)
+        if is_rejoin and room.in_game and room.match_config is not None:
+            await client.send_json({
+                "type": "game_start",
+                "seed": room.match_seed,
+                "config": room.match_config,
+                "hostSlot": room.host_slot,
+                "rejoin": True,
+            })
+            host = room.host_client()
+            if host and host is not client:
+                await host.send_json({
+                    "type": "player_rejoined",
+                    "slot": slot_num,
+                    "name": room.slots[slot_num - 1]["name"],
+                })
+        else:
+            await room.broadcast({"type": "lobby_state", "lobby": lobby_data}, exclude=client)
         return
 
     # Commands below require an active room
@@ -477,6 +580,8 @@ async def handle_ws_message(client: Client, msg: dict):
         if not isinstance(config, dict):
             return
         room.in_game = True
+        room.match_seed = seed
+        room.match_config = config
         await room.broadcast({
             "type": "game_start",
             "seed": seed,
@@ -503,7 +608,20 @@ async def handle_ws_message(client: Client, msg: dict):
     if mtype == "state":
         if not room.in_game or client.slot != room.host_slot:
             return
-        await room.broadcast({"type": "state", "snapshot": msg.get("snapshot")}, exclude=client)
+        await room.broadcast({"type": "state", "snapshot": msg.get("snapshot")}, exclude=client, droppable=True)
+        return
+
+    if mtype == "state_target":
+        if not room.in_game or client.slot != room.host_slot:
+            return
+        try:
+            t_slot = int(msg.get("targetSlot") or 0)
+        except Exception:
+            return
+        if 1 <= t_slot <= MAX_PLAYERS:
+            target_c = room.slots[t_slot - 1]["client"]
+            if target_c and not target_c.closed:
+                await target_c.send_json({"type": "state", "snapshot": msg.get("snapshot")})
         return
 
     if mtype == "return_to_lobby":

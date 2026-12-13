@@ -309,6 +309,9 @@ window.AOE_I18N = (function () {
       ft_repair_dispatched: 'Villager sent to repair (+10 HP/s)',
       ft_move_dispatched: 'Villager sent to move (5s)',
       ft_left_ai: '{name} left (AI took over)',
+      ft_rejoined: '{name} reconnected!',
+      net_reconnecting: 'Connection interrupted — Reconnecting ({a}/{m})...',
+      net_reconnected: 'Reconnected!',
       repair_building: 'Repair',
       move_building: 'Move',
       resume_build: 'Resume Build',
@@ -633,6 +636,9 @@ window.AOE_I18N = (function () {
       ft_repair_dispatched: '已派遣村民修理（+10 HP/秒）',
       ft_move_dispatched: '已派遣村民搬迁（5秒重建）',
       ft_left_ai: '{name} 已离线（由 AI 接管）',
+      ft_rejoined: '{name} 已重连回到战场！',
+      net_reconnecting: '连接波动 — 正在自动重连（{a}/{m}）…',
+      net_reconnected: '重连成功！',
       repair_building: '修理',
       move_building: '移动建筑',
       resume_build: '继续建造',
@@ -956,6 +962,9 @@ window.AOE_I18N = (function () {
       ft_repair_dispatched: 'Aldeano enviado a reparar (+10 HP/s)',
       ft_move_dispatched: 'Aldeano enviado a mover (5s)',
       ft_left_ai: '{name} salió (la IA tomó el control)',
+      ft_rejoined: '¡{name} se reconectó!',
+      net_reconnecting: 'Conexión perdida — Reconectando ({a}/{m})...',
+      net_reconnected: '¡Reconectado!',
       repair_building: 'Reparar',
       move_building: 'Mover',
       resume_build: 'Reanudar obra',
@@ -1949,9 +1958,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.5.0',
+        version: 'v2.5.1',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Multiplayer Stability', zh: '联机防卡死与断线重连', es: 'Estabilidad Multijugador' },
+        title: {
+          en: 'Multiplayer Anti-Lag Backpressure, Keepalive & Seamless In-Game Reconnect',
+          zh: '多人联机防卡死（背压流控 + 快照瘦身）与断线自动/手动重连',
+          es: 'Multijugador Sin Congelamientos, Heartbeat y Reconexión en Partida',
+        },
+        items: {
+          en: [
+            '<strong>Anti-Freeze Backpressure &amp; Leaner Snapshots</strong>: Compacted state snapshots (~50% smaller JSON), tuned cadence to ~9 Hz, and added per-guest 64 KB WebRTC/WebSocket buffer guards so slower WiFi connections never stall or crash the channel.',
+            '<strong>Automatic In-Game Reconnect &amp; Freeze Detector</strong>: Added 3s P2P heartbeat, Host signaling auto-reconnect (room codes never expire mid-match), and 7.5s silent-freeze detection that automatically reconnects without kicking you to Defeat.',
+            '<strong>Rejoin Mid-Match Anytime</strong>: Guests who drop or refresh can now re-enter the same 6-character room code (auto-prefilled) to reclaim their exact empire from temporary AI control with full map resync.',
+          ],
+          zh: [
+            '<strong>防卡死背压流控与快照瘦身</strong>：对局状态快照体积压缩约 50% 并调整至 ~9 Hz 平滑同步；为每位联机玩家增加 64 KB 发送缓冲保护，网络波动时自动跳过旧帧，杜绝 WebRTC 通道堵死。',
+            '<strong>心跳保活与无感自动重连</strong>：新增 3 秒 P2P 心跳、房主信令自动保活（长局房间码不失效）与 7.5 秒静默卡死检测，断线后自动在后台重连，不再直接判负踢出。',
+            '<strong>局内随时手动重连</strong>：即便刷新浏览器或切换后台，重新输入同一 6 位房间码（弹窗自动预填）即可立刻接管原帝国并完整同步全图状态，AI 自动退场。',
+          ],
+          es: [
+            '<strong>Control de Congestión y Snapshots Compactos</strong>: Paquetes ~50% más ligeros y límite de búfer de 64 KB por jugador para evitar congelamientos en redes inestables.',
+            '<strong>Reconexión Automática en Partida</strong>: Heartbeat P2P cada 3s, reconexión automática de señalización del anfitrión y recuperación automática ante cortes.',
+            '<strong>Reingreso con Código en Cualquier Momento</strong>: Al volver a introducir el código de 6 caracteres recuperas tu imperio de la IA con resincronización total.',
+          ],
+        },
+      },
+      {
+        version: 'v2.5.0',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Builders & Mobile UX', zh: '村民施工与移动端滚动', es: 'Constructores y Móvil' },
         title: {
           en: 'Villager Construction (10s), Building Repair & Move + Scrollable Mobile Menus',

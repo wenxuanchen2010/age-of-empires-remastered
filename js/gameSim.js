@@ -2992,8 +2992,23 @@ window.AOE_GAME_SIM = (function () {
     }
   }
 
-  function createSnapshot(sim) {
+  function restorePlayerToHuman(sim, slot) {
+    const p = getPlayerBySlot(sim, slot);
+    if (!p) return false;
+    p.control = 'human';
+    if (sim.ai && sim.ai.perPlayer) {
+      delete sim.ai.perPlayer[slot];
+    }
+    return true;
+  }
+
+  function createSnapshot(sim, opts) {
     const world = sim.world;
+    const fullWorld = Boolean(opts && opts.fullWorld);
+    if (!sim._initialTrees || sim._initialTrees.length !== world.trees.length) {
+      sim._initialTrees = new Uint8Array(world.trees);
+      sim._initialBushes = new Uint8Array(world.bushes);
+    }
     if (!sim._lastSentTrees || sim._lastSentTrees.length !== world.trees.length) {
       sim._lastSentTrees = new Uint8Array(world.trees);
       sim._lastSentBushes = new Uint8Array(world.bushes);
@@ -3003,21 +3018,33 @@ window.AOE_GAME_SIM = (function () {
     const bushDiffs = [];
     const trees = world.trees;
     const bushes = world.bushes;
-    const lastT = sim._lastSentTrees;
-    const lastB = sim._lastSentBushes;
-    for (let i = 0; i < trees.length; i++) {
-      if (trees[i] !== lastT[i]) {
-        lastT[i] = trees[i];
-        treeDiffs.push(i, trees[i]);
+    if (fullWorld) {
+      // Full delta relative to deterministic initial seed terrain (used on guest rejoin!)
+      const initT = sim._initialTrees;
+      const initB = sim._initialBushes;
+      for (let i = 0; i < trees.length; i++) {
+        if (trees[i] !== initT[i]) treeDiffs.push(i, trees[i]);
+        if (bushes[i] !== initB[i]) bushDiffs.push(i, bushes[i]);
       }
-      if (bushes[i] !== lastB[i]) {
-        lastB[i] = bushes[i];
-        bushDiffs.push(i, bushes[i]);
+    } else {
+      const lastT = sim._lastSentTrees;
+      const lastB = sim._lastSentBushes;
+      for (let i = 0; i < trees.length; i++) {
+        if (trees[i] !== lastT[i]) {
+          lastT[i] = trees[i];
+          treeDiffs.push(i, trees[i]);
+        }
+        if (bushes[i] !== lastB[i]) {
+          lastB[i] = bushes[i];
+          bushDiffs.push(i, bushes[i]);
+        }
       }
     }
 
+    sim._snapshotSeq = (sim._snapshotSeq || 0) + 1;
     const r2 = (n) => Math.round(n * 100) / 100;
-    return {
+    const snap = {
+      seq: sim._snapshotSeq,
       e: r2(sim.elapsed),
       ut: r2(sim.upkeepTimer),
       mw: sim.matchWinnerSlot,
@@ -3030,62 +3057,75 @@ window.AOE_GAME_SIM = (function () {
         f: pl.resources.food,
         el: pl.eliminated ? 1 : 0,
       })),
-      b: sim.buildings.map((b) => ({
-        id: b.id,
-        t: b.type,
-        o: b.ownerSlot,
-        x: r2(b.x),
-        y: r2(b.y),
-        r: b.radius,
-        hp: Math.ceil(b.hp),
-        mhp: b.maxHp,
-        sq: b.spawnQueue || 0,
-        st: r2(b.spawnTimer || 0),
-        fa: b.facing || 1,
-        uc: b.underConstruction ? 1 : 0,
-        bp: b.underConstruction ? r2(b.buildProgress || 0) : 0,
-        bd: b.underConstruction ? b.buildDuration || BUILDING_CONSTRUCTION_TIME : 0,
-        rl: b.relocating ? 1 : 0,
-        rp: b.repairerUnitId ? 1 : 0,
-        bi: b.builderUnitId ? 1 : 0,
-      })),
-      u: sim.units.map((u) => ({
-        id: u.id,
-        l: u.label,
-        t: u.type,
-        o: u.ownerSlot,
-        x: r2(u.x),
-        y: r2(u.y),
-        fa: u.facing || 1,
-        hp: Math.ceil(u.hp),
-        mhp: u.maxHp,
-        pc: u.popCost,
-        st: u.state,
-        at: u.assignedTask,
-        tb: u.targetBuildingId,
-        c: u.carrying ? u.carrying.type : null,
-        gt: u.state === 'gathering' ? r2(u.gatherTimer) : 0,
-        wt: u.state === 'working_farm' ? r2(u.workTimer) : 0,
-        tt: u.state === 'training' ? r2(u.trainTimer) : 0,
-        td: u.state === 'training' ? r2(u.trainDuration) : 0,
-        aa: u.attackAnimTimer > 0 ? r2(u.attackAnimTimer) : 0,
-        hf: u.hitFlashTimer > 0 ? 1 : 0,
-        pa: u.paused ? 1 : 0,
-        ma: u.isMountedArcher ? 1 : 0,
-        un: u.undead ? 1 : 0,
-        ut: u.undead ? r2(u.undeadTimer) : 0,
-        ph: u.phalanxActive ? 1 : 0,
-        mm: u.moveMode || 'go',
-      })),
+      b: sim.buildings.map((b) => {
+        const o = {
+          id: b.id,
+          t: b.type,
+          o: b.ownerSlot,
+          x: r2(b.x),
+          y: r2(b.y),
+          r: b.radius,
+          hp: Math.ceil(b.hp),
+          mhp: b.maxHp,
+        };
+        if (b.spawnQueue) o.sq = b.spawnQueue;
+        if (b.spawnTimer) o.st = r2(b.spawnTimer);
+        if (b.facing === -1) o.fa = -1;
+        if (b.underConstruction) {
+          o.uc = 1;
+          o.bp = r2(b.buildProgress || 0);
+          o.bd = b.buildDuration || BUILDING_CONSTRUCTION_TIME;
+        }
+        if (b.relocating) o.rl = 1;
+        if (b.repairerUnitId) o.rp = 1;
+        if (b.builderUnitId) o.bi = 1;
+        return o;
+      }),
+      u: sim.units.map((u) => {
+        const o = {
+          id: u.id,
+          l: u.label,
+          t: u.type,
+          o: u.ownerSlot,
+          x: r2(u.x),
+          y: r2(u.y),
+          hp: Math.ceil(u.hp),
+          mhp: u.maxHp,
+          pc: u.popCost,
+          st: u.state,
+        };
+        if (u.facing === -1) o.fa = -1;
+        if (u.assignedTask) o.at = u.assignedTask;
+        if (u.targetBuildingId) o.tb = u.targetBuildingId;
+        if (u.carrying) o.c = u.carrying.type;
+        if (u.state === 'gathering' && u.gatherTimer) o.gt = r2(u.gatherTimer);
+        if (u.state === 'working_farm' && u.workTimer) o.wt = r2(u.workTimer);
+        if (u.state === 'training' && u.trainTimer) {
+          o.tt = r2(u.trainTimer);
+          o.td = r2(u.trainDuration);
+        }
+        if (u.attackAnimTimer > 0) o.aa = r2(u.attackAnimTimer);
+        if (u.hitFlashTimer > 0) o.hf = 1;
+        if (u.paused) o.pa = 1;
+        if (u.isMountedArcher) o.ma = 1;
+        if (u.undead) {
+          o.un = 1;
+          o.ut = r2(u.undeadTimer);
+        }
+        if (u.phalanxActive) o.ph = 1;
+        if (u.moveMode && u.moveMode !== 'go') o.mm = u.moveMode;
+        return o;
+      }),
       pr: sim.projectiles.map((pr) => ({
         x: r2(pr.x),
         y: r2(pr.y),
         a: r2(pr.angle),
         t: pr.attackerType || 'archer',
       })),
-      td: treeDiffs,
-      bd: bushDiffs,
     };
+    if (treeDiffs.length > 0) snap.td = treeDiffs;
+    if (bushDiffs.length > 0) snap.bd = bushDiffs;
+    return snap;
   }
 
   function applySnapshot(sim, snap) {
@@ -3150,9 +3190,9 @@ window.AOE_GAME_SIM = (function () {
           radius: bs.r,
           hp: bs.hp,
           maxHp: bs.mhp,
-          spawnQueue: bs.sq,
-          spawnTimer: bs.st,
-          facing: bs.fa,
+          spawnQueue: bs.sq || 0,
+          spawnTimer: bs.st || 0,
+          facing: bs.fa || 1,
           underConstruction: Boolean(bs.uc),
           buildProgress: bs.bp || 0,
           buildDuration: bs.bd || BUILDING_CONSTRUCTION_TIME,
@@ -3184,25 +3224,25 @@ window.AOE_GAME_SIM = (function () {
           _netY: us.y,
           lastTileX: old ? old.lastTileX : Math.floor(us.x),
           lastTileY: old ? old.lastTileY : Math.floor(us.y),
-          facing: us.fa,
+          facing: us.fa || 1,
           hp: us.hp,
           maxHp: us.mhp,
           popCost: us.pc,
           state: us.st,
-          assignedTask: us.at,
-          targetBuildingId: us.tb,
+          assignedTask: us.at || null,
+          targetBuildingId: us.tb || null,
           carrying: us.c ? { type: us.c, amount: YIELD_PER_HARVEST } : null,
-          gatherTimer: us.gt,
-          workTimer: us.wt,
-          trainTimer: us.tt,
-          trainDuration: us.td,
-          attackAnimTimer: us.aa,
+          gatherTimer: us.gt || 0,
+          workTimer: us.wt || 0,
+          trainTimer: us.tt || 0,
+          trainDuration: us.td || 0,
+          attackAnimTimer: us.aa || 0,
           hitFlashTimer: us.hf ? 0.14 : (old && old.hitFlashTimer > 0 ? Math.max(0, old.hitFlashTimer - 0.06) : 0),
           walkPhase: old ? old.walkPhase || 0 : 0,
           paused: Boolean(us.pa),
           isMountedArcher: Boolean(us.ma),
           undead: Boolean(us.un),
-          undeadTimer: us.ut,
+          undeadTimer: us.ut || 0,
           phalanxActive: Boolean(us.ph),
           moveMode: us.mm || 'go',
         };
@@ -3312,6 +3352,7 @@ window.AOE_GAME_SIM = (function () {
     getUnitStatusText,
     executeRemoteCommand,
     convertPlayerToAi,
+    restorePlayerToHuman,
     createSnapshot,
     applySnapshot,
   };

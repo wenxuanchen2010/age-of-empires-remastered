@@ -825,12 +825,19 @@
   }
 
   function openJoinModal(prefillCode) {
+    const saved = NET && typeof NET.getSavedSession === 'function' ? NET.getSavedSession() : null;
     const curP1Name = (store.getState().players[0]?.name || '').trim();
     if (!elJoinPlayerName.value.trim()) {
-      elJoinPlayerName.value = curP1Name && curP1Name !== 'Player 1' ? curP1Name : '';
+      if (saved && saved.name && !saved.isHost) {
+        elJoinPlayerName.value = saved.name;
+      } else {
+        elJoinPlayerName.value = curP1Name && curP1Name !== 'Player 1' ? curP1Name : '';
+      }
     }
     if (prefillCode) {
       elJoinCodeInput.value = String(prefillCode).trim().toUpperCase();
+    } else if (!elJoinCodeInput.value.trim() && saved && saved.code && !saved.isHost) {
+      elJoinCodeInput.value = saved.code;
     }
     showJoinError('');
     elJoinModal.classList.remove('hidden');
@@ -1273,8 +1280,10 @@
       const res = await NET.joinLobby(code, name);
       closeJoinModal();
       lobbySelectedSlot = res.mySlot;
-      openLobbyScreen();
-      renderLobbyScreen(res.lobby);
+      if (!res.rejoin) {
+        openLobbyScreen();
+        renderLobbyScreen(res.lobby);
+      }
     } catch (err) {
       showJoinError(err.message || t('err_join_lobby'));
     } finally {
@@ -1293,7 +1302,11 @@
       closeLobbyScreenToMenu();
     });
 
-    NET.on('gameStart', ({ seed, config, mySlot, isHost, code }) => {
+    NET.on('gameStart', ({ seed, config, mySlot, isHost, code, rejoin }) => {
+      // If guest auto-reconnected mid-match while already on the game screen, keep current view & fog!
+      if (rejoin && window.AOE_MAP_VIEW && typeof window.AOE_MAP_VIEW.isOpen === 'function' && window.AOE_MAP_VIEW.isOpen()) {
+        return;
+      }
       window.AOE_LAST_MATCH_CONFIG = config;
       window.AOE_MAP_VIEW.open(config, {
         mode: isHost ? 'host' : 'guest',
