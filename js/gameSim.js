@@ -170,25 +170,64 @@ window.AOE_GAME_SIM = (function () {
     let nextProjId = 1;
 
     const teamMode = Boolean(config.teamMode);
-    const players = config.players.map((p) => ({
-      slot: p.slot,
-      name: p.name,
-      control: p.control,
-      team: teamMode ? (p.team || 1) : null,
-      color: p.color,
-      society: p.society,
-      eliminated: false,
-      resources: {
-        wood: 0,
-        iron: 0,
-        gold: 0,
-        food: 50,
-      },
-      stats: createInitialPlayerStats(),
-    }));
+    const gameMode = config.gameMode === 'deathmatch' ? 'deathmatch' : 'classic';
+    const isDeathmatch = gameMode === 'deathmatch';
+    const players = config.players.map((p) => {
+      const st = createInitialPlayerStats();
+      st.peakPop = isDeathmatch ? 10 : 2;
+      return {
+        slot: p.slot,
+        name: p.name,
+        control: p.control,
+        team: teamMode ? (p.team || 1) : null,
+        color: p.color,
+        society: p.society,
+        eliminated: false,
+        resources: isDeathmatch
+          ? { wood: 1000, iron: 2000, gold: 500, food: 1000 }
+          : { wood: 0, iron: 0, gold: 0, food: 50 },
+        stats: st,
+      };
+    });
 
     const buildings = [];
     const units = [];
+
+    const clearFootprintTiles = (wx, wy, rad) => {
+      const minX = Math.max(0, Math.floor(wx - rad));
+      const maxX = Math.min(world.width - 1, Math.floor(wx + rad - 0.01));
+      const minY = Math.max(0, Math.floor(wy - rad));
+      const maxY = Math.min(world.height - 1, Math.floor(wy + rad - 0.01));
+      for (let ty = minY; ty <= maxY; ty++) {
+        for (let tx = minX; tx <= maxX; tx++) {
+          const idx = ty * world.width + tx;
+          world.trees[idx] = 0;
+          world.bushes[idx] = 0;
+          if (world.terrain[idx] === TERRAIN.FOREST) world.terrain[idx] = TERRAIN.LAND;
+        }
+      }
+    };
+
+    const canPlaceInitialHut = (hx, hy, hutRadius) => {
+      if (hx < 3 || hy < 3 || hx > world.width - 4 || hy > world.height - 4) return false;
+      const minX = Math.floor(hx - hutRadius);
+      const maxX = Math.floor(hx + hutRadius - 0.01);
+      const minY = Math.floor(hy - hutRadius);
+      const maxY = Math.floor(hy + hutRadius - 0.01);
+      for (let ty = minY; ty <= maxY; ty++) {
+        for (let tx = minX; tx <= maxX; tx++) {
+          const idx = ty * world.width + tx;
+          const t = world.terrain[idx];
+          if (t === TERRAIN.MOUNTAIN || t === TERRAIN.RIVER || t === TERRAIN.SWAMP_WATER) return false;
+          if (world.goldTileIndex && world.goldTileIndex[idx] >= 0) return false;
+        }
+      }
+      for (let i = 0; i < buildings.length; i++) {
+        const ob = buildings[i];
+        if (Math.hypot(ob.x - hx, ob.y - hy) < ob.radius + hutRadius + 0.55) return false;
+      }
+      return true;
+    };
 
     players.forEach((player, idx) => {
       const spawn = world.playerSpawns[idx] || world.spawnOrigin;
@@ -210,10 +249,82 @@ window.AOE_GAME_SIM = (function () {
         spawnOrders: [],
       });
 
-      const offsets = [
-        { dx: -2.5, dy: 2.9 },
-        { dx: 2.5, dy: 2.9 },
-      ];
+      // Deathmatch mode: spawn 10 completed Huts around each player's Base
+      if (isDeathmatch) {
+        const hutDef = getBuildingDef('hut');
+        let hutsPlaced = 0;
+        const candidateRings = [
+          { r: 4.8, count: 10 },
+          { r: 7.4, count: 14 },
+          { r: 10.0, count: 18 },
+        ];
+        for (const ring of candidateRings) {
+          for (let k = 0; k < ring.count && hutsPlaced < 10; k++) {
+            // Place nicely behind/around the Base (leaving southern front clearing open for 10 villagers)
+            const ang = -Math.PI * 0.92 + (k / Math.max(1, ring.count - 1)) * Math.PI * 1.48;
+            const hx = Math.round(bx + Math.cos(ang) * ring.r);
+            const hy = Math.round(by + Math.sin(ang) * ring.r);
+            if (!canPlaceInitialHut(hx, hy, hutDef.radius)) continue;
+            clearFootprintTiles(hx, hy, hutDef.radius);
+            buildings.push({
+              id: `b${nextBuildingId++}`,
+              type: 'hut',
+              ownerSlot: player.slot,
+              x: hx,
+              y: hy,
+              radius: hutDef.radius,
+              hp: hutDef.maxHp,
+              maxHp: hutDef.maxHp,
+              spawnQueue: 0,
+              spawnTimer: 0,
+            });
+            hutsPlaced++;
+          }
+          if (hutsPlaced >= 10) break;
+        }
+        // Fallback guarantee so every empire always gets all 10 Huts even on extreme mountain/swamp seeds
+        let tries = 0;
+        while (hutsPlaced < 10 && tries < 240) {
+          tries++;
+          const ang = (tries * 2.39996) % (Math.PI * 2);
+          const dist = 4.6 + (tries % 16) * 0.65;
+          const hx = Math.max(4, Math.min(world.width - 5, Math.round(bx + Math.cos(ang) * dist)));
+          const hy = Math.max(4, Math.min(world.height - 5, Math.round(by + Math.sin(ang) * dist)));
+          if (buildings.some((ob) => Math.hypot(ob.x - hx, ob.y - hy) < ob.radius + hutDef.radius + 0.35)) continue;
+          clearFootprintTiles(hx, hy, hutDef.radius);
+          buildings.push({
+            id: `b${nextBuildingId++}`,
+            type: 'hut',
+            ownerSlot: player.slot,
+            x: hx,
+            y: hy,
+            radius: hutDef.radius,
+            hp: hutDef.maxHp,
+            maxHp: hutDef.maxHp,
+            spawnQueue: 0,
+            spawnTimer: 0,
+          });
+          hutsPlaced++;
+        }
+      }
+
+      const offsets = isDeathmatch
+        ? [
+            { dx: -3.6, dy: 2.7 },
+            { dx: -1.8, dy: 2.7 },
+            { dx: 0.0, dy: 2.7 },
+            { dx: 1.8, dy: 2.7 },
+            { dx: 3.6, dy: 2.7 },
+            { dx: -3.6, dy: 4.1 },
+            { dx: -1.8, dy: 4.1 },
+            { dx: 0.0, dy: 4.1 },
+            { dx: 1.8, dy: 4.1 },
+            { dx: 3.6, dy: 4.1 },
+          ]
+        : [
+            { dx: -2.5, dy: 2.9 },
+            { dx: 2.5, dy: 2.9 },
+          ];
       const vDef = UNIT_TYPES.villager;
       offsets.forEach((off, vIdx) => {
         const vx = Math.max(2, Math.min(world.width - 3, bx + off.dx));
@@ -224,6 +335,7 @@ window.AOE_GAME_SIM = (function () {
 
     const sim = {
       world,
+      gameMode,
       players,
       buildings,
       units,

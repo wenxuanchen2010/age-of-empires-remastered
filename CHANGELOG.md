@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.12.0] - 2026-12-13
+### Added
+- **Game Mode Selection Button & Picker Modal (`index.html`, `css/styles.css`, `js/menu.js`, `js/i18n.js`)**: Added a dedicated **Game Mode** selection button in both the Main Menu and Multiplayer Lobby that opens an imperial Game Mode Picker modal comparing **Classic** and **Deathmatch** starting rules (localized in EN / 中文 / ES, with live Host sync in 10-player Multiplayer via WebRTC P2P and `server.py`).
+- **Deathmatch Game Mode (`js/data.js`, `js/state.js`, `js/gameSim.js`, `js/multiplayer.js`, `js/mapView.js`, `server.py`)**: Named the standard start **Classic** (`1 Base`, `2 Villagers`, `50 Food`, `2/5 Pop`) and introduced **Deathmatch**, where every player and AI empire starts with **1 Base + 10 completed Huts** (`55` Pop Cap / `75` for India), **10 Villagers**, **1,000 Wood**, **2,000 Iron**, **1,000 Food**, and **500 Gold**, plus a top-left in-game `Deathmatch` HUD badge.
+
 ## [v2.11.0] - 2026-12-13
 ### Added
 - **Direct Military Building Training (`js/gameSim.js`, `js/mapView.js`, `index.html`, `js/i18n.js`)**: Clicking any owned military/training building (`training_grounds`, `archery_academy`, `horse_field`, `gold_mine`, `cart_grounds`, `agoge`, `elephant_training`, `mosque`) now displays direct **Train &lt;Unit&gt;** button(s) (including both Cavalry and Knight on France's Horse Field). Clicking summons a villager from your nearest Base (`5s`) who automatically walks straight to that building and trains into that troop (fully synced in 10-player Multiplayer via `queue_building_train` with full Iron/Gold refund on cancellation or destruction).

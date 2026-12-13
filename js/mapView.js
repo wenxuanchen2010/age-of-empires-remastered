@@ -4154,8 +4154,12 @@ window.AOE_MAP_VIEW = (function () {
       const diffName = I18N ? I18N.difficultyLabel(currentConfig.aiDifficulty) : currentConfig.aiDifficulty;
       const roomPrefix = roomCode ? `${escapeHtml(roomCode)} · ` : '';
       const teamPrefix = sim.teamMode && me && me.team ? `T${me.team} · ` : '';
+      const gmPrefix =
+        currentConfig.gameMode === 'deathmatch'
+          ? `⚔️ ${escapeHtml(I18N && I18N.gameModeLabel ? I18N.gameModeLabel('deathmatch') : 'Deathmatch')} · `
+          : '';
       elHudMapMeta.innerHTML = `
-        <span class="summary-chip" title="${escapeHtml(mySocPerk ? `${mySocName}: ${mySocPerk} · ${diffName}` : diffName)}">${roomPrefix}${teamPrefix}<strong>${escapeHtml(mySocName)}</strong> · ${escapeHtml(mapName)} · ${escapeHtml(sizeName)}</span>
+        <span class="summary-chip${currentConfig.gameMode === 'deathmatch' ? ' mode-deathmatch' : ''}" title="${escapeHtml(mySocPerk ? `${mySocName}: ${mySocPerk} · ${diffName}` : diffName)}">${roomPrefix}${teamPrefix}${gmPrefix}<strong>${escapeHtml(mySocName)}</strong> · ${escapeHtml(mapName)} · ${escapeHtml(sizeName)}</span>
       `;
     }
     renderHudMapMeta();

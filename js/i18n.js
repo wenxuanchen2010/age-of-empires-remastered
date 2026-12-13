@@ -65,6 +65,13 @@ window.AOE_I18N = (function () {
       team_mode_title: 'Assign players & AI to teams — allies never attack each other and win together',
       clans_societies: 'Clans & Societies',
       random_society: 'Random Society',
+      game_mode: 'Game Mode',
+      game_mode_hint: 'Starting rules & resources',
+      select_gamemode_cta: 'Select Mode ▾',
+      view_gamemode_cta: 'View Rules',
+      gamemode_modal_eyebrow: 'Match Format',
+      gamemode_modal_title: 'Select Game Mode',
+      selected_badge: 'Selected',
       world_size: 'World Size',
       world_size_hint: 'Scale of the realm',
       ai_difficulty: 'AI Level Difficulty',
@@ -77,6 +84,7 @@ window.AOE_I18N = (function () {
       enter_code: 'Enter Code',
 
       // Header summary & roster
+      chip_gamemode: 'Mode:',
       chip_players: 'Players:',
       chip_world: 'World:',
       chip_ai: 'AI:',
@@ -497,6 +505,13 @@ window.AOE_I18N = (function () {
       team_mode_title: '为玩家和 AI 分配队伍——盟友互不攻击、共享视野并共同获胜',
       clans_societies: '文明与部族',
       random_society: '随机文明',
+      game_mode: '游戏模式',
+      game_mode_hint: '开局规则与初始资源',
+      select_gamemode_cta: '切换模式 ▾',
+      view_gamemode_cta: '查看规则',
+      gamemode_modal_eyebrow: '对局模式',
+      gamemode_modal_title: '选择游戏模式',
+      selected_badge: '已选择',
       world_size: '地图尺寸',
       world_size_hint: '疆域规模',
       ai_difficulty: 'AI 难度等级',
@@ -508,6 +523,7 @@ window.AOE_I18N = (function () {
       create_lobby: '创建多人房间',
       enter_code: '输入房间码',
 
+      chip_gamemode: '模式:',
       chip_players: '玩家:',
       chip_world: '地图:',
       chip_ai: 'AI:',
@@ -918,6 +934,13 @@ window.AOE_I18N = (function () {
       team_mode_title: 'Asigna equipos a jugadores e IA: los aliados no se atacan y ganan juntos',
       clans_societies: 'Clanes y Civilizaciones',
       random_society: 'Civilización Aleatoria',
+      game_mode: 'Modo de Juego',
+      game_mode_hint: 'Reglas y recursos iniciales',
+      select_gamemode_cta: 'Elegir Modo ▾',
+      view_gamemode_cta: 'Ver Reglas',
+      gamemode_modal_eyebrow: 'Formato de Partida',
+      gamemode_modal_title: 'Seleccionar Modo de Juego',
+      selected_badge: 'Activo',
       world_size: 'Tamaño del Mundo',
       world_size_hint: 'Escala del reino',
       ai_difficulty: 'Dificultad de la IA',
@@ -929,6 +952,7 @@ window.AOE_I18N = (function () {
       create_lobby: 'Crear Sala',
       enter_code: 'Ingresar Código',
 
+      chip_gamemode: 'Modo:',
       chip_players: 'Jugadores:',
       chip_world: 'Mundo:',
       chip_ai: 'IA:',
@@ -1299,6 +1323,84 @@ window.AOE_I18N = (function () {
 
   // --- Domain Data Dictionaries ---
   const DOMAIN = {
+    gameModes: {
+      classic: {
+        en: {
+          label: 'Classic',
+          desc: '1 Base · 2 Villagers · 50 Food',
+          tag: 'Standard Start',
+          summary: 'Build your empire from humble beginnings — gather wood, berries, iron, and gold from scratch.',
+          specs: [
+            '🏰 <strong>1 Base</strong>',
+            '👷 <strong>2 Villagers</strong> (2/5 Pop)',
+            '🍖 <strong>50 Food</strong>',
+            '🪵 <strong>0W · 0I · 0G</strong>',
+          ],
+        },
+        zh: {
+          label: '经典模式',
+          desc: '1 基地 · 2 村民 · 50 食物',
+          tag: '标准开局',
+          summary: '白手起家发展帝国：从伐木、采果、采铁与挖金开始稳步壮大军力。',
+          specs: [
+            '🏰 <strong>1 座基地</strong>',
+            '👷 <strong>2 名村民</strong>（2/5 人口）',
+            '🍖 <strong>50 食物</strong>',
+            '🪵 <strong>0 木 · 0 铁 · 0 金</strong>',
+          ],
+        },
+        es: {
+          label: 'Clásico',
+          desc: '1 Base · 2 Aldeanos · 50 Comida',
+          tag: 'Inicio Estándar',
+          summary: 'Construye tu imperio desde cero recolectando madera, comida, hierro y oro.',
+          specs: [
+            '🏰 <strong>1 Base</strong>',
+            '👷 <strong>2 Aldeanos</strong> (2/5 Pob.)',
+            '🍖 <strong>50 Comida</strong>',
+            '🪵 <strong>0M · 0H · 0O</strong>',
+          ],
+        },
+      },
+      deathmatch: {
+        en: {
+          label: 'Deathmatch',
+          desc: '10 Huts · 10 Villagers · 1000W · 2000I · 1000F · 500G',
+          tag: 'Instant War',
+          summary: 'Every player and AI starts with a booming town and a massive war chest for immediate large-scale battles.',
+          specs: [
+            '🏘️ <strong>10 Huts</strong> (55 Pop / India 75)',
+            '👷 <strong>10 Villagers</strong> + 1 Base',
+            '🪵 <strong>1,000 Wood</strong> · 🍖 <strong>1,000 Food</strong>',
+            '⛏️ <strong>2,000 Iron</strong> · 🪙 <strong>500 Gold</strong>',
+          ],
+        },
+        zh: {
+          label: '死斗模式',
+          desc: '10 小屋 · 10 村民 · 1000木 · 2000铁 · 1000粮 · 500金',
+          tag: '极速决战',
+          summary: '所有玩家与 AI 开局即拥有完整小镇与海量战略物资，立刻爆发大规模帝国战争！',
+          specs: [
+            '🏘️ <strong>10 座小屋</strong>（55 人口上限 / 印度 75）',
+            '👷 <strong>10 名村民</strong> + 1 基地',
+            '🪵 <strong>1,000 木材</strong> · 🍖 <strong>1,000 食物</strong>',
+            '⛏️ <strong>2,000 铁矿</strong> · 🪙 <strong>500 金子</strong>',
+          ],
+        },
+        es: {
+          label: 'Deathmatch',
+          desc: '10 Cabañas · 10 Aldeanos · 1000M · 2000H · 1000C · 500O',
+          tag: 'Guerra Total',
+          summary: 'Todos los jugadores e IA inician con un pueblo próspero y enormes reservas para combatir al instante.',
+          specs: [
+            '🏘️ <strong>10 Cabañas</strong> (55 Pob. / India 75)',
+            '👷 <strong>10 Aldeanos</strong> + 1 Base',
+            '🪵 <strong>1,000 Madera</strong> · 🍖 <strong>1,000 Comida</strong>',
+            '⛏️ <strong>2,000 Hierro</strong> · 🪙 <strong>500 Oro</strong>',
+          ],
+        },
+      },
+    },
     worldSizes: {
       small: {
         en: ['Small', '240 × 240 tiles'],
@@ -1635,6 +1737,26 @@ window.AOE_I18N = (function () {
   }
 
   // Domain helpers
+  function gameModeLabel(id) {
+    const entry = DOMAIN.gameModes[id] || DOMAIN.gameModes.classic;
+    return (entry[currentLang] || entry.en).label;
+  }
+  function gameModeDesc(id) {
+    const entry = DOMAIN.gameModes[id] || DOMAIN.gameModes.classic;
+    return (entry[currentLang] || entry.en).desc;
+  }
+  function gameModeTag(id) {
+    const entry = DOMAIN.gameModes[id] || DOMAIN.gameModes.classic;
+    return (entry[currentLang] || entry.en).tag;
+  }
+  function gameModeSummary(id) {
+    const entry = DOMAIN.gameModes[id] || DOMAIN.gameModes.classic;
+    return (entry[currentLang] || entry.en).summary;
+  }
+  function gameModeSpecs(id) {
+    const entry = DOMAIN.gameModes[id] || DOMAIN.gameModes.classic;
+    return (entry[currentLang] || entry.en).specs || [];
+  }
   function worldSizeLabel(id) {
     return (DOMAIN.worldSizes[id]?.[currentLang] || DOMAIN.worldSizes[id]?.en || [id, ''])[0];
   }
@@ -1887,7 +2009,7 @@ window.AOE_I18N = (function () {
             <section class="rules-card">
               <h3>初始配置与资源采集（含金矿系统）</h3>
               <ul class="rules-list">
-                <li><strong>开局配置：</strong>每个帝国开局拥有 <strong>1 座基地</strong>、<strong>2 名村民</strong>（45 生命）、<strong>50 食物</strong>、<strong>0 木材</strong>、<strong>0 铁矿</strong>、<strong>0 金子</strong>，人口 <strong>2 / 5</strong>。</li>
+                <li><strong>开局模式（经典 / 死斗）：</strong><strong>经典模式</strong>开局拥有 <strong>1 基地</strong>、<strong>2 村民</strong>（45 生命）、<strong>50 食物</strong>（2/5 人口）；<strong>死斗模式</strong>每名玩家与 AI 开局即获 <strong>1 基地 + 10 小屋</strong>（55 人口上限，印度 75）、<strong>10 村民</strong>、<strong>1000 木材</strong>、<strong>2000 铁矿</strong>、<strong>1000 食物</strong>、<strong>500 金子</strong>！</li>
                 <li><strong>出生资源保障：</strong>每个出生点附近均保证生成<strong>树林群</strong>（10 棵一组）、<strong>浆果丛</strong>以及 <strong>1 座 4 格小金山</strong>。</li>
                 <li><strong>木材与食物：</strong>每棵树产 <strong>+5 木材</strong>，每丛浆果产 <strong>+5 食物</strong>（耗时 3 秒）。地图定期再生树群，确保资源不断档。</li>
                 <li><strong>金矿与矿工：</strong>建造<strong>金矿场</strong>（<strong>50 木材</strong>）可将村民训练为<strong>矿工</strong>（<strong>10 秒</strong>）。矿工专门前往地图上的 <strong>4 格小金山</strong>（每座储量 <strong>500 金子</strong>）挖金，每次开采 <strong>+5 金子</strong>并运回基地或金矿场；<strong>每采完一座小金山，地图会自动刷新一座新的 500 金小金山</strong>！</li>
@@ -1932,7 +2054,7 @@ window.AOE_I18N = (function () {
             <section class="rules-card">
               <h3>Inicio, Recursos y Minería de Oro</h3>
               <ul class="rules-list">
-                <li><strong>Comienzo:</strong> Cada imperio empieza con <strong>1 Base</strong>, <strong>2 Aldeanos</strong> (45 HP), <strong>50 Comida</strong>, <strong>0 Madera</strong>, <strong>0 Hierro</strong>, <strong>0 Oro</strong> y <strong>2 / 5 Población</strong>.</li>
+                <li><strong>Modos de Juego (Clásico / Deathmatch):</strong> En <strong>Clásico</strong> empiezas con <strong>1 Base</strong>, <strong>2 Aldeanos</strong> y <strong>50 Comida</strong> (2/5 Pob.). En <strong>Deathmatch</strong> cada jugador e IA inicia con <strong>1 Base + 10 Cabañas</strong> (55 Pob., India 75), <strong>10 Aldeanos</strong>, <strong>1000 Madera</strong>, <strong>2000 Hierro</strong>, <strong>1000 Comida</strong> y <strong>500 Oro</strong>.</li>
                 <li><strong>Madera y Comida:</strong> Cada árbol da <strong>+5 Madera</strong> y cada arbusto da <strong>+5 Comida</strong> (3s). Los árboles se regeneran en grupos de 10.</li>
                 <li><strong>Oro y Mineros:</strong> Construye una <strong>Mina de Oro</strong> (<strong>50 Madera</strong>) para entrenar <strong>Mineros</strong> (<strong>10s</strong>). Los Mineros extraen <strong>+5 Oro</strong> por viaje de las <strong>Montañas de Oro de 4 casillas</strong> (<strong>500 Oro</strong> cada una); <strong>al agotarse una, aparece una nueva automáticamente</strong>.</li>
                 <li><strong>Tropas Avanzadas (20 Oro):</strong> Todas las tropas salvo Aldeano, Minero, Infantería y Arquero requieren <strong>20 Oro</strong> base además de su costo en Hierro.</li>
@@ -1973,7 +2095,7 @@ window.AOE_I18N = (function () {
           <section class="rules-card">
             <h3>Starting Setup, Resources &amp; Gold Mining</h3>
             <ul class="rules-list">
-              <li><strong>Start of Match:</strong> Every empire starts with <strong>1 Base</strong>, <strong>2 Villagers</strong> (45 HP each), <strong>50 Food</strong>, <strong>0 Wood</strong>, <strong>0 Iron</strong>, <strong>0 Gold</strong>, and <strong>2 / 5 Population</strong>.</li>
+              <li><strong>Game Modes (Classic &amp; Deathmatch):</strong> In <strong>Classic</strong>, every empire starts with <strong>1 Base</strong>, <strong>2 Villagers</strong> (45 HP), and <strong>50 Food</strong> (2/5 Pop). In <strong>Deathmatch</strong>, every player &amp; AI starts with <strong>1 Base + 10 Huts</strong> (55 Pop Cap, India 75), <strong>10 Villagers</strong>, <strong>1,000 Wood</strong>, <strong>2,000 Iron</strong>, <strong>1,000 Food</strong>, and <strong>500 Gold</strong>!</li>
               <li><strong>Wood &amp; Food:</strong> Each tree gives <strong>+5 Wood</strong> and each berry bush gives <strong>+5 Food</strong> (3s). Trees periodically regrow in groups of 10.</li>
               <li><strong>Gold Mountains &amp; Miners:</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every Base). Build a <strong>Gold Mine</strong> (<strong>50 Wood</strong>) to train <strong>Miners</strong> (<strong>10s</strong>) who mine <strong>+5 Gold per trip</strong> and carry it back to your Base or Gold Mine. <strong>Whenever a Gold Mountain is depleted, a new 500-Gold Mountain automatically spawns on the map!</strong></li>
               <li><strong>20-Gold Elite Troop Rule:</strong> All advanced &amp; special troops (every unit except Villagers, Miners, Melee Troops, and Archers — i.e., Cavalry, Knight, Chariot, Spartan, Elephant Rider, and Priest) require <strong>20 Gold</strong> in addition to their Iron training cost!</li>
@@ -2270,9 +2392,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.11.0',
+        version: 'v2.12.0',
         date: '2026-12-13',
         latest: true,
+        tag: { en: 'Game Modes · Deathmatch', zh: '游戏模式 · 死斗模式', es: 'Modos · Deathmatch' },
+        title: {
+          en: 'Game Mode Selection Button & Modal — Classic Mode + New Deathmatch Mode',
+          zh: '新增游戏模式选择按钮与弹窗：经典模式 & 全新死斗模式（Deathmatch）',
+          es: 'Botón de Selección de Modo — Modo Clásico + Nuevo Modo Deathmatch',
+        },
+        items: {
+          en: [
+            '<strong>Dedicated Game Mode Selection Button &amp; Modal</strong>: Click the new <strong>Game Mode</strong> button in the Main Menu or Multiplayer Lobby to open the visual mode picker with full starting breakdowns (Host controls mode live for up to 10 multiplayer players).',
+            '<strong>Classic Mode</strong>: Preserves the original build-from-scratch Age of Empires start (<strong>1 Base · 2 Villagers · 50 Food · 2/5 Pop</strong>).',
+            '<strong>Deathmatch Mode</strong>: Every player and AI starts with <strong>1 Base + 10 Huts</strong> (55 Pop Cap; India 75), <strong>10 Villagers</strong>, <strong>1,000 Wood</strong>, <strong>2,000 Iron</strong>, <strong>1,000 Food</strong>, and <strong>500 Gold</strong> — jumping straight into rapid expansion and massive army clashes.',
+          ],
+          zh: [
+            '<strong>全新游戏模式选择按钮与弹窗</strong>：主菜单与多人房间均新增<strong>「游戏模式」</strong>选择按钮，点击打开模式详情卡片弹窗（多人房主可实时切换并同步给全体 10 名玩家）。',
+            '<strong>经典模式（Classic）</strong>：保留传统从零开荒体验（<strong>1 基地 · 2 村民 · 50 食物 · 2/5 人口</strong>）。',
+            '<strong>死斗模式（Deathmatch）</strong>：每位玩家与 AI 开局直接拥有 <strong>1 基地 + 10 座小屋</strong>（55 人口上限，印度 75）、<strong>10 名村民</strong>、<strong>1,000 木材</strong>、<strong>2,000 铁矿</strong>、<strong>1,000 食物</strong>、<strong>500 金子</strong>，开局即刻爆发大规模会战！',
+          ],
+          es: [
+            '<strong>Botón y Ventana de Modo de Juego</strong>: Nuevo botón en el Menú Principal y la Sala Multijugador para elegir entre modos con desglose completo.',
+            '<strong>Modo Clásico</strong>: Inicio tradicional desde cero (<strong>1 Base · 2 Aldeanos · 50 Comida</strong>).',
+            '<strong>Modo Deathmatch</strong>: Cada jugador e IA inicia con <strong>1 Base + 10 Cabañas</strong>, <strong>10 Aldeanos</strong>, <strong>1,000 Madera</strong>, <strong>2,000 Hierro</strong>, <strong>1,000 Comida</strong> y <strong>500 Oro</strong>.',
+          ],
+        },
+      },
+      {
+        version: 'v2.11.0',
+        date: '2026-12-13',
+        latest: false,
         tag: { en: 'Direct Building Training', zh: '建筑直接征兵', es: 'Entrenamiento Directo' },
         title: {
           en: 'Direct Military Building Troop Training (Auto-Summon from Base) & Unlimited Per-Type Army Scaling',
@@ -2872,6 +3022,11 @@ window.AOE_I18N = (function () {
     format,
     applyDom,
     bindLanguageButtons,
+    gameModeLabel,
+    gameModeDesc,
+    gameModeTag,
+    gameModeSummary,
+    gameModeSpecs,
     worldSizeLabel,
     worldSizeDesc,
     difficultyLabel,

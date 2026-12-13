@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.11.0';
+  const APP_VERSION = 'v2.12.0';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -25,6 +25,19 @@ window.AOE_DATA = (function () {
     { id: 'small',  label: 'Small',  desc: '240 × 240 tiles', tiles: 240, gridBars: 2 },
     { id: 'medium', label: 'Medium', desc: '336 × 336 tiles', tiles: 336, gridBars: 3 },
     { id: 'big',    label: 'Big',    desc: '440 × 440 tiles', tiles: 440, gridBars: 4 },
+  ];
+
+  const GAME_MODES = [
+    {
+      id: 'classic',
+      label: 'Classic',
+      desc: '1 Base · 2 Villagers · 50 Food',
+    },
+    {
+      id: 'deathmatch',
+      label: 'Deathmatch',
+      desc: '10 Huts · 10 Villagers · 1000W · 2000I · 1000F · 500G',
+    },
   ];
 
   const AI_DIFFICULTIES = [
@@ -587,6 +600,7 @@ window.AOE_DATA = (function () {
     MAX_PLAYERS,
     PLAYER_COLORS,
     WORLD_SIZES,
+    GAME_MODES,
     AI_DIFFICULTIES,
     MAP_TYPES,
     SOCIETIES,
