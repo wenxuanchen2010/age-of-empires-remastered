@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.6.2] - 2026-12-12
+### Added
+- **Idle Villager Exclamation Indicator (`js/renderWorld.js`)**: Own villagers with no active task (`state === 'idle'`) display a bobbing golden `!` badge above their heads until assigned a task.
+
 ## [v2.6.1] - 2026-12-12
 ### Fixed
 - **Squad Panel Layout & Overflow (`css/styles.css`, `index.html`)**: Fixed squad number buttons (`1–9, 0`) and command buttons overflowing past the right border of `.squad-panel` on tablets/laptops by switching key grid to responsive `5×2` and command buttons (`Go`, `Attack`, `Stop`, `Disband`) to a `2×2` grid strictly contained within `.squad-panel`.

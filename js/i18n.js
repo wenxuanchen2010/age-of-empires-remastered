@@ -2054,9 +2054,31 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.6.1',
+        version: 'v2.6.2',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Idle Alert', zh: '闲置村民提示', es: 'Alerta Ociosos' },
+        title: {
+          en: 'Idle Villager Exclamation Mark (!) Indicator',
+          zh: '闲置村民头顶金色感叹号（!）提示',
+          es: 'Indicador de Exclamación (!) para Aldeanos Ociosos',
+        },
+        items: {
+          en: [
+            'Added a floating golden <strong>!</strong> badge above your idle villagers with no active task (disappears automatically once assigned to gather, farm, mine, build, repair, move, or train).',
+          ],
+          zh: [
+            '为所有处于闲置状态（没有任务）的己方村民头顶新增悬浮金色<strong>感叹号（!）</strong>徽章，指派伐木、采集、耕作、采矿、施工、修理、搬迁或训练后自动消失。',
+          ],
+          es: [
+            'Añadido un indicador dorado <strong>!</strong> sobre los aldeanos propios sin tarea activa (desaparece automáticamente al asignarles trabajo).',
+          ],
+        },
+      },
+      {
+        version: 'v2.6.1',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Squad UI Fix', zh: '编队面板与解散修复', es: 'Corrección Escuadrones' },
         title: {
           en: 'Squad Panel Containment Fix & Always-Available Disband Controls',

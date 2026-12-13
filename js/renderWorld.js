@@ -637,6 +637,37 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.fillStyle = '#f2d586';
       ctx.fillText(pLabel, vx, pillY + 10.5);
     }
+
+    // 11. Idle Villager Exclamation Mark (!) — highlights own villagers with no task
+    if (
+      u.type === 'villager' &&
+      u.ownerSlot === mySlot &&
+      u.hp > 0 &&
+      !u.paused &&
+      !u.undead &&
+      u.state === 'idle' &&
+      !u.assignedTask &&
+      !u.buildTargetId
+    ) {
+      const hasHpBar = u.hp < u.maxHp || isSelected;
+      const bob = Math.sin(sim.elapsed * 4.6 + u.x * 1.7 + u.y * 1.3) * 2.1;
+      const r = Math.max(6.5, Math.min(10, tilePx * 0.34));
+      const cy = vy - headOffset - (hasHpBar ? 15 : 8) - r * 0.5 + bob;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 15, 10, 0.9)';
+      ctx.strokeStyle = '#f6e05e';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(vx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = `800 ${Math.max(10, Math.round(r * 1.45))}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('!', vx, cy + 0.5);
+      ctx.restore();
+    }
   }
 
   function drawWorld(params) {
