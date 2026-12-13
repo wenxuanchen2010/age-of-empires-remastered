@@ -2123,9 +2123,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.7.1',
+        version: 'v2.8.0',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Performance Overhaul', zh: '渲染与仿真深度优化', es: 'Rendimiento' },
+        title: {
+          en: '32×32 Flora Chunks, Incremental Minimap, Zero-Alloc Sort/Spatial Grids & Dynamic Resolution',
+          zh: '32×32 植被离屏批处理、小地图脏区增量更新、零分配排序/空间网格与动态分辨率缩放',
+          es: 'Bloques de Flora 32×32, Minimapa Incremental, Ordenación Cero-GC y Resolución Dinámica',
+        },
+        items: {
+          en: [
+            '<strong>32×32 Flora Chunk Batching &amp; Zero Terrain Re-Bake Spikes</strong>: Baked static trees &amp; berry bushes into padded 32×32 offscreen chunks (cutting dense Forest maps from <strong>~2,400</strong> per-frame tree draws down to <strong>~4–6</strong>) and replaced full-map <code>allChunksDirty</code> resets on tree regrowth with targeted single-chunk flora updates.',
+            '<strong>Incremental Dirty-Rect Minimap &amp; Reveal Gating</strong>: <code>revealCircle</code> now tracks exact newly-explored tiles, patching only dirty sub-rectangles on the minimap instead of looping all 193,600 pixels every 180ms.',
+            '<strong>Zero-Alloc Hot Paths &amp; Adaptive Resolution</strong>: Replaced per-frame <code>slice/Map/Set</code> allocations with in-place quicksort &amp; pooled unit/building spatial grids, added Saltline-inspired GPU tier detection + Dynamic Resolution Scaling for Chromebooks/tablets, and pruned ~60 KB of dead legacy render code.',
+          ],
+          zh: [
+            '<strong>32×32 植被 Chunk 批处理 &amp; 彻底根除地形重烘卡顿</strong>：将树木与浆果灌木烘焙进带边距的 32×32 离屏植被块，密林地图每帧植被绘制次数从 <strong>2,400+ 次降至 4–6 次</strong>；同时移除树再生时触发的全局 <code>allChunksDirty</code> 误杀，改为仅增量刷新受影响的单块植被层。',
+            '<strong>小地图脏区增量修补</strong>：探索视野仅在真正揭开新格时触发局部脏矩形更新，彻底告别每 180ms 全量重绘 193,600 像素的卡顿尖峰。',
+            '<strong>零每帧分配热路径 &amp; 弱机动态分辨率</strong>：渲染排序改为原地快速排序并复用表/数组，仿真空间网格接入建筑索引与桶池化；引入硬件分级与动态分辨率缩放（适配平板/Chromebook），并清理 ~60 KB 旧版死代码。',
+          ],
+          es: [
+            '<strong>Bloques de Flora 32×32</strong>: Reduce los bosques densos de <strong>2,400+</strong> llamadas <code>drawImage</code> por fotograma a solo <strong>4–6</strong> y elimina los picos de reconstrucción de terreno al regenerar árboles.',
+            '<strong>Minimapa Incremental por Zonas Sucias</strong>: Actualiza únicamente los píxeles recién explorados o modificados en lugar de los 193,600 píxeles completos.',
+            '<strong>Cero Asignaciones por Fotograma y Resolución Dinámica</strong>: Ordenación in-place, cuadrícula espacial agrupada para unidades/edificios, escalado dinámico de resolución y limpieza de ~60 KB de código obsoleto.',
+          ],
+        },
+      },
+      {
+        version: 'v2.7.1',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Gold Respawn', zh: '金山采尽刷新', es: 'Regeneración Oro' },
         title: {
           en: 'Automatic Gold Mountain Respawn on Depletion',

@@ -225,8 +225,91 @@ window.AOE_MAP_VIEW = (function () {
   let minimapBufferCtx = null;
   let minimapImageData = null;
   let minimapDirty = false;
+  let minimapFullDirty = true;
   let lastMinimapRebuildTime = 0;
   const MINIMAP_REBUILD_INTERVAL_MS = 180;
+  const minimapSlotColors = new Array(16);
+
+  // Saltline-inspired Hardware Quality Tier & Dynamic Resolution Scaler (DRS)
+  const isAuditRun =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('audit');
+
+  function detectHardwareProfile() {
+    if (isAuditRun) return { tier: 'audit', maxDpr: 2.0 };
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isMobile =
+      /Android|iPhone|iPad|Mobile/i.test(ua) ||
+      (typeof navigator !== 'undefined' &&
+        navigator.maxTouchPoints > 1 &&
+        Math.min(window.screen.width, window.screen.height) < 900);
+    if (isMobile) return { tier: 'low', maxDpr: 1.15 };
+
+    let gpu = '';
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (gl) {
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+        const lose = gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      }
+    } catch (_) {}
+
+    if (/SwiftShader|llvmpipe|Software|Mali|Adreno|PowerVR/i.test(gpu) || (/Intel/i.test(gpu) && !/Arc/i.test(gpu))) {
+      return { tier: 'medium', maxDpr: 1.35 };
+    }
+    return { tier: 'high', maxDpr: 1.75 };
+  }
+
+  const hwProfile = detectHardwareProfile();
+  const dynRes = {
+    enabled: !isAuditRun,
+    scale: 1.0,
+    accMs: 0,
+    samples: 0,
+    settleSec: 3.0,
+    upWaitSec: 4.0,
+    upDelaySec: 4.0,
+  };
+
+  function updateDynamicRes(workMs, dtSec) {
+    if (!dynRes.enabled || dtSec > 0.5) return;
+    dynRes.settleSec -= dtSec;
+    dynRes.upWaitSec -= dtSec;
+    if (dynRes.settleSec > 0) {
+      dynRes.accMs = 0;
+      dynRes.samples = 0;
+      return;
+    }
+    dynRes.accMs += workMs;
+    dynRes.samples++;
+    if (dynRes.samples < 45) return;
+
+    const avgWork = dynRes.accMs / dynRes.samples;
+    dynRes.accMs = 0;
+    dynRes.samples = 0;
+
+    let nextScale = dynRes.scale;
+    if (avgWork > 14.5 && nextScale > 0.7) {
+      nextScale = avgWork > 24 ? Math.max(0.7, nextScale - 0.15) : Math.max(0.7, nextScale - 0.1);
+      dynRes.upDelaySec = Math.min(60, dynRes.upDelaySec * 2);
+      dynRes.upWaitSec = dynRes.upDelaySec;
+    } else if (avgWork < 9.5 && nextScale < 1.0 && dynRes.upWaitSec <= 0) {
+      nextScale = Math.min(1.0, nextScale + 0.1);
+      dynRes.upWaitSec = 3.0;
+    } else if (avgWork < 9.5 && nextScale >= 1.0) {
+      dynRes.upDelaySec = 4.0;
+    }
+
+    nextScale = Math.round(nextScale * 100) / 100;
+    if (nextScale !== dynRes.scale) {
+      dynRes.scale = nextScale;
+      dynRes.settleSec = 1.5;
+      resizeCanvas();
+    }
+  }
 
   // Runtime state
   let isActive = false;
@@ -1152,6 +1235,7 @@ window.AOE_MAP_VIEW = (function () {
       e.currentTarget.blur();
       fogEnabled = !fogEnabled;
       updateFogButton();
+      minimapFullDirty = true;
       rebuildMinimapBuffer(true);
     });
 
@@ -2607,7 +2691,8 @@ window.AOE_MAP_VIEW = (function () {
   }
 
   function resizeCanvas() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const baseDpr = Math.min(window.devicePixelRatio || 1, hwProfile.maxDpr);
+    const dpr = Math.max(0.7, baseDpr * dynRes.scale);
     const w = window.innerWidth;
     const h = window.innerHeight;
     baseTilePx = Math.sqrt((w * h) / FIXED_VISIBLE_TILE_AREA);
@@ -2674,9 +2759,51 @@ window.AOE_MAP_VIEW = (function () {
       .replace(/"/g, '&quot;');
   }
 
-  function markMinimapDirty() {
+  function markMinimapDirty(full = false) {
     minimapDirty = true;
+    if (full) minimapFullDirty = true;
     if (window.AOE_RENDER_WORLD) window.AOE_RENDER_WORLD.markFogDirty();
+  }
+
+  function paintMinimapPixel(data, worldRef, idx) {
+    const p = idx << 2;
+    if (fogEnabled && worldRef.explored[idx] === 0) {
+      data[p] = FOG_RGB[0];
+      data[p + 1] = FOG_RGB[1];
+      data[p + 2] = FOG_RGB[2];
+      data[p + 3] = 255;
+      return;
+    }
+    if (worldRef.goldTileIndex && worldRef.goldTileIndex[idx] >= 0) {
+      const gm = worldRef.goldMines[worldRef.goldTileIndex[idx]];
+      if (gm && gm.goldRemaining > 0) {
+        data[p] = 248;
+        data[p + 1] = 204;
+        data[p + 2] = 48;
+        data[p + 3] = 255;
+        return;
+      }
+    }
+    if (worldRef.bushes[idx] > 0) {
+      data[p] = 175;
+      data[p + 1] = 58;
+      data[p + 2] = 66;
+      data[p + 3] = 255;
+      return;
+    }
+    const rgb = getTileRgb(worldRef.terrain[idx], worldRef.elevation[idx]);
+    let r = rgb[0];
+    let g = rgb[1];
+    let b = rgb[2];
+    if (worldRef.trees[idx] > 0) {
+      r = Math.max(0, Math.round(r * 0.56));
+      g = Math.max(0, Math.round(g * 0.68));
+      b = Math.max(0, Math.round(b * 0.52));
+    }
+    data[p] = r;
+    data[p + 1] = g;
+    data[p + 2] = b;
+    data[p + 3] = 255;
   }
 
   function rebuildMinimapBuffer(force = false) {
@@ -2689,64 +2816,68 @@ window.AOE_MAP_VIEW = (function () {
     minimapDirty = false;
     lastMinimapRebuildTime = now;
 
-    const { width, height, terrain, elevation, trees, bushes, explored } = world;
-    if (
+    const { width, height } = world;
+    const needInit =
       !minimapImageData ||
       minimapBuffer.width !== width ||
-      minimapBuffer.height !== height
-    ) {
+      minimapBuffer.height !== height;
+    if (needInit) {
       minimapBuffer.width = width;
       minimapBuffer.height = height;
       minimapImageData = minimapBufferCtx.createImageData(width, height);
+      minimapFullDirty = true;
     }
     const data = minimapImageData.data;
 
-    for (let i = 0; i < width * height; i++) {
-      const p = i * 4;
-      if (fogEnabled && explored[i] === 0) {
-        data[p] = FOG_RGB[0];
-        data[p + 1] = FOG_RGB[1];
-        data[p + 2] = FOG_RGB[2];
-        data[p + 3] = 255;
-        continue;
-      }
-
-      if (world.goldTileIndex && world.goldTileIndex[i] >= 0) {
-        const gm = world.goldMines[world.goldTileIndex[i]];
-        if (gm && gm.goldRemaining > 0) {
-          data[p] = 248;
-          data[p + 1] = 204;
-          data[p + 2] = 48;
-          data[p + 3] = 255;
-          continue;
+    // Fast incremental dirty-rect update (patches only changed pixels instead of all 193,600 tiles!)
+    const dirtyRects = world._dirtyMinimapRects;
+    if (!minimapFullDirty && dirtyRects && dirtyRects.length > 0) {
+      let uMinX = width;
+      let uMinY = height;
+      let uMaxX = -1;
+      let uMaxY = -1;
+      for (let k = 0; k < dirtyRects.length; k++) {
+        const rc = dirtyRects[k];
+        const x0 = Math.max(0, rc.minX);
+        const y0 = Math.max(0, rc.minY);
+        const x1 = Math.min(width - 1, rc.maxX);
+        const y1 = Math.min(height - 1, rc.maxY);
+        if (x0 < uMinX) uMinX = x0;
+        if (y0 < uMinY) uMinY = y0;
+        if (x1 > uMaxX) uMaxX = x1;
+        if (y1 > uMaxY) uMaxY = y1;
+        for (let y = y0; y <= y1; y++) {
+          const row = y * width;
+          for (let x = x0; x <= x1; x++) {
+            paintMinimapPixel(data, world, row + x);
+          }
         }
       }
-
-      if (bushes[i] > 0) {
-        data[p] = 175;
-        data[p + 1] = 58;
-        data[p + 2] = 66;
-        data[p + 3] = 255;
-        continue;
+      dirtyRects.length = 0;
+      if (uMaxX >= uMinX && uMaxY >= uMinY) {
+        minimapBufferCtx.putImageData(
+          minimapImageData,
+          0,
+          0,
+          uMinX,
+          uMinY,
+          uMaxX - uMinX + 1,
+          uMaxY - uMinY + 1
+        );
       }
-
-      const rgb = getTileRgb(terrain[i], elevation[i]);
-      let r = rgb[0];
-      let g = rgb[1];
-      let b = rgb[2];
-
-      if (trees[i] > 0) {
-        r = Math.max(0, Math.round(r * 0.56));
-        g = Math.max(0, Math.round(g * 0.68));
-        b = Math.max(0, Math.round(b * 0.52));
-      }
-
-      data[p] = r;
-      data[p + 1] = g;
-      data[p + 2] = b;
-      data[p + 3] = 255;
+      return;
     }
 
+    if (!minimapFullDirty) {
+      return;
+    }
+
+    minimapFullDirty = false;
+    if (dirtyRects) dirtyRects.length = 0;
+    const total = width * height;
+    for (let i = 0; i < total; i++) {
+      paintMinimapPixel(data, world, i);
+    }
     minimapBufferCtx.putImageData(minimapImageData, 0, 0);
   }
 
@@ -3082,10 +3213,12 @@ window.AOE_MAP_VIEW = (function () {
       rafId = null;
       return;
     }
+    const _prof = window.AOE_PASS_PROF || null;
     const _tWork0 = performance.now();
     const dt = Math.max(0, (now - lastFrameTime) / 1000);
     lastFrameTime = now;
 
+    const _tSim0 = _prof ? performance.now() : 0;
     if (netMode === 'guest') {
       // Smoothly interpolate unit positions between ~12.5Hz Host snapshots
       const alpha = Math.min(1, dt * 16);
@@ -3120,6 +3253,9 @@ window.AOE_MAP_VIEW = (function () {
       }
     }
 
+    const _tFx0 = _prof ? performance.now() : 0;
+    if (_prof) _prof.simMs = _tFx0 - _tSim0;
+
     // Update pooled FX engine (only emits ambient smoke/fire/dust inside viewport)
     if (window.AOE_RENDER_FX) {
       const tilePxNow = getTilePx();
@@ -3135,6 +3271,8 @@ window.AOE_MAP_VIEW = (function () {
       );
     }
 
+    if (_prof) _prof.fxUpdateMs = performance.now() - _tFx0;
+    const _tHud0 = _prof ? performance.now() : 0;
     if (minimapDirty && now - lastMinimapRebuildTime >= MINIMAP_REBUILD_INTERVAL_MS) {
       rebuildMinimapBuffer(true);
     }
@@ -3156,1240 +3294,18 @@ window.AOE_MAP_VIEW = (function () {
     }
 
     const _tDraw0 = performance.now();
+    if (_prof) _prof.hudMinimapRebuildMs = _tDraw0 - _tHud0;
     drawWorld();
+    const _tMm0 = _prof ? performance.now() : 0;
     drawMinimap();
-    window.AOE_PERF_LAST_DRAW_MS = performance.now() - _tDraw0;
-    window.AOE_PERF_LAST_WORK_MS = performance.now() - _tWork0;
+    const _tEnd = performance.now();
+    if (_prof) _prof.minimapDrawMs = _tEnd - _tMm0;
+    const _workMs = _tEnd - _tWork0;
+    window.AOE_PERF_LAST_DRAW_MS = _tEnd - _tDraw0;
+    window.AOE_PERF_LAST_WORK_MS = _workMs;
+    updateDynamicRes(_workMs, dt);
 
     rafId = requestAnimationFrame(tickFrame);
-  }
-
-  function drawBuilding(b, bx, by, tilePx, colorHex, ownerName, isSelected) {
-    const half = b.radius * tilePx;
-
-    // Selection highlight
-    if (isSelected) {
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 2.5;
-      worldCtx.strokeRect(bx - half - 4, by - half - 4, half * 2 + 8, half * 2 + 8);
-    }
-
-    // Shadow
-    worldCtx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-    worldCtx.fillRect(bx - half + 3, by - half + 4, half * 2, half * 2);
-
-    if (b.type === 'base') {
-      worldCtx.fillStyle = '#cfc3a8';
-      worldCtx.strokeStyle = '#5c4d38';
-      worldCtx.lineWidth = Math.max(1.5, tilePx * 0.08);
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      const roofHalf = half * 0.64;
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - roofHalf, by - roofHalf, roofHalf * 2, roofHalf * 2);
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = Math.max(1.2, tilePx * 0.07);
-      worldCtx.strokeRect(bx - roofHalf, by - roofHalf, roofHalf * 2, roofHalf * 2);
-
-      const tower = half * 0.32;
-      worldCtx.fillStyle = '#8b7d6b';
-      [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-      ].forEach(([sx, sy]) => {
-        worldCtx.fillRect(bx + sx * half - tower / 2, by + sy * half - tower / 2, tower, tower);
-      });
-
-      worldCtx.strokeStyle = '#f7df9d';
-      worldCtx.lineWidth = 2;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx, by - roofHalf * 0.3);
-      worldCtx.lineTo(bx, by - half * 1.15);
-      worldCtx.stroke();
-      worldCtx.fillStyle = colorHex;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx, by - half * 1.15);
-      worldCtx.lineTo(bx + half * 0.45, by - half * 0.95);
-      worldCtx.lineTo(bx, by - half * 0.75);
-      worldCtx.closePath();
-      worldCtx.fill();
-
-      // Base villager spawn progress bar
-      if (b.spawnQueue > 0) {
-        const pct = Math.min(1, b.spawnTimer / SIM.BASE_VILLAGER_SPAWN_TIME);
-        const barW = half * 1.6;
-        worldCtx.fillStyle = 'rgba(14, 12, 9, 0.85)';
-        worldCtx.fillRect(bx - barW / 2 - 1, by - half - 12, barW + 2, 7);
-        worldCtx.fillStyle = '#f2d586';
-        worldCtx.fillRect(bx - barW / 2, by - half - 11, barW * pct, 5);
-      }
-
-      worldCtx.font = `700 ${Math.max(10, Math.round(tilePx * 0.44))}px Inter, sans-serif`;
-      worldCtx.textAlign = 'center';
-      const tag = `${ownerName} Base`;
-      const tagW = worldCtx.measureText(tag).width + 10;
-      worldCtx.fillStyle = 'rgba(14, 12, 9, 0.72)';
-      worldCtx.fillRect(bx - tagW / 2, by + half + 4, tagW, 15);
-      worldCtx.fillStyle = '#f5efe2';
-      worldCtx.fillText(tag, bx, by + half + 14.5);
-    } else if (b.type === 'hut') {
-      // Cozy round thatched roof hut
-      worldCtx.fillStyle = '#a67b44';
-      worldCtx.strokeStyle = '#573d1d';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by, half * 0.96, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      worldCtx.fillStyle = colorHex;
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by, half * 0.36, 0, Math.PI * 2);
-      worldCtx.fill();
-    } else if (b.type === 'farm') {
-      // Tilled soil + golden wheat rows
-      worldCtx.fillStyle = '#6e522e';
-      worldCtx.strokeStyle = '#a8844c';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      worldCtx.fillStyle = '#d4af37';
-      const rows = 4;
-      const gap = (half * 1.7) / rows;
-      for (let i = 0; i < rows; i++) {
-        worldCtx.fillRect(bx - half * 0.82, by - half * 0.78 + i * gap, half * 1.64, gap * 0.46);
-      }
-      // Small banner corner post
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half + 2, by - half + 2, 7, 7);
-    } else if (b.type === 'mine') {
-      // Stone quarry + dark mine shaft + iron flecks
-      worldCtx.fillStyle = '#696764';
-      worldCtx.strokeStyle = '#333230';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Dark shaft entrance
-      worldCtx.fillStyle = '#181716';
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by + half * 0.08, half * 0.48, Math.PI, 0);
-      worldCtx.lineTo(bx + half * 0.48, by + half * 0.65);
-      worldCtx.lineTo(bx - half * 0.48, by + half * 0.65);
-      worldCtx.closePath();
-      worldCtx.fill();
-
-      // Iron ore glints
-      worldCtx.fillStyle = '#cbd5e1';
-      worldCtx.fillRect(bx - half * 0.72, by - half * 0.62, 5, 5);
-      worldCtx.fillRect(bx + half * 0.48, by - half * 0.56, 5, 5);
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half + 2, by - half + 2, 7, 7);
-    } else if (b.type === 'training_grounds') {
-      // Timber military barracks + crossed swords emblem
-      worldCtx.fillStyle = '#7a5233';
-      worldCtx.strokeStyle = '#3e2715';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half * 0.85, by - half * 0.85, half * 1.7, half * 0.32);
-
-      // Crossed swords symbol
-      worldCtx.strokeStyle = '#e2e8f0';
-      worldCtx.lineWidth = 2.2;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx - half * 0.42, by + half * 0.52);
-      worldCtx.lineTo(bx + half * 0.42, by - half * 0.25);
-      worldCtx.moveTo(bx + half * 0.42, by + half * 0.52);
-      worldCtx.lineTo(bx - half * 0.42, by - half * 0.25);
-      worldCtx.stroke();
-    } else if (b.type === 'archery_academy') {
-      // Wooden range + archery bullseye target
-      worldCtx.fillStyle = '#6c5a3c';
-      worldCtx.strokeStyle = '#3a2f1e';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half * 0.85, by - half * 0.85, half * 1.7, half * 0.3);
-
-      // Target rings
-      const tr = half * 0.44;
-      worldCtx.fillStyle = '#f8fafc';
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by + half * 0.16, tr, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.fillStyle = '#dc2626';
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by + half * 0.16, tr * 0.62, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.fillStyle = '#facc15';
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by + half * 0.16, tr * 0.28, 0, Math.PI * 2);
-      worldCtx.fill();
-    } else if (b.type === 'horse_field') {
-      // Fenced corral + stable roof
-      worldCtx.fillStyle = '#756441';
-      worldCtx.strokeStyle = '#b48a54';
-      worldCtx.lineWidth = 2;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Stable shed at top
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half * 0.88, by - half * 0.88, half * 1.76, half * 0.56);
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.2;
-      worldCtx.strokeRect(bx - half * 0.88, by - half * 0.88, half * 1.76, half * 0.56);
-
-      // Corral silhouette
-      worldCtx.fillStyle = '#5c3a21';
-      worldCtx.beginPath();
-      worldCtx.ellipse(bx, by + half * 0.3, half * 0.42, half * 0.22, 0, 0, Math.PI * 2);
-      worldCtx.fill();
-    } else if (b.type === 'archer_tower') {
-      // Defensive stone watchtower with battlements & range ring when selected
-      if (isSelected) {
-        const effRange = SIM.getTowerEffectiveRange(world, b) * tilePx;
-        worldCtx.save();
-        worldCtx.strokeStyle = 'rgba(242, 213, 134, 0.55)';
-        worldCtx.fillStyle = 'rgba(242, 213, 134, 0.08)';
-        worldCtx.lineWidth = 1.5;
-        worldCtx.setLineDash([6, 4]);
-        worldCtx.beginPath();
-        worldCtx.arc(bx, by, effRange, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.stroke();
-        worldCtx.restore();
-      }
-
-      worldCtx.fillStyle = '#8e8a82';
-      worldCtx.strokeStyle = '#3b3935';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Stone corner battlements
-      const merlon = half * 0.42;
-      worldCtx.fillStyle = '#b4afa4';
-      [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-      ].forEach(([sx, sy]) => {
-        worldCtx.fillRect(bx + sx * half - merlon / 2, by + sy * half - merlon / 2, merlon, merlon);
-        worldCtx.strokeRect(bx + sx * half - merlon / 2, by + sy * half - merlon / 2, merlon, merlon);
-      });
-
-      // Central parapet platform
-      const core = half * 0.62;
-      worldCtx.fillStyle = '#5a554c';
-      worldCtx.fillRect(bx - core, by - core, core * 2, core * 2);
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.2;
-      worldCtx.strokeRect(bx - core, by - core, core * 2, core * 2);
-
-      // Actual garrisoned Archer standing atop the tower parapet!
-      const dir = b.facing || 1;
-      const ar = Math.max(5.5, half * 0.34);
-      const ax = bx - dir * ar * 0.15;
-      const ay = by + ar * 0.12;
-
-      // Archer cloak/body in player banner color
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#14110d';
-      worldCtx.lineWidth = 1.3;
-      worldCtx.beginPath();
-      worldCtx.arc(ax, ay, ar * 0.82, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Archer hood/head
-      worldCtx.fillStyle = '#3f5f35';
-      worldCtx.beginPath();
-      worldCtx.arc(ax, ay - ar * 0.56, ar * 0.48, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Curved wooden bow + bowstring + nocked arrow
-      const bowX = ax + dir * ar * 0.85;
-      const bowY = ay - ar * 0.1;
-      worldCtx.strokeStyle = '#a16207';
-      worldCtx.lineWidth = 2.1;
-      worldCtx.beginPath();
-      if (dir > 0) {
-        worldCtx.arc(bowX - ar * 0.34, bowY, ar * 0.78, -Math.PI * 0.44, Math.PI * 0.44);
-      } else {
-        worldCtx.arc(bowX + ar * 0.34, bowY, ar * 0.78, Math.PI * 0.56, Math.PI * 1.44);
-      }
-      worldCtx.stroke();
-
-      // Bowstring
-      worldCtx.strokeStyle = '#f5efe2';
-      worldCtx.lineWidth = 0.9;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bowX - dir * ar * 0.14, bowY - ar * 0.72);
-      worldCtx.lineTo(bowX - dir * ar * 0.14, bowY + ar * 0.72);
-      worldCtx.stroke();
-
-      // Nocked arrow pointing outward
-      worldCtx.strokeStyle = '#f8fafc';
-      worldCtx.lineWidth = 1.4;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bowX - dir * ar * 0.25, bowY);
-      worldCtx.lineTo(bowX + dir * ar * 0.75, bowY);
-      worldCtx.stroke();
-    } else if (b.type === 'cart_grounds') {
-      // Rome: Stone courtyard + Roman crimson roof + twin chariot wheels
-      worldCtx.fillStyle = '#9c8b73';
-      worldCtx.strokeStyle = '#4e3f2f';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Imperial banner roof strip
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half * 0.88, by - half * 0.88, half * 1.76, half * 0.42);
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.2;
-      worldCtx.strokeRect(bx - half * 0.88, by - half * 0.88, half * 1.76, half * 0.42);
-
-      // Twin spoked chariot wheels + axle
-      const wr = half * 0.34;
-      const wy = by + half * 0.28;
-      worldCtx.strokeStyle = '#5c3416';
-      worldCtx.lineWidth = 2.2;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx - half * 0.48, wy);
-      worldCtx.lineTo(bx + half * 0.48, wy);
-      worldCtx.stroke();
-
-      [-0.45, 0.45].forEach((ox) => {
-        const wx = bx + half * ox;
-        worldCtx.strokeStyle = '#d4af37';
-        worldCtx.lineWidth = 2;
-        worldCtx.beginPath();
-        worldCtx.arc(wx, wy, wr, 0, Math.PI * 2);
-        worldCtx.stroke();
-        worldCtx.lineWidth = 1;
-        worldCtx.beginPath();
-        worldCtx.moveTo(wx - wr, wy);
-        worldCtx.lineTo(wx + wr, wy);
-        worldCtx.moveTo(wx, wy - wr);
-        worldCtx.lineTo(wx, wy + wr);
-        worldCtx.stroke();
-      });
-    } else if (b.type === 'agoge') {
-      // Greece: Marble temple portico + columns + bronze Spartan shield (Lambda)
-      worldCtx.fillStyle = '#d6cfc2';
-      worldCtx.strokeStyle = '#5b5347';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Pediment banner top
-      worldCtx.fillStyle = colorHex;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx - half * 0.9, by - half * 0.42);
-      worldCtx.lineTo(bx, by - half * 0.94);
-      worldCtx.lineTo(bx + half * 0.9, by - half * 0.42);
-      worldCtx.closePath();
-      worldCtx.fill();
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.1;
-      worldCtx.stroke();
-
-      // Columns on left & right
-      worldCtx.fillStyle = '#f3efe6';
-      [-0.74, 0.56].forEach((ox) => {
-        worldCtx.fillRect(bx + half * ox, by - half * 0.36, half * 0.18, half * 1.16);
-      });
-
-      // Center bronze hoplon shield with Lambda
-      const sr = half * 0.4;
-      worldCtx.fillStyle = '#d49a3a';
-      worldCtx.strokeStyle = '#5c3c10';
-      worldCtx.lineWidth = 1.5;
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by + half * 0.22, sr, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      worldCtx.strokeStyle = '#8b1e1e';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx - sr * 0.45, by + half * 0.22 + sr * 0.48);
-      worldCtx.lineTo(bx, by + half * 0.22 - sr * 0.48);
-      worldCtx.lineTo(bx + sr * 0.45, by + half * 0.22 + sr * 0.48);
-      worldCtx.stroke();
-    } else if (b.type === 'elephant_training') {
-      // Mali: Reinforced timber elephant pen + curved ivory tusk arch
-      worldCtx.fillStyle = '#8a6842';
-      worldCtx.strokeStyle = '#473018';
-      worldCtx.lineWidth = 2.2;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Banner awning
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(bx - half * 0.88, by - half * 0.88, half * 1.76, half * 0.44);
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.2;
-      worldCtx.strokeRect(bx - half * 0.88, by - half * 0.88, half * 1.76, half * 0.44);
-
-      // Elephant head silhouette + twin ivory tusks
-      worldCtx.fillStyle = '#6b7280';
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by + half * 0.2, half * 0.36, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.strokeStyle = '#f8f4e6';
-      worldCtx.lineWidth = 2.4;
-      worldCtx.beginPath();
-      worldCtx.moveTo(bx - half * 0.22, by + half * 0.28);
-      worldCtx.quadraticCurveTo(bx - half * 0.62, by + half * 0.62, bx - half * 0.52, by + half * 0.08);
-      worldCtx.moveTo(bx + half * 0.22, by + half * 0.28);
-      worldCtx.quadraticCurveTo(bx + half * 0.62, by + half * 0.62, bx + half * 0.52, by + half * 0.08);
-      worldCtx.stroke();
-    } else if (b.type === 'mosque') {
-      // Persia: Sandstone courtyard + ornate teal/gold dome + corner minarets + crescent
-      worldCtx.fillStyle = '#dec99f';
-      worldCtx.strokeStyle = '#755c34';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.fillRect(bx - half, by - half, half * 2, half * 2);
-      worldCtx.strokeRect(bx - half, by - half, half * 2, half * 2);
-
-      // Four slender corner minarets
-      const mr = half * 0.2;
-      worldCtx.fillStyle = '#f5e7c6';
-      [
-        [-0.78, -0.78],
-        [0.78, -0.78],
-        [-0.78, 0.78],
-        [0.78, 0.78],
-      ].forEach(([sx, sy]) => {
-        worldCtx.beginPath();
-        worldCtx.arc(bx + sx * half, by + sy * half, mr, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.stroke();
-      });
-
-      // Central teal/banner dome
-      worldCtx.fillStyle = '#1f7a8c';
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by, half * 0.58, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Inner player-color finial + golden crescent
-      worldCtx.fillStyle = colorHex;
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by, half * 0.26, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.arc(bx, by, half * 0.16, 0.4, Math.PI * 1.65);
-      worldCtx.stroke();
-    }
-
-    // Building HP bar when damaged
-    if (b.hp < b.maxHp) {
-      const pct = Math.max(0, b.hp / b.maxHp);
-      const barW = half * 1.7;
-      const barY = by - half - (b.spawnQueue > 0 ? 20 : 10);
-      worldCtx.fillStyle = 'rgba(14, 12, 9, 0.85)';
-      worldCtx.fillRect(bx - barW / 2 - 1, barY - 1, barW + 2, 6);
-      worldCtx.fillStyle = pct > 0.4 ? '#48bb78' : '#e53e3e';
-      worldCtx.fillRect(bx - barW / 2, barY, barW * pct, 4);
-    }
-  }
-
-  function drawAnimatedHorse(cx, cy, r, dir, stride, bodyColor, farLegColor, armored) {
-    const legW = Math.max(2.0, r * 0.23);
-    const bodyY = cy + r * 0.08;
-    const footY = cy + r * 1.02;
-
-    // Flowing horse tail
-    worldCtx.strokeStyle = '#2d190b';
-    worldCtx.lineWidth = Math.max(1.8, r * 0.2);
-    worldCtx.lineCap = 'round';
-    worldCtx.beginPath();
-    worldCtx.moveTo(cx - dir * r * 0.92, bodyY - r * 0.05);
-    worldCtx.quadraticCurveTo(cx - dir * r * 1.32, bodyY + r * 0.12, cx - dir * r * 1.22, bodyY + r * 0.5);
-    worldCtx.stroke();
-
-    // Far-side legs
-    worldCtx.strokeStyle = farLegColor;
-    worldCtx.lineWidth = legW;
-    worldCtx.beginPath();
-    worldCtx.moveTo(cx - dir * r * 0.56, bodyY + r * 0.22);
-    worldCtx.lineTo(cx - dir * r * 0.62 - stride, footY - r * 0.06);
-    worldCtx.moveTo(cx + dir * r * 0.56, bodyY + r * 0.22);
-    worldCtx.lineTo(cx + dir * r * 0.62 + stride, footY - r * 0.06);
-    worldCtx.stroke();
-
-    // Horse barrel / body
-    worldCtx.fillStyle = bodyColor;
-    worldCtx.strokeStyle = '#23150b';
-    worldCtx.lineWidth = 1.4;
-    worldCtx.beginPath();
-    worldCtx.ellipse(cx, bodyY, r * 0.98, r * 0.44, 0, 0, Math.PI * 2);
-    worldCtx.fill();
-    worldCtx.stroke();
-
-    // Steel armor barding for French Knights
-    if (armored) {
-      worldCtx.fillStyle = '#94a3b8';
-      worldCtx.strokeStyle = '#e2e8f0';
-      worldCtx.lineWidth = 1.2;
-      worldCtx.beginPath();
-      worldCtx.ellipse(cx + dir * r * 0.1, bodyY - r * 0.02, r * 0.82, r * 0.34, 0, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-    }
-
-    // Near-side legs + dark hooves
-    const drawLeg = (topX, botX) => {
-      worldCtx.strokeStyle = bodyColor;
-      worldCtx.lineWidth = legW;
-      worldCtx.beginPath();
-      worldCtx.moveTo(topX, bodyY + r * 0.25);
-      worldCtx.lineTo(botX, footY);
-      worldCtx.stroke();
-
-      worldCtx.strokeStyle = '#1c120a';
-      worldCtx.lineWidth = legW + 0.5;
-      worldCtx.beginPath();
-      worldCtx.moveTo(botX, footY - r * 0.14);
-      worldCtx.lineTo(botX, footY + r * 0.04);
-      worldCtx.stroke();
-    };
-    drawLeg(cx - dir * r * 0.72, cx - dir * r * 0.78 + stride);
-    drawLeg(cx + dir * r * 0.7, cx + dir * r * 0.76 - stride);
-
-    // Arched horse neck
-    worldCtx.fillStyle = armored ? '#cbd5e1' : bodyColor;
-    worldCtx.strokeStyle = '#23150b';
-    worldCtx.lineWidth = 1.3;
-    worldCtx.beginPath();
-    worldCtx.moveTo(cx + dir * r * 0.55, bodyY - r * 0.15);
-    worldCtx.lineTo(cx + dir * r * 0.92, bodyY - r * 0.76);
-    worldCtx.lineTo(cx + dir * r * 1.16, bodyY - r * 0.56);
-    worldCtx.lineTo(cx + dir * r * 0.88, bodyY + r * 0.12);
-    worldCtx.closePath();
-    worldCtx.fill();
-    worldCtx.stroke();
-
-    // Dark mane
-    worldCtx.strokeStyle = '#2d190b';
-    worldCtx.lineWidth = Math.max(1.6, r * 0.16);
-    worldCtx.beginPath();
-    worldCtx.moveTo(cx + dir * r * 0.56, bodyY - r * 0.24);
-    worldCtx.lineTo(cx + dir * r * 0.9, bodyY - r * 0.74);
-    worldCtx.stroke();
-
-    // Horse head / muzzle & armored chanfron
-    const hx = cx + dir * r * 1.15;
-    const hy = bodyY - r * 0.62;
-    worldCtx.fillStyle = bodyColor;
-    worldCtx.strokeStyle = '#23150b';
-    worldCtx.lineWidth = 1.25;
-    worldCtx.beginPath();
-    worldCtx.ellipse(hx, hy, r * 0.4, r * 0.24, dir * 0.35, 0, Math.PI * 2);
-    worldCtx.fill();
-    worldCtx.stroke();
-
-    if (armored) {
-      worldCtx.fillStyle = '#e2e8f0';
-      worldCtx.beginPath();
-      worldCtx.ellipse(hx + dir * r * 0.08, hy - r * 0.05, r * 0.26, r * 0.12, dir * 0.35, 0, Math.PI * 2);
-      worldCtx.fill();
-    }
-
-    // Ear
-    worldCtx.fillStyle = bodyColor;
-    worldCtx.beginPath();
-    worldCtx.moveTo(cx + dir * r * 0.92, bodyY - r * 0.78);
-    worldCtx.lineTo(cx + dir * r * 0.98, bodyY - r * 1.05);
-    worldCtx.lineTo(cx + dir * r * 1.08, bodyY - r * 0.78);
-    worldCtx.closePath();
-    worldCtx.fill();
-    worldCtx.stroke();
-
-    return bodyY;
-  }
-
-  function drawUnit(u, vx, vy, tilePx, colorHex, isSelected) {
-    const r = Math.max(7, tilePx * 0.44);
-    const isMountedArcher = u.type === 'archer' && Boolean(u.isMountedArcher);
-    const isLarge =
-      u.type === 'cavalry' ||
-      u.type === 'knight' ||
-      u.type === 'chariot' ||
-      u.type === 'elephant_rider' ||
-      isMountedArcher;
-    const isHuge = u.type === 'chariot' || u.type === 'elephant_rider';
-    const swing = u.attackAnimTimer > 0 ? Math.sin((u.attackAnimTimer / 0.24) * Math.PI) * 0.65 : 0;
-    const bob =
-      (u.state === 'gathering' || u.state === 'working_farm' || u.state === 'working_mine') && !u.paused
-        ? Math.sin(sim.elapsed * 10) * (tilePx * 0.07)
-        : 0;
-    const dir = u.facing || 1;
-    const isRiding = u.state === 'moving' || u.state === 'attacking';
-
-    // Selection ring
-    if (isSelected) {
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 2.4;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy, r * (isHuge ? 1.9 : isLarge ? 1.55 : 1.0) + 5, 0, Math.PI * 2);
-      worldCtx.stroke();
-    }
-
-    // Greek Spartan 8+ Phalanx subtle golden aura
-    if (u.type === 'spartan' && u.phalanxActive && !u.undead) {
-      worldCtx.strokeStyle = 'rgba(242, 213, 134, 0.68)';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy + r * 0.2, r * 1.18, 0, Math.PI * 2);
-      worldCtx.stroke();
-    }
-
-    // Ground shadow
-    worldCtx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-    worldCtx.beginPath();
-    worldCtx.ellipse(
-      vx,
-      vy + r * (isHuge ? 1.1 : isLarge ? 0.9 : 0.75),
-      r * (isHuge ? 1.65 : isLarge ? 1.3 : 0.85),
-      r * (isHuge ? 0.56 : 0.45),
-      0,
-      0,
-      Math.PI * 2
-    );
-    worldCtx.fill();
-
-    // EGYPTIAN UNDEAD MUMMY MODE (overrides normal sprite for 2 seconds upon death!)
-    if (u.undead) {
-      const auraR = r * 1.15 + Math.sin(sim.elapsed * 14) * 1.5;
-      worldCtx.strokeStyle = 'rgba(134, 239, 172, 0.78)';
-      worldCtx.fillStyle = 'rgba(214, 188, 120, 0.2)';
-      worldCtx.lineWidth = 2;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy, auraR, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Linen-wrapped mummy body
-      worldCtx.fillStyle = '#e5dcc2';
-      worldCtx.strokeStyle = '#5c4e32';
-      worldCtx.lineWidth = 1.5;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy + r * 0.05, r * 0.8, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Bandage wrap stripes across torso
-      worldCtx.strokeStyle = '#8b7752';
-      worldCtx.lineWidth = 1.3;
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - r * 0.65, vy - r * 0.15);
-      worldCtx.lineTo(vx + r * 0.65, vy + r * 0.1);
-      worldCtx.moveTo(vx - r * 0.6, vy + r * 0.25);
-      worldCtx.lineTo(vx + r * 0.6, vy + r * 0.45);
-      worldCtx.stroke();
-
-      // Outstretched bandaged mummy arms
-      worldCtx.strokeStyle = '#dfd4b5';
-      worldCtx.lineWidth = Math.max(2.4, r * 0.28);
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx + dir * r * 0.4, vy - r * 0.15);
-      worldCtx.lineTo(vx + dir * r * (1.15 + swing * 0.4), vy - r * 0.25);
-      worldCtx.moveTo(vx + dir * r * 0.35, vy + r * 0.18);
-      worldCtx.lineTo(vx + dir * r * (1.05 + swing * 0.4), vy + r * 0.08);
-      worldCtx.stroke();
-
-      // Bandaged mummy head
-      worldCtx.fillStyle = '#eee6ce';
-      worldCtx.strokeStyle = '#5c4e32';
-      worldCtx.lineWidth = 1.4;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy - r * 0.62, r * 0.46, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Glowing emerald-gold undead eyes
-      worldCtx.fillStyle = '#68f0a4';
-      worldCtx.beginPath();
-      worldCtx.arc(vx + dir * r * 0.12 - r * 0.11, vy - r * 0.64, Math.max(1.5, r * 0.11), 0, Math.PI * 2);
-      worldCtx.arc(vx + dir * r * 0.12 + r * 0.11, vy - r * 0.64, Math.max(1.5, r * 0.11), 0, Math.PI * 2);
-      worldCtx.fill();
-
-      // 2-second undead countdown bar
-      const pct = Math.max(0, Math.min(1, u.undeadTimer / (SIM.EGYPT_UNDEAD_DURATION || 2.0)));
-      const barW = Math.max(26, r * 2.5);
-      const by = vy - r * 1.7;
-      worldCtx.fillStyle = 'rgba(14, 12, 9, 0.85)';
-      worldCtx.fillRect(vx - barW / 2 - 1, by - 1, barW + 2, 6);
-      worldCtx.fillStyle = '#68f0a4';
-      worldCtx.fillRect(vx - barW / 2, by, barW * pct, 4);
-      return;
-    }
-
-    if (u.type === 'cavalry' || u.type === 'knight' || isMountedArcher) {
-      const isKnight = u.type === 'knight';
-      const stride = isRiding ? Math.sin(sim.elapsed * (isMountedArcher ? 15 : 14)) * r * 0.34 : 0;
-      const bodyColor = isKnight ? '#4a3525' : isMountedArcher ? '#9c6e3e' : '#7c4d2b';
-      const farLegColor = isKnight ? '#2d1f15' : '#4e2e17';
-      const bodyY = drawAnimatedHorse(vx, vy, r, dir, stride, bodyColor, farLegColor, isKnight);
-
-      // Saddle cloth + Rider tunic
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = isKnight ? '#f2d586' : '#14110d';
-      worldCtx.lineWidth = 1.4;
-      worldCtx.fillRect(vx - r * 0.36, bodyY - r * 0.35, r * 0.72, r * 0.48);
-      if (isKnight) {
-        worldCtx.strokeRect(vx - r * 0.36, bodyY - r * 0.35, r * 0.72, r * 0.48);
-      }
-
-      // Rider torso (steel plate for Knight, banner tunic for Cavalry/Mounted Archer)
-      worldCtx.fillStyle = isKnight ? '#cbd5e1' : colorHex;
-      worldCtx.strokeStyle = '#14110d';
-      worldCtx.beginPath();
-      worldCtx.arc(vx - dir * r * 0.05, bodyY - r * 0.56, r * (isKnight ? 0.54 : 0.48), 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      if (isKnight) {
-        // Knight visor helmet + crimson/gold plume + armored kite shield
-        worldCtx.fillStyle = '#e2e8f0';
-        worldCtx.strokeStyle = '#334155';
-        worldCtx.lineWidth = 1.5;
-        worldCtx.beginPath();
-        worldCtx.arc(vx - dir * r * 0.05, bodyY - r * 1.12, r * 0.36, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.stroke();
-
-        // Helmet visor slit
-        worldCtx.strokeStyle = '#1e293b';
-        worldCtx.lineWidth = 1.6;
-        worldCtx.beginPath();
-        worldCtx.moveTo(vx + dir * r * 0.02, bodyY - r * 1.12);
-        worldCtx.lineTo(vx + dir * r * 0.28, bodyY - r * 1.12);
-        worldCtx.stroke();
-
-        // Knight plume
-        worldCtx.strokeStyle = colorHex;
-        worldCtx.lineWidth = 2.6;
-        worldCtx.beginPath();
-        worldCtx.moveTo(vx - dir * r * 0.08, bodyY - r * 1.44);
-        worldCtx.quadraticCurveTo(vx - dir * r * 0.42, bodyY - r * 1.56, vx - dir * r * 0.55, bodyY - r * 1.2);
-        worldCtx.stroke();
-
-        // Knight armored shield with banner stripe
-        worldCtx.fillStyle = colorHex;
-        worldCtx.strokeStyle = '#f2d586';
-        worldCtx.lineWidth = 1.5;
-        worldCtx.beginPath();
-        worldCtx.moveTo(vx + dir * r * 0.15, bodyY - r * 0.72);
-        worldCtx.lineTo(vx + dir * r * 0.58, bodyY - r * 0.62);
-        worldCtx.lineTo(vx + dir * r * 0.45, bodyY - r * 0.1);
-        worldCtx.lineTo(vx + dir * r * 0.12, bodyY - r * 0.25);
-        worldCtx.closePath();
-        worldCtx.fill();
-        worldCtx.stroke();
-
-        // Heavy gilded knight lance
-        worldCtx.strokeStyle = '#f8fafc';
-        worldCtx.lineWidth = 2.6;
-        worldCtx.beginPath();
-        worldCtx.moveTo(vx - dir * r * 0.32, bodyY - r * 0.5);
-        worldCtx.lineTo(vx + dir * r * (1.85 + swing), bodyY - r * (1.02 - swing * 0.4));
-        worldCtx.stroke();
-      } else if (isMountedArcher) {
-        // Mongolian Mounted Archer: fur-trimmed steppe helmet + recurved bow
-        worldCtx.fillStyle = '#3f5f35';
-        worldCtx.strokeStyle = '#d4af37';
-        worldCtx.lineWidth = 1.3;
-        worldCtx.beginPath();
-        worldCtx.arc(vx - dir * r * 0.05, bodyY - r * 1.06, r * 0.34, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.stroke();
-
-        const bowX = vx + dir * r * 0.68;
-        const bowY = bodyY - r * 0.68;
-        worldCtx.strokeStyle = '#a16207';
-        worldCtx.lineWidth = 2.3;
-        worldCtx.beginPath();
-        if (dir > 0) {
-          worldCtx.arc(bowX - r * 0.32, bowY, r * 0.68, -Math.PI * 0.42, Math.PI * 0.42);
-        } else {
-          worldCtx.arc(bowX + r * 0.32, bowY, r * 0.68, Math.PI * 0.58, Math.PI * 1.42);
-        }
-        worldCtx.stroke();
-        worldCtx.strokeStyle = '#f5efe2';
-        worldCtx.lineWidth = 0.95;
-        worldCtx.beginPath();
-        worldCtx.moveTo(bowX - dir * r * 0.15, bowY - r * 0.62);
-        worldCtx.lineTo(bowX - dir * r * 0.15, bowY + r * 0.62);
-        worldCtx.stroke();
-      } else {
-        // Standard Cavalry steel helmet + lance
-        worldCtx.fillStyle = '#d4d8df';
-        worldCtx.beginPath();
-        worldCtx.arc(vx - dir * r * 0.05, bodyY - r * 1.08, r * 0.32, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.stroke();
-
-        worldCtx.strokeStyle = '#e2e8f0';
-        worldCtx.lineWidth = 2.1;
-        worldCtx.beginPath();
-        worldCtx.moveTo(vx - dir * r * 0.28, bodyY - r * 0.48);
-        worldCtx.lineTo(vx + dir * r * (1.72 + swing), bodyY - r * (0.95 - swing * 0.4));
-        worldCtx.stroke();
-      }
-    } else if (u.type === 'chariot') {
-      // ROME CHARIOT: Two animated horses pulling a wheeled chariot with a warrior riding!
-      const hr = r * 0.72;
-      const stride = isRiding ? Math.sin(sim.elapsed * 16) * hr * 0.38 : 0;
-      const h1x = vx + dir * r * 0.78;
-      const h1y = vy - r * 0.32;
-      const h2x = vx + dir * r * 0.92;
-      const h2y = vy + r * 0.22;
-
-      // Back horse (slightly higher)
-      drawAnimatedHorse(h1x, h1y, hr, dir, -stride, '#8c5a32', '#4e2e17', false);
-      // Front horse (slightly lower)
-      drawAnimatedHorse(h2x, h2y, hr, dir, stride, '#b37a46', '#5e3a1e', false);
-
-      // Harness shafts linking both horses to chariot cab
-      const cabX = vx - dir * r * 0.62;
-      const cabY = vy + r * 0.15;
-      worldCtx.strokeStyle = '#6b4226';
-      worldCtx.lineWidth = 2.1;
-      worldCtx.beginPath();
-      worldCtx.moveTo(cabX + dir * r * 0.2, cabY - r * 0.2);
-      worldCtx.lineTo(h1x + dir * hr * 0.3, h1y + hr * 0.08);
-      worldCtx.moveTo(cabX + dir * r * 0.2, cabY + r * 0.1);
-      worldCtx.lineTo(h2x + dir * hr * 0.3, h2y + hr * 0.08);
-      worldCtx.stroke();
-
-      // Chariot armored wooden/gold cab
-      worldCtx.fillStyle = '#7c4a21';
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.7;
-      worldCtx.beginPath();
-      worldCtx.roundRect(cabX - r * 0.56, cabY - r * 0.42, r * 1.05, r * 0.72, 4);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Banner trim on chariot side
-      worldCtx.fillStyle = colorHex;
-      worldCtx.fillRect(cabX - r * 0.46, cabY - r * 0.28, r * 0.85, r * 0.26);
-
-      // Roman warrior riding inside the chariot
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#14110d';
-      worldCtx.lineWidth = 1.3;
-      worldCtx.beginPath();
-      worldCtx.arc(cabX - dir * r * 0.05, cabY - r * 0.62, r * 0.44, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Roman bronze helmet + crimson crest
-      worldCtx.fillStyle = '#e5b869';
-      worldCtx.beginPath();
-      worldCtx.arc(cabX - dir * r * 0.05, cabY - r * 1.1, r * 0.3, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-      worldCtx.strokeStyle = '#dc2626';
-      worldCtx.lineWidth = 2.4;
-      worldCtx.beginPath();
-      worldCtx.arc(cabX - dir * r * 0.05, cabY - r * 1.18, r * 0.34, Math.PI * 1.1, Math.PI * 1.9);
-      worldCtx.stroke();
-
-      // Chariot warrior spear
-      worldCtx.strokeStyle = '#f1f5f9';
-      worldCtx.lineWidth = 2.1;
-      worldCtx.beginPath();
-      worldCtx.moveTo(cabX - dir * r * 0.25, cabY - r * 0.65);
-      worldCtx.lineTo(cabX + dir * r * (1.45 + swing), cabY - r * (1.05 - swing * 0.35));
-      worldCtx.stroke();
-
-      // Spoked golden-rimmed chariot wheel
-      const wx = cabX - dir * r * 0.1;
-      const wy = cabY + r * 0.35;
-      const wr = r * 0.44;
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.fillStyle = 'rgba(40, 24, 12, 0.45)';
-      worldCtx.lineWidth = 2.2;
-      worldCtx.beginPath();
-      worldCtx.arc(wx, wy, wr, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-      const spin = isRiding ? sim.elapsed * 12 * dir : 0;
-      worldCtx.lineWidth = 1.2;
-      for (let k = 0; k < 4; k++) {
-        const a = spin + (k * Math.PI) / 4;
-        worldCtx.beginPath();
-        worldCtx.moveTo(wx - Math.cos(a) * wr, wy - Math.sin(a) * wr);
-        worldCtx.lineTo(wx + Math.cos(a) * wr, wy + Math.sin(a) * wr);
-        worldCtx.stroke();
-      }
-    } else if (u.type === 'elephant_rider') {
-      // MALI WAR ELEPHANT + RIDER
-      const er = r * 1.22;
-      const stride = isRiding ? Math.sin(sim.elapsed * 7) * er * 0.22 : 0;
-      const bodyY = vy + er * 0.06;
-      const footY = vy + er * 1.0;
-
-      // 4 thick elephant legs (far pair + near pair)
-      const legW = Math.max(3.6, er * 0.32);
-      worldCtx.strokeStyle = '#4b5563';
-      worldCtx.lineWidth = legW;
-      worldCtx.lineCap = 'round';
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - dir * er * 0.55, bodyY + er * 0.25);
-      worldCtx.lineTo(vx - dir * er * 0.58 - stride, footY - er * 0.06);
-      worldCtx.moveTo(vx + dir * er * 0.5, bodyY + er * 0.25);
-      worldCtx.lineTo(vx + dir * er * 0.52 + stride, footY - er * 0.06);
-      worldCtx.stroke();
-
-      // Massive elephant torso
-      worldCtx.fillStyle = '#6b7280';
-      worldCtx.strokeStyle = '#1f2937';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.beginPath();
-      worldCtx.ellipse(vx - dir * er * 0.05, bodyY, er * 1.05, er * 0.68, 0, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Near-side thick legs
-      worldCtx.strokeStyle = '#6b7280';
-      worldCtx.lineWidth = legW;
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - dir * er * 0.72, bodyY + er * 0.28);
-      worldCtx.lineTo(vx - dir * er * 0.74 + stride, footY);
-      worldCtx.moveTo(vx + dir * er * 0.62, bodyY + er * 0.28);
-      worldCtx.lineTo(vx + dir * er * 0.64 - stride, footY);
-      worldCtx.stroke();
-
-      // Elephant head + large ear
-      const hx = vx + dir * er * 0.92;
-      const hy = bodyY - er * 0.16;
-      worldCtx.fillStyle = '#6b7280';
-      worldCtx.strokeStyle = '#1f2937';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.arc(hx, hy, er * 0.54, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Flapping ear
-      worldCtx.fillStyle = '#525b68';
-      worldCtx.beginPath();
-      worldCtx.ellipse(hx - dir * er * 0.28, hy + er * 0.05, er * 0.34, er * 0.48, dir * 0.15, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Raised curling trunk
-      worldCtx.strokeStyle = '#6b7280';
-      worldCtx.lineWidth = Math.max(3.2, er * 0.28);
-      worldCtx.beginPath();
-      worldCtx.moveTo(hx + dir * er * 0.42, hy + er * 0.05);
-      worldCtx.quadraticCurveTo(
-        hx + dir * er * (0.98 + swing * 0.3),
-        hy + er * (0.4 - swing * 0.6),
-        hx + dir * er * (0.85 + swing * 0.4),
-        hy + er * (0.78 - swing * 0.9)
-      );
-      worldCtx.stroke();
-
-      // Curved white ivory tusks
-      worldCtx.strokeStyle = '#fefce8';
-      worldCtx.lineWidth = Math.max(2.4, er * 0.18);
-      worldCtx.beginPath();
-      worldCtx.moveTo(hx + dir * er * 0.3, hy + er * 0.22);
-      worldCtx.quadraticCurveTo(hx + dir * er * 0.85, hy + er * 0.55, hx + dir * er * 1.05, hy + er * 0.08);
-      worldCtx.stroke();
-
-      // Ornate gilded howdah saddle cloth on back
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.fillRect(vx - er * 0.48, bodyY - er * 0.72, er * 0.9, er * 0.54);
-      worldCtx.strokeRect(vx - er * 0.48, bodyY - er * 0.72, er * 0.9, er * 0.54);
-
-      // Elephant Rider seated atop howdah
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#14110d';
-      worldCtx.lineWidth = 1.4;
-      worldCtx.beginPath();
-      worldCtx.arc(vx - dir * er * 0.02, bodyY - er * 0.96, r * 0.46, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-      worldCtx.fillStyle = '#f2d586';
-      worldCtx.beginPath();
-      worldCtx.arc(vx - dir * er * 0.02, bodyY - er * 1.38, r * 0.3, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Rider war spear
-      worldCtx.strokeStyle = '#f8fafc';
-      worldCtx.lineWidth = 2.2;
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - dir * er * 0.2, bodyY - er * 0.95);
-      worldCtx.lineTo(vx + dir * er * (1.25 + swing * 0.5), bodyY - er * (1.2 - swing * 0.35));
-      worldCtx.stroke();
-    } else if (u.type === 'spartan') {
-      // GREECE SPARTAN: Crimson/banner cape, bronze armor, crested Corinthian helmet, Lambda hoplon shield & dory spear
-      // Flowing cloak behind
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#14110d';
-      worldCtx.lineWidth = 1.3;
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - dir * r * 0.2, vy - r * 0.3);
-      worldCtx.lineTo(vx - dir * r * 1.05, vy + r * 0.55);
-      worldCtx.lineTo(vx - dir * r * 0.25, vy + r * 0.72);
-      worldCtx.closePath();
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Bronze cuirass torso
-      worldCtx.fillStyle = '#c88d32';
-      worldCtx.strokeStyle = '#3b2509';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy + r * 0.04, r * 0.82, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Corinthian bronze helmet + crimson crest
-      worldCtx.fillStyle = '#e5b869';
-      worldCtx.strokeStyle = '#3b2509';
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy - r * 0.62, r * 0.46, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      worldCtx.strokeStyle = '#dc2626';
-      worldCtx.lineWidth = 3.0;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy - r * 0.72, r * 0.48, Math.PI * 1.05, Math.PI * 1.95);
-      worldCtx.stroke();
-
-      // Long Spartan Dory Spear
-      worldCtx.strokeStyle = '#e2e8f0';
-      worldCtx.lineWidth = 2.4;
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - dir * r * 0.55, vy + r * 0.2);
-      worldCtx.lineTo(vx + dir * r * (1.75 + swing), vy - r * (0.75 - swing * 0.45));
-      worldCtx.stroke();
-
-      // Round bronze Hoplon Shield with Lambda
-      const sx = vx + dir * r * 0.52;
-      const sy = vy + r * 0.1;
-      worldCtx.fillStyle = '#d49a3a';
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.arc(sx, sy, r * 0.54, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      worldCtx.strokeStyle = '#8b1e1e';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.moveTo(sx - r * 0.22, sy + r * 0.24);
-      worldCtx.lineTo(sx, sy - r * 0.24);
-      worldCtx.lineTo(sx + r * 0.22, sy + r * 0.24);
-      worldCtx.stroke();
-    } else if (u.type === 'priest') {
-      // PERSIA PRIEST: Robes, ornate turban, glowing conversion staff
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.moveTo(vx - r * 0.72, vy + r * 0.72);
-      worldCtx.lineTo(vx - r * 0.46, vy - r * 0.42);
-      worldCtx.lineTo(vx + r * 0.46, vy - r * 0.42);
-      worldCtx.lineTo(vx + r * 0.72, vy + r * 0.72);
-      worldCtx.closePath();
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // White & gold Persian turban
-      worldCtx.fillStyle = '#f8fafc';
-      worldCtx.strokeStyle = '#d4af37';
-      worldCtx.lineWidth = 1.5;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy - r * 0.62, r * 0.48, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-      worldCtx.fillStyle = '#a855f7';
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy - r * 0.72, r * 0.14, 0, Math.PI * 2);
-      worldCtx.fill();
-
-      // Ornate golden staff + glowing violet-gold orb
-      const stX = vx + dir * r * 0.78;
-      worldCtx.strokeStyle = '#d4af37';
-      worldCtx.lineWidth = 2.3;
-      worldCtx.beginPath();
-      worldCtx.moveTo(stX, vy + r * 0.68);
-      worldCtx.lineTo(stX, vy - r * 1.15);
-      worldCtx.stroke();
-
-      const glow = 0.26 + Math.sin(sim.elapsed * 8) * 0.06;
-      worldCtx.fillStyle = `rgba(192, 132, 252, ${glow + 0.35})`;
-      worldCtx.beginPath();
-      worldCtx.arc(stX, vy - r * 1.25, r * 0.42, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.fillStyle = '#f5d0fe';
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.2;
-      worldCtx.beginPath();
-      worldCtx.arc(stX, vy - r * 1.25, r * 0.24, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-    } else {
-      // Human body (tunic) — Villager, Melee, Standard Archer
-      worldCtx.fillStyle = colorHex;
-      worldCtx.strokeStyle = '#14110d';
-      worldCtx.lineWidth = 1.6;
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy + bob * 0.5, r * 0.78, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      // Head / Helmet
-      worldCtx.fillStyle = u.type === 'melee' ? '#cbd5e1' : u.type === 'archer' ? '#3f5f35' : '#f2d0a7';
-      worldCtx.beginPath();
-      worldCtx.arc(vx, vy - r * 0.55 + bob, r * 0.44, 0, Math.PI * 2);
-      worldCtx.fill();
-      worldCtx.stroke();
-
-      if (u.type === 'melee') {
-        // Gleaming sword blade + crossguard
-        const sx = vx + u.facing * r * 0.65;
-        const sy = vy + r * 0.05;
-        worldCtx.save();
-        worldCtx.translate(sx, sy);
-        worldCtx.rotate(u.facing * (-0.55 + swing));
-        worldCtx.strokeStyle = '#f1f5f9';
-        worldCtx.lineWidth = 2.6;
-        worldCtx.beginPath();
-        worldCtx.moveTo(0, 0);
-        worldCtx.lineTo(0, -r * 1.45);
-        worldCtx.stroke();
-        worldCtx.strokeStyle = '#e5b869';
-        worldCtx.lineWidth = 2.2;
-        worldCtx.beginPath();
-        worldCtx.moveTo(-r * 0.32, -r * 0.22);
-        worldCtx.lineTo(r * 0.32, -r * 0.22);
-        worldCtx.stroke();
-        worldCtx.restore();
-      } else if (u.type === 'archer') {
-        // Curved wooden bow + bowstring
-        const bx = vx + u.facing * r * 0.78;
-        const by = vy - r * 0.1;
-        worldCtx.strokeStyle = '#a16207';
-        worldCtx.lineWidth = 2.4;
-        worldCtx.beginPath();
-        if (u.facing > 0) {
-          worldCtx.arc(bx - r * 0.35, by, r * 0.75, -Math.PI * 0.42, Math.PI * 0.42);
-        } else {
-          worldCtx.arc(bx + r * 0.35, by, r * 0.75, Math.PI * 0.58, Math.PI * 1.42);
-        }
-        worldCtx.stroke();
-        // Bowstring
-        worldCtx.strokeStyle = '#f5efe2';
-        worldCtx.lineWidth = 1;
-        worldCtx.beginPath();
-        worldCtx.moveTo(bx - u.facing * r * 0.18, by - r * 0.7);
-        worldCtx.lineTo(bx - u.facing * r * 0.18, by + r * 0.7);
-        worldCtx.stroke();
-      } else if (u.carrying) {
-        // Villager carry bundle
-        const carryX = vx + u.facing * r * 0.88;
-        const carryY = vy - r * 0.05;
-        if (u.carrying.type === 'wood') {
-          worldCtx.fillStyle = '#9c6b3e';
-          worldCtx.strokeStyle = '#f2d586';
-          worldCtx.lineWidth = 1;
-          worldCtx.fillRect(carryX - r * 0.38, carryY - r * 0.24, r * 0.76, r * 0.46);
-          worldCtx.strokeRect(carryX - r * 0.38, carryY - r * 0.24, r * 0.76, r * 0.46);
-        } else {
-          worldCtx.fillStyle = '#e53e3e';
-          worldCtx.strokeStyle = '#ffd5d5';
-          worldCtx.lineWidth = 1;
-          worldCtx.beginPath();
-          worldCtx.arc(carryX, carryY, r * 0.34, 0, Math.PI * 2);
-          worldCtx.fill();
-          worldCtx.stroke();
-        }
-      }
-    }
-
-    // Progress bar for gathering, farming, or training
-    let progressPct = null;
-    let progressColor = '#e5b869';
-    if (u.state === 'gathering') {
-      progressPct = Math.min(1, u.gatherTimer / SIM.GATHER_DURATION);
-      progressColor = u.assignedTask === 'chop' ? '#e5b869' : '#f27272';
-    } else if (u.state === 'training' && u.trainDuration > 0) {
-      progressPct = Math.min(1, u.trainTimer / u.trainDuration);
-      progressColor = '#63b3ed';
-    } else if (u.state === 'working_farm') {
-      progressPct = Math.min(1, u.workTimer / SIM.FARM_CYCLE_SECONDS);
-      progressColor = '#f28b82';
-    }
-
-    if (progressPct !== null) {
-      const barW = Math.max(26, r * 2.5);
-      const bx = vx - barW / 2;
-      const by = vy - r * 1.75;
-      worldCtx.fillStyle = 'rgba(14, 12, 9, 0.82)';
-      worldCtx.fillRect(bx - 1, by - 1, barW + 2, 7);
-      worldCtx.fillStyle = progressColor;
-      worldCtx.fillRect(bx, by, barW * progressPct, 5);
-    }
-
-    // Unit HP bar when damaged
-    if (u.hp < u.maxHp) {
-      const pct = Math.max(0, u.hp / u.maxHp);
-      const barW = Math.max(24, r * 2.4);
-      const by = vy - r * (isHuge ? 2.15 : isLarge ? 1.8 : 1.55) - (progressPct !== null ? 9 : 0);
-      worldCtx.fillStyle = 'rgba(14, 12, 9, 0.85)';
-      worldCtx.fillRect(vx - barW / 2 - 1, by - 1, barW + 2, 6);
-      worldCtx.fillStyle = pct > 0.4 ? '#48bb78' : '#e53e3e';
-      worldCtx.fillRect(vx - barW / 2, by, barW * pct, 4);
-    }
-
-    // Paused badge for clicked villager
-    if (u.paused) {
-      worldCtx.font = '700 10px Inter, sans-serif';
-      worldCtx.textAlign = 'center';
-      const pillW = 48;
-      const pillY = vy - r * 2.55 - 8;
-      worldCtx.fillStyle = 'rgba(20, 17, 12, 0.9)';
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1;
-      worldCtx.fillRect(vx - pillW / 2, pillY, pillW, 14);
-      worldCtx.strokeRect(vx - pillW / 2, pillY, pillW, 14);
-      worldCtx.fillStyle = '#f2d586';
-      worldCtx.fillText('PAUSED', vx, pillY + 10.5);
-    }
   }
 
   function drawWorld() {
@@ -4420,373 +3336,6 @@ window.AOE_MAP_VIEW = (function () {
       return;
     }
 
-    const { width, height, terrain, elevation, trees, bushes, explored, circles } = world;
-
-    worldCtx.fillStyle = '#0e0c09';
-    worldCtx.fillRect(0, 0, viewW, viewH);
-
-    const startX = Math.max(0, Math.floor(camera.x - viewW / (2 * tilePx)) - 1);
-    const endX = Math.min(width - 1, Math.ceil(camera.x + viewW / (2 * tilePx)) + 1);
-    const startY = Math.max(0, Math.floor(camera.y - viewH / (2 * tilePx)) - 1);
-    const endY = Math.min(height - 1, Math.ceil(camera.y + viewH / (2 * tilePx)) + 1);
-
-    const originX = viewW / 2 - camera.x * tilePx;
-    const originY = viewH / 2 - camera.y * tilePx;
-    const drawSize = Math.ceil(tilePx) + 0.5;
-
-    // 1. Terrain tiles
-    for (let y = startY; y <= endY; y++) {
-      const sy = originY + y * tilePx;
-      const row = y * width;
-      for (let x = startX; x <= endX; x++) {
-        const idx = row + x;
-        const sx = originX + x * tilePx;
-
-        if (fogEnabled && explored[idx] === 0) {
-          worldCtx.fillStyle = '#100e0b';
-          worldCtx.fillRect(sx, sy, drawSize, drawSize);
-          continue;
-        }
-
-        const t = terrain[idx];
-        const elev = elevation[idx];
-        worldCtx.fillStyle = rgbCss(getTileRgb(t, elev));
-        worldCtx.fillRect(sx, sy, drawSize, drawSize);
-
-        if (tilePx >= 11) {
-          if (x + 1 < width && elevation[idx + 1] !== elev) {
-            worldCtx.fillStyle = elevation[idx + 1] > elev ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.08)';
-            worldCtx.fillRect(sx + tilePx - 1.5, sy, 1.5, tilePx);
-          }
-          if (y + 1 < height && elevation[idx + width] !== elev) {
-            worldCtx.fillStyle = elevation[idx + width] > elev ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.08)';
-            worldCtx.fillRect(sx, sy + tilePx - 1.5, tilePx, 1.5);
-          }
-        }
-
-        if ((t === TERRAIN.RIVER || t === TERRAIN.SWAMP_WATER) && tilePx >= 12 && (x * 7 + y * 13) % 5 === 0) {
-          worldCtx.fillStyle = t === TERRAIN.RIVER ? 'rgba(180,224,255,0.22)' : 'rgba(155,190,170,0.16)';
-          worldCtx.fillRect(sx + tilePx * 0.2, sy + tilePx * 0.45, tilePx * 0.55, Math.max(1.5, tilePx * 0.08));
-        }
-
-        if (t === TERRAIN.SWAMP_MARSH && tilePx >= 12 && (x * 11 + y * 5) % 4 === 0) {
-          worldCtx.fillStyle = 'rgba(42, 56, 30, 0.45)';
-          worldCtx.fillRect(sx + tilePx * 0.35, sy + tilePx * 0.3, Math.max(1.5, tilePx * 0.08), tilePx * 0.36);
-          worldCtx.fillRect(sx + tilePx * 0.55, sy + tilePx * 0.36, Math.max(1.5, tilePx * 0.08), tilePx * 0.3);
-        }
-      }
-    }
-
-    // 2. Circular Hill & Mountain contours
-    if (circles.length > 0) {
-      worldCtx.save();
-      for (const c of circles) {
-        const cxPx = originX + c.cx * tilePx;
-        const cyPx = originY + c.cy * tilePx;
-        const rPx = c.r * tilePx;
-        if (cxPx + rPx < 0 || cxPx - rPx > viewW || cyPx + rPx < 0 || cyPx - rPx > viewH) continue;
-
-        const cIdx =
-          Math.min(height - 1, Math.max(0, Math.floor(c.cy))) * width +
-          Math.min(width - 1, Math.max(0, Math.floor(c.cx)));
-        if (fogEnabled && explored[cIdx] === 0) continue;
-
-        if (c.kind === 'hill') {
-          worldCtx.strokeStyle = 'rgba(26, 44, 15, 0.34)';
-          worldCtx.lineWidth = Math.max(1, tilePx * 0.065);
-          [1.0, 0.7, 0.36].forEach((ring) => {
-            worldCtx.beginPath();
-            worldCtx.arc(cxPx, cyPx, rPx * ring, 0, Math.PI * 2);
-            worldCtx.stroke();
-          });
-        } else if (c.kind === 'mountain') {
-          worldCtx.strokeStyle = 'rgba(18, 18, 20, 0.52)';
-          worldCtx.lineWidth = Math.max(1.2, tilePx * 0.09);
-          [1.0, 0.68, 0.34].forEach((ring) => {
-            worldCtx.beginPath();
-            worldCtx.arc(cxPx, cyPx, rPx * ring, 0, Math.PI * 2);
-            worldCtx.stroke();
-          });
-          worldCtx.strokeStyle = 'rgba(220, 224, 232, 0.2)';
-          worldCtx.lineWidth = Math.max(1, tilePx * 0.055);
-          worldCtx.beginPath();
-          worldCtx.arc(cxPx, cyPx, rPx * 0.22, 0, Math.PI * 2);
-          worldCtx.stroke();
-        }
-      }
-      worldCtx.restore();
-    }
-
-    // 3. Berry Bushes & Trees
-    for (let y = startY; y <= endY; y++) {
-      const sy = originY + y * tilePx;
-      const row = y * width;
-      for (let x = startX; x <= endX; x++) {
-        const idx = row + x;
-        if (fogEnabled && explored[idx] === 0) continue;
-
-        if (bushes[idx] > 0) {
-          const sx = originX + x * tilePx;
-          const cx = sx + tilePx * 0.5;
-          const cy = sy + tilePx * 0.52;
-          const br = tilePx * 0.36;
-
-          worldCtx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-          worldCtx.beginPath();
-          worldCtx.ellipse(cx + br * 0.14, cy + br * 0.28, br * 0.95, br * 0.62, 0, 0, Math.PI * 2);
-          worldCtx.fill();
-
-          worldCtx.fillStyle = '#2d5c2b';
-          worldCtx.beginPath();
-          worldCtx.arc(cx - br * 0.28, cy + br * 0.05, br * 0.68, 0, Math.PI * 2);
-          worldCtx.arc(cx + br * 0.28, cy + br * 0.06, br * 0.66, 0, Math.PI * 2);
-          worldCtx.arc(cx, cy - br * 0.16, br * 0.72, 0, Math.PI * 2);
-          worldCtx.fill();
-
-          const dotR = Math.max(1.6, tilePx * 0.095);
-          worldCtx.fillStyle = '#e53e3e';
-          const berryPts = [
-            [-0.28, -0.1],
-            [0.24, -0.18],
-            [0.02, 0.14],
-            [-0.36, 0.2],
-            [0.34, 0.15],
-          ];
-          for (const [bx, by] of berryPts) {
-            worldCtx.beginPath();
-            worldCtx.arc(cx + bx * br, cy + by * br, dotR, 0, Math.PI * 2);
-            worldCtx.fill();
-          }
-          continue;
-        }
-
-        const treeVariant = trees[idx];
-        if (treeVariant === 0) continue;
-
-        const sx = originX + x * tilePx;
-        const elev = elevation[idx];
-        const shadeDrop = (elev - 1) * 11;
-        const jitterX = (((x * 37 + y * 17) & 7) - 3.5) * (tilePx * 0.04);
-        const jitterY = (((x * 19 + y * 41) & 7) - 3.5) * (tilePx * 0.04);
-        const cx = sx + tilePx * 0.5 + jitterX;
-        const cy = sy + tilePx * 0.5 + jitterY;
-        const canopyR = tilePx * (treeVariant === 3 ? 0.42 : treeVariant === 2 ? 0.36 : 0.31);
-
-        worldCtx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-        worldCtx.beginPath();
-        worldCtx.ellipse(cx + canopyR * 0.18, cy + canopyR * 0.32, canopyR * 0.9, canopyR * 0.62, 0, 0, Math.PI * 2);
-        worldCtx.fill();
-
-        if (tilePx >= 14) {
-          worldCtx.fillStyle = '#4a3320';
-          worldCtx.fillRect(cx - tilePx * 0.06, cy + canopyR * 0.1, tilePx * 0.12, canopyR * 0.65);
-        }
-
-        const r = Math.max(16, 42 - shadeDrop);
-        const g = Math.max(38, 86 - shadeDrop);
-        const b = Math.max(16, 36 - Math.round(shadeDrop * 0.6));
-        worldCtx.fillStyle = `rgb(${r},${g},${b})`;
-        worldCtx.beginPath();
-        worldCtx.arc(cx, cy - canopyR * 0.12, canopyR, 0, Math.PI * 2);
-        worldCtx.fill();
-
-        if (tilePx >= 13) {
-          worldCtx.fillStyle = 'rgba(148, 194, 98, 0.22)';
-          worldCtx.beginPath();
-          worldCtx.arc(cx - canopyR * 0.24, cy - canopyR * 0.34, canopyR * 0.48, 0, Math.PI * 2);
-          worldCtx.fill();
-        }
-      }
-    }
-
-    // 4. All Buildings
-    for (const b of sim.buildings) {
-      const gx = Math.min(width - 1, Math.max(0, Math.floor(b.x)));
-      const gy = Math.min(height - 1, Math.max(0, Math.floor(b.y)));
-      if (fogEnabled && explored[gy * width + gx] === 0) continue;
-
-      const bx = originX + b.x * tilePx;
-      const by = originY + b.y * tilePx;
-      const half = b.radius * tilePx;
-      if (bx + half + 40 < 0 || bx - half - 40 > viewW || by + half + 40 < 0 || by - half - 40 > viewH) continue;
-
-      const owner = SIM.getPlayerBySlot(sim, b.ownerSlot);
-      drawBuilding(
-        b,
-        bx,
-        by,
-        tilePx,
-        owner ? owner.color.hex : '#2b6cb0',
-        owner ? owner.name : 'Empire',
-        sim.selectedBuildingId === b.id
-      );
-    }
-
-    // 5. Building Placement Ghost Preview (snapped cleanly to tile grid)
-    if (placingBuildingType && hoverWorld.valid) {
-      const def = SIM.getBuildingDef(placingBuildingType);
-      if (def) {
-        const snapped = SIM.snapBuildingPos(placingBuildingType, hoverWorld.x, hoverWorld.y);
-        const check = SIM.canPlaceBuilding(sim, mySlot, placingBuildingType, snapped.x, snapped.y);
-        const gx = originX + snapped.x * tilePx;
-        const gy = originY + snapped.y * tilePx;
-        const half = def.radius * tilePx;
-
-        worldCtx.save();
-        // Show 5-tile defense range ring when placing an Archer Tower
-        if (placingBuildingType === 'archer_tower') {
-          const previewRange = (def.range || 5.0) * tilePx;
-          worldCtx.strokeStyle = 'rgba(242, 213, 134, 0.55)';
-          worldCtx.fillStyle = 'rgba(242, 213, 134, 0.08)';
-          worldCtx.lineWidth = 1.5;
-          worldCtx.setLineDash([6, 4]);
-          worldCtx.beginPath();
-          worldCtx.arc(gx, gy, previewRange, 0, Math.PI * 2);
-          worldCtx.fill();
-          worldCtx.stroke();
-        }
-        worldCtx.fillStyle = check.ok ? 'rgba(72, 187, 120, 0.32)' : 'rgba(229, 62, 62, 0.35)';
-        worldCtx.strokeStyle = check.ok ? '#68d391' : '#fc8181';
-        worldCtx.lineWidth = 2;
-        worldCtx.setLineDash([5, 4]);
-        worldCtx.fillRect(gx - half, gy - half, half * 2, half * 2);
-        worldCtx.strokeRect(gx - half, gy - half, half * 2, half * 2);
-        if (!check.ok && check.reason) {
-          worldCtx.setLineDash([]);
-          worldCtx.font = '700 11px Inter, sans-serif';
-          worldCtx.textAlign = 'center';
-          const tw = worldCtx.measureText(check.reason).width + 12;
-          worldCtx.fillStyle = 'rgba(20, 12, 12, 0.88)';
-          worldCtx.fillRect(gx - tw / 2, gy + half + 6, tw, 18);
-          worldCtx.fillStyle = '#feb2b2';
-          worldCtx.fillText(check.reason, gx, gy + half + 18.5);
-        }
-        worldCtx.restore();
-      }
-    }
-
-    // 6. All Units (Villagers, Melee, Archers, Cavalry)
-    const squadSelectedSet = new Set(sim.selectedSquadUnitIds);
-    for (const u of sim.units) {
-      const gx = Math.min(width - 1, Math.max(0, Math.floor(u.x)));
-      const gy = Math.min(height - 1, Math.max(0, Math.floor(u.y)));
-      if (fogEnabled && explored[gy * width + gx] === 0) continue;
-
-      const vx = originX + u.x * tilePx;
-      const vy = originY + u.y * tilePx;
-      if (vx + 50 < 0 || vx - 50 > viewW || vy + 50 < 0 || vy - 50 > viewH) continue;
-
-      const owner = SIM.getPlayerBySlot(sim, u.ownerSlot);
-      const isSelected = sim.selectedUnitId === u.id || squadSelectedSet.has(u.id);
-      drawUnit(u, vx, vy, tilePx, owner ? owner.color.hex : '#2b6cb0', isSelected);
-
-      // Tiny squad number badge next to unit if assigned to a squad
-      if (u.ownerSlot === mySlot) {
-        const sqNum = SIM.getUnitSquadNumber(sim, u.id);
-        if (sqNum !== null) {
-          const keyLabel = sqNum === 10 ? '0' : String(sqNum);
-          worldCtx.font = '700 9px Inter, sans-serif';
-          worldCtx.textAlign = 'center';
-          const bx = vx + Math.max(8, tilePx * 0.48);
-          const by = vy - Math.max(8, tilePx * 0.52);
-          worldCtx.fillStyle = 'rgba(18, 15, 11, 0.9)';
-          worldCtx.strokeStyle = '#f2d586';
-          worldCtx.lineWidth = 1;
-          worldCtx.fillRect(bx - 6, by - 6, 12, 12);
-          worldCtx.strokeRect(bx - 6, by - 6, 12, 12);
-          worldCtx.fillStyle = '#f2d586';
-          worldCtx.fillText(keyLabel, bx, by + 3);
-        }
-      }
-    }
-
-    // 7. Flying Arrows / Projectiles (hidden under Fog of War if unexplored)
-    for (const proj of sim.projectiles) {
-      const pgx = Math.min(width - 1, Math.max(0, Math.floor(proj.x)));
-      const pgy = Math.min(height - 1, Math.max(0, Math.floor(proj.y)));
-      if (fogEnabled && explored[pgy * width + pgx] === 0) continue;
-
-      const px = originX + proj.x * tilePx;
-      const py = originY + proj.y * tilePx;
-      worldCtx.save();
-      worldCtx.translate(px, py);
-      worldCtx.rotate(proj.angle);
-      if (proj.attackerType === 'priest') {
-        // Persian Priest glowing conversion orb
-        worldCtx.fillStyle = 'rgba(192, 132, 252, 0.35)';
-        worldCtx.beginPath();
-        worldCtx.arc(0, 0, 7.5, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.fillStyle = '#f5d0fe';
-        worldCtx.strokeStyle = '#f2d586';
-        worldCtx.lineWidth = 1.4;
-        worldCtx.beginPath();
-        worldCtx.arc(0, 0, 4, 0, Math.PI * 2);
-        worldCtx.fill();
-        worldCtx.stroke();
-      } else {
-        worldCtx.strokeStyle = '#f5efe2';
-        worldCtx.lineWidth = 2;
-        worldCtx.beginPath();
-        worldCtx.moveTo(-7, 0);
-        worldCtx.lineTo(7, 0);
-        worldCtx.stroke();
-        worldCtx.fillStyle = '#e2e8f0';
-        worldCtx.beginPath();
-        worldCtx.moveTo(9, 0);
-        worldCtx.lineTo(4, -2.5);
-        worldCtx.lineTo(4, 2.5);
-        worldCtx.closePath();
-        worldCtx.fill();
-      }
-      worldCtx.restore();
-    }
-
-    // 8. Floating status texts (hidden under Fog of War if unexplored)
-    for (const ft of sim.floatingTexts) {
-      const fgx = Math.min(width - 1, Math.max(0, Math.floor(ft.x)));
-      const fgy = Math.min(height - 1, Math.max(0, Math.floor(ft.y)));
-      if (fogEnabled && explored[fgy * width + fgx] === 0) continue;
-
-      const progress = ft.age / ft.duration;
-      const fx = originX + ft.x * tilePx;
-      const fy = originY + ft.y * tilePx - progress * 28;
-      worldCtx.save();
-      worldCtx.globalAlpha = Math.max(0, 1 - progress);
-      worldCtx.font = '700 13px Inter, sans-serif';
-      worldCtx.textAlign = 'center';
-      worldCtx.fillStyle = 'rgba(12, 10, 8, 0.85)';
-      worldCtx.fillText(ft.text, fx + 1, fy + 1);
-      worldCtx.fillStyle = ft.color;
-      worldCtx.fillText(ft.text, fx, fy);
-      worldCtx.restore();
-    }
-
-    // 9. World border
-    worldCtx.strokeStyle = 'rgba(201, 162, 75, 0.55)';
-    worldCtx.lineWidth = 2;
-    worldCtx.strokeRect(originX, originY, width * tilePx, height * tilePx);
-
-    // 10. Right-click drag box selection marquee
-    if (isBoxSelecting) {
-      const rect = worldCanvas.getBoundingClientRect();
-      const x1 = boxStartScreen.x - rect.left;
-      const y1 = boxStartScreen.y - rect.top;
-      const x2 = boxCurScreen.x - rect.left;
-      const y2 = boxCurScreen.y - rect.top;
-      const left = Math.min(x1, x2);
-      const top = Math.min(y1, y2);
-      const w = Math.abs(x2 - x1);
-      const h = Math.abs(y2 - y1);
-      worldCtx.save();
-      worldCtx.fillStyle = 'rgba(242, 213, 134, 0.16)';
-      worldCtx.strokeStyle = '#f2d586';
-      worldCtx.lineWidth = 1.8;
-      worldCtx.setLineDash([6, 3]);
-      worldCtx.fillRect(left, top, w, h);
-      worldCtx.strokeRect(left, top, w, h);
-      worldCtx.restore();
-    }
   }
 
   function drawMinimap() {
@@ -4812,16 +3361,22 @@ window.AOE_MAP_VIEW = (function () {
       minimapCtx.restore();
     }
 
+    // Cache player banner colors by slot (O(1) lookup inside 800-unit loop)
+    for (let i = 0; i < sim.players.length; i++) {
+      const p = sim.players[i];
+      minimapSlotColors[p.slot] = p.color ? p.color.hex : '#ffffff';
+    }
+
     // Draw buildings on minimap
-    for (const b of sim.buildings) {
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
       const gx = Math.min(world.width - 1, Math.max(0, Math.floor(b.x)));
       const gy = Math.min(world.height - 1, Math.max(0, Math.floor(b.y)));
       if (fogEnabled && world.explored[gy * world.width + gx] === 0) continue;
-      const owner = SIM.getPlayerBySlot(sim, b.ownerSlot);
       const mx = b.x * scaleX;
       const my = b.y * scaleY;
       const sz = b.type === 'base' ? 6 : 4;
-      minimapCtx.fillStyle = owner ? owner.color.hex : '#ffffff';
+      minimapCtx.fillStyle = minimapSlotColors[b.ownerSlot] || '#ffffff';
       minimapCtx.strokeStyle = b.type === 'base' ? '#ffffff' : 'rgba(0,0,0,0.6)';
       minimapCtx.lineWidth = 1;
       minimapCtx.fillRect(mx - sz / 2, my - sz / 2, sz, sz);
@@ -4829,12 +3384,12 @@ window.AOE_MAP_VIEW = (function () {
     }
 
     // Draw units on minimap
-    for (const u of sim.units) {
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
       const gx = Math.min(world.width - 1, Math.max(0, Math.floor(u.x)));
       const gy = Math.min(world.height - 1, Math.max(0, Math.floor(u.y)));
       if (fogEnabled && world.explored[gy * world.width + gx] === 0) continue;
-      const owner = SIM.getPlayerBySlot(sim, u.ownerSlot);
-      minimapCtx.fillStyle = owner ? owner.color.hex : '#ffffff';
+      minimapCtx.fillStyle = minimapSlotColors[u.ownerSlot] || '#ffffff';
       minimapCtx.fillRect(u.x * scaleX - 1.5, u.y * scaleY - 1.5, 3, 3);
     }
 
@@ -4921,6 +3476,7 @@ window.AOE_MAP_VIEW = (function () {
     updateFogButton();
     updateZoomButtons();
     updateHudCounters();
+    minimapFullDirty = true;
     rebuildMinimapBuffer(true);
     resizeCanvas();
     clampCamera();
@@ -5002,7 +3558,7 @@ window.AOE_MAP_VIEW = (function () {
 
   function markAllChunksDirty() {
     if (window.AOE_RENDER_WORLD) window.AOE_RENDER_WORLD.markAllChunksDirty();
-    markMinimapDirty();
+    markMinimapDirty(true);
   }
 
   // Live re-render of in-game HUD, Build menu, Popups & Squads when language switches mid-match!

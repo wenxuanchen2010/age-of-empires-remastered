@@ -1237,9 +1237,258 @@
     `;
   }
 
+  function runFloorPerfAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const { BUILDINGS, UNIT_TYPES } = window.AOE_DATA;
+    const overlay = createOverlay('FLOOR AUDIT · 300-FRAME PER-PASS PROFILER (800 UNITS · 100 BLDGS)');
+    overlay.style.maxWidth = '720px';
+    const body = overlay.querySelector('#audit-body');
+
+    function runScenario(label, mapType, keepForest, onDone) {
+      const config = make10PlayerConfig('big', mapType);
+      window.AOE_MAP_VIEW.open(config, { mode: 'single', mySlot: 1, seed: 202607 });
+      const sim = window.AOE_ACTIVE_SIM;
+      const world = window.AOE_ACTIVE_WORLD;
+      const p1Base = SIM.getOwnedBuildings(sim, 1, 'base')[0];
+      const cx = p1Base ? p1Base.x : 220;
+      const cy = p1Base ? p1Base.y : 220;
+      if (!keepForest) {
+        flattenPatch(world, cx, cy, 34, 24);
+      } else {
+        // Reveal all tiles around viewport while preserving dense Forest trees (84% coverage)
+        for (let y = Math.max(0, Math.floor(cy - 36)); y <= Math.min(world.height - 1, Math.ceil(cy + 36)); y++) {
+          for (let x = Math.max(0, Math.floor(cx - 46)); x <= Math.min(world.width - 1, Math.ceil(cx + 46)); x++) {
+            world.explored[y * world.width + x] = 1;
+          }
+        }
+      }
+
+      sim._auditNoGameOver = true;
+      sim.buildings = [];
+      sim.units = [];
+      sim.projectiles = [];
+      sim.floatingTexts = [];
+      sim.ai = null;
+
+      const allBTypes = BUILDINGS.map((b) => b.id);
+      const allUTypes = ['villager', 'miner', 'melee', 'archer', 'cavalry', 'knight', 'chariot', 'spartan', 'elephant_rider', 'priest'];
+
+      let bid = 1;
+      for (let i = 0; i < 100; i++) {
+        const slot = (i % 10) + 1;
+        const bType = i < 10 ? 'base' : allBTypes[i % allBTypes.length];
+        const def = SIM.getBuildingDef(bType);
+        const col = i % 10;
+        const row = Math.floor(i / 10);
+        const bx = i < 50 ? cx - 23 + col * 5.0 : 40 + col * 36;
+        const by = i < 50 ? cy - 16 + Math.floor(i / 10) * 7.8 : 40 + (row - 5) * 72;
+        const hpRatio = i % 7 === 0 ? 0.25 : i % 5 === 0 ? 0.5 : 1.0;
+        sim.buildings.push({
+          id: `fb${bid++}`,
+          type: bType,
+          ownerSlot: slot,
+          x: Math.max(6, Math.min(world.width - 6, bx)),
+          y: Math.max(6, Math.min(world.height - 6, by)),
+          radius: def.radius,
+          hp: Math.round(def.maxHp * hpRatio),
+          maxHp: def.maxHp,
+          spawnQueue: bType === 'base' ? 1 : 0,
+          spawnTimer: 2.2,
+          attackCooldownTimer: 0,
+          facing: slot % 2 === 0 ? -1 : 1,
+        });
+      }
+
+      let uid = 1;
+      for (let i = 0; i < 800; i++) {
+        const slot = (i % 10) + 1;
+        const uType = allUTypes[i % allUTypes.length];
+        const def = UNIT_TYPES[uType];
+        const inView = i < 420;
+        const angle = (i * 2.399963) % (Math.PI * 2);
+        const rad = inView ? 2.5 + Math.sqrt((i % 420) / 420) * 24 : 36 + ((i * 17) % 165);
+        const ux = Math.max(5, Math.min(world.width - 5, cx + Math.cos(angle) * rad));
+        const uy = Math.max(5, Math.min(world.height - 5, cy + Math.sin(angle) * rad));
+        sim.units.push({
+          id: `fu${uid++}`,
+          label: def.name,
+          type: uType,
+          ownerSlot: slot,
+          x: ux,
+          y: uy,
+          lastTileX: Math.floor(ux),
+          lastTileY: Math.floor(uy),
+          facing: slot % 2 === 1 ? 1 : -1,
+          hp: def.maxHp,
+          maxHp: def.maxHp,
+          popCost: def.popCost,
+          assignedTask: null,
+          state: 'moving',
+          targetTile: null,
+          targetBuildingId: null,
+          targetGoldMineId: null,
+          workTimer: 0,
+          gatherTimer: 0,
+          trainTimer: 0,
+          trainDuration: 0,
+          trainIronPaid: 0,
+          trainGoldPaid: 0,
+          carrying: null,
+          paused: false,
+          moveDest: {
+            x: Math.max(6, Math.min(world.width - 6, cx + Math.cos(angle + Math.PI) * (inView ? 13 : 42))),
+            y: Math.max(6, Math.min(world.height - 6, cy + Math.sin(angle + Math.PI) * (inView ? 11 : 42))),
+          },
+          moveMode: 'go',
+          attackTargetUnitId: null,
+          attackTargetBuildingId: null,
+          attackCooldownTimer: (i % 10) * 0.1,
+          attackAnimTimer: 0,
+          hitFlashTimer: 0,
+          walkPhase: (i * 0.7) % (Math.PI * 2),
+          isMountedArcher: uType === 'archer' && slot === 9,
+          undead: false,
+          undeadTimer: 0,
+          undeadExpired: false,
+          phalanxActive: uType === 'spartan',
+          priestMarks: {},
+        });
+      }
+
+      if (window.AOE_MAP_VIEW.markAllChunksDirty) window.AOE_MAP_VIEW.markAllChunksDirty();
+
+      // Benchmark Host multiplayer snapshot serialization once at 800 units / 100 buildings
+      const tSnap0 = performance.now();
+      const snap = SIM.createSnapshot(sim);
+      const snapStr = JSON.stringify(snap);
+      const snapEncodeMs = performance.now() - tSnap0;
+      const snapKB = snapStr.length / 1024;
+
+      const prof = {
+        simMs: 0,
+        fxUpdateMs: 0,
+        hudMinimapRebuildMs: 0,
+        terrainMs: 0,
+        floraMs: 0,
+        sortDrawMs: 0,
+        fxDrawMs: 0,
+        fogMs: 0,
+        minimapDrawMs: 0,
+        floraDraws: 0,
+        entityDraws: 0,
+      };
+      window.AOE_PASS_PROF = prof;
+
+      const WARMUP = 45;
+      const SAMPLES = 300;
+      const rafs = [];
+      const works = [];
+      const draws = [];
+      const buckets = {
+        simMs: [],
+        fxUpdateMs: [],
+        hudMinimapRebuildMs: [],
+        terrainMs: [],
+        floraMs: [],
+        sortDrawMs: [],
+        fxDrawMs: [],
+        fogMs: [],
+        minimapDrawMs: [],
+        floraDraws: [],
+        entityDraws: [],
+      };
+      let count = 0;
+      let lastTs = performance.now();
+      let heapStartMB = null;
+
+      function step(ts) {
+        const dtMs = ts - lastTs;
+        lastTs = ts;
+        count++;
+        if (count === WARMUP && performance.memory) {
+          heapStartMB = performance.memory.usedJSHeapSize / (1024 * 1024);
+        }
+        if (count > WARMUP) {
+          rafs.push(dtMs);
+          works.push(window.AOE_PERF_LAST_WORK_MS || 0);
+          draws.push(window.AOE_PERF_LAST_DRAW_MS || 0);
+          for (const k of Object.keys(buckets)) buckets[k].push(prof[k] || 0);
+        }
+        if (count < WARMUP + SAMPLES) {
+          if (count % 30 === 0) {
+            body.textContent = `[${label}] Sampling ${Math.max(0, count - WARMUP)} / ${SAMPLES} (${sim.units.length} units)...`;
+          }
+          requestAnimationFrame(step);
+          return;
+        }
+
+        window.AOE_PASS_PROF = null;
+        const heapEndMB = performance.memory ? performance.memory.usedJSHeapSize / (1024 * 1024) : null;
+        const stat = (arr) => {
+          const s = [...arr].sort((a, b) => a - b);
+          const avg = arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+          return {
+            avg: Number(avg.toFixed(2)),
+            p50: Number(percentile(s, 50).toFixed(2)),
+            p95: Number(percentile(s, 95).toFixed(2)),
+            p99: Number(percentile(s, 99).toFixed(2)),
+          };
+        };
+        const wc = document.getElementById('world-canvas');
+        const over16 = works.filter((v) => v > 16.6).length;
+        const over33 = works.filter((v) => v > 33.3).length;
+        const over16Raf = rafs.filter((v) => v > 16.6).length;
+        const out = {
+          label,
+          mapType,
+          unitsEnd: sim.units.length,
+          buildings: sim.buildings.length,
+          canvasPx: wc ? `${wc.width}x${wc.height}` : '?',
+          dpr: Number((window.devicePixelRatio || 1).toFixed(2)),
+          raf: stat(rafs),
+          work: stat(works),
+          draw: stat(draws),
+          workOver16Pct: Number(((over16 / SAMPLES) * 100).toFixed(1)),
+          workOver33Pct: Number(((over33 / SAMPLES) * 100).toFixed(1)),
+          rafOver16Pct: Number(((over16Raf / SAMPLES) * 100).toFixed(1)),
+          passes: {
+            simMs: stat(buckets.simMs),
+            fxUpdateMs: stat(buckets.fxUpdateMs),
+            hudMinimapRebuildMs: stat(buckets.hudMinimapRebuildMs),
+            terrainMs: stat(buckets.terrainMs),
+            floraMs: stat(buckets.floraMs),
+            sortDrawMs: stat(buckets.sortDrawMs),
+            fxDrawMs: stat(buckets.fxDrawMs),
+            fogMs: stat(buckets.fogMs),
+            minimapDrawMs: stat(buckets.minimapDrawMs),
+          },
+          avgFloraDraws: Math.round(stat(buckets.floraDraws).avg),
+          avgEntityDraws: Math.round(stat(buckets.entityDraws).avg),
+          spriteCache: window.AOE_RENDER_SPRITES ? window.AOE_RENDER_SPRITES.getCacheStats() : null,
+          heapStartMB: heapStartMB !== null ? Number(heapStartMB.toFixed(2)) : null,
+          heapEndMB: heapEndMB !== null ? Number(heapEndMB.toFixed(2)) : null,
+          heapDeltaMB: heapStartMB !== null && heapEndMB !== null ? Number((heapEndMB - heapStartMB).toFixed(2)) : null,
+          snapKB: Number(snapKB.toFixed(1)),
+          snapEncodeMs: Number(snapEncodeMs.toFixed(2)),
+        };
+        onDone(out);
+      }
+      requestAnimationFrame(step);
+    }
+
+    runScenario('A_Hills_800u', 'hills', false, (resA) => {
+      runScenario('B_Forest_800u', 'forest', true, (resB) => {
+        const finalReport = { A: resA, B: resB };
+        window.AOE_AUDIT_RESULT = finalReport;
+        body.innerHTML = `<pre id="floor-audit-json" style="margin:0;white-space:pre-wrap;font-size:10px;line-height:1.35;max-height:70vh;overflow:auto;">${JSON.stringify(finalReport, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:#9ae6b4;font-weight:700;">FLOOR_AUDIT_COMPLETE</div>`;
+      });
+    });
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
+      else if (mode === 'floor') runFloorPerfAudit();
       else if (mode === 'buildings') runBuildingsAudit();
       else if (mode === 'units') runUnitsAudit();
       else if (mode === 'battle') runBattleAudit();

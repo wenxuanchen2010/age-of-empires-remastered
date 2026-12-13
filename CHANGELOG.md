@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.8.0] - 2026-12-12
+### Performance & Architecture
+- **32×32 Offscreen Flora Chunks & Incremental Tree Regen (`js/renderWorld.js`, `js/worldGen.js`, `js/gameSim.js`)**: Batched static 2.5D trees and berry bushes into 1-tile-padded 32×32 offscreen flora chunks (slashing Forest map vegetation draws from ~2,414/frame to ~4–6/frame) and eliminated periodic `sim.allChunksDirty = true` terrain re-bake spikes (previously up to 28.8ms p99).
+- **Incremental Dirty-Rect Minimap Updates (`js/worldGen.js`, `js/mapView.js`)**: `revealCircle` returns exact newly-revealed tile bounds; `rebuildMinimapBuffer` patches only changed sub-rectangles via `putImageData` dirty rects instead of scanning all 193,600 pixels every 180ms (previously 12–17ms p95/p99 spikes).
+- **Zero-Allocation Hot Paths & Building Spatial Grid (`js/renderWorld.js`, `js/gameSim.js`)**: In-place quicksort on `sortPool` (zero `slice()`), reused Sets/slot arrays, pooled spatial grid cell arrays, and building spatial grid indexing (`_bldgGrid`) eliminating O(U × B) enemy building scans.
+- **Hardware Tier Detection, Dynamic Resolution Scaling & Dead-Code Pruning (`js/mapView.js`)**: Added Saltline-inspired GPU/touch hardware tier detection + rolling 45-frame dynamic DPR scaling with exponential backoff for Chromebooks/tablets, and removed ~60 KB of unreachable pre-remaster 2D render code.
+
 ## [v2.7.1] - 2026-12-12
 ### Added
 - **Gold Mountain Auto-Respawn (`js/worldGen.js`, `js/gameSim.js`, `js/i18n.js`)**: Whenever a 4-tile Gold Mountain is completely mined out (`0 / 500 Gold`), a fresh 4-tile `500-Gold` Mountain automatically spawns on open passable land (avoiding buildings, water, mountains, and existing mines), updating the Minimap, terrain chunks, and 10-player Multiplayer (`snap.gmn` + full-world rejoin sync). Updated Rules & Perks Codex accordingly.

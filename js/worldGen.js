@@ -111,16 +111,36 @@ window.AOE_WORLD_GEN = (function () {
     const minY = Math.max(0, Math.floor(cy - radius));
     const maxY = Math.min(height - 1, Math.ceil(cy + radius));
 
+    let revealed = 0;
+    let dMinX = width;
+    let dMinY = height;
+    let dMaxX = -1;
+    let dMaxY = -1;
+
     for (let y = minY; y <= maxY; y++) {
       const dy = y - cy;
       const rowOffset = y * width;
       for (let x = minX; x <= maxX; x++) {
         const dx = x - cx;
         if (dx * dx + dy * dy <= r2) {
-          explored[rowOffset + x] = 1;
+          const idx = rowOffset + x;
+          if (explored[idx] === 0) {
+            explored[idx] = 1;
+            revealed++;
+            if (x < dMinX) dMinX = x;
+            if (x > dMaxX) dMaxX = x;
+            if (y < dMinY) dMinY = y;
+            if (y > dMaxY) dMaxY = y;
+          }
         }
       }
     }
+
+    if (revealed > 0) {
+      if (!world._dirtyMinimapRects) world._dirtyMinimapRects = [];
+      world._dirtyMinimapRects.push({ minX: dMinX, minY: dMinY, maxX: dMaxX, maxY: dMaxY });
+    }
+    return revealed;
   }
 
   function carveWindingRiver(world, rng, noise, startX, startY, endX, endY, baseWidth, waterType) {
@@ -1061,7 +1081,7 @@ window.AOE_WORLD_GEN = (function () {
    * Regenerates trees in cohesive groups of 10 on clear passable land
    * without exceeding a sensible tree density cap so the map never clogs up.
    */
-  function regenerateTrees(world, buildings, groupCount = 1) {
+  function regenerateTrees(world, buildings, groupCount = 1, outTiles = null) {
     const { width, height, terrain, trees, bushes, mapType } = world;
     const total = width * height;
     const GROUP_SIZE = 10;
@@ -1138,6 +1158,7 @@ window.AOE_WORLD_GEN = (function () {
         if (nearBuilding) continue;
 
         trees[idx] = 1 + Math.floor(Math.random() * 3);
+        if (outTiles) outTiles.push({ tx, ty });
         placedInGroup++;
         totalAdded++;
       }

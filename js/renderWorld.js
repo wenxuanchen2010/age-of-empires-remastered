@@ -13,9 +13,11 @@ window.AOE_RENDER_WORLD = (function () {
 
   const CHUNK_TILES = 32;
   const CHUNK_PPT = 16; // 512x512 offscreen px per 32x32 chunk (crisp & 36% faster blit)
+  const FLORA_PAD_TILES = 1; // 1-tile bleed margin on each side so tall tree canopies never clip
 
   let cachedWorldRef = null;
   const chunks = new Map();
+  const floraChunks = new Map();
   let fogCanvas = null;
   let fogCtx = null;
   let fogImgData = null;
@@ -23,9 +25,74 @@ window.AOE_RENDER_WORLD = (function () {
   let lastFogRebuildMs = 0;
   const FOG_REBUILD_MS = 120;
 
-  // Reusable Painter's Algorithm sort pool (avoids per-frame GC allocations)
+  // Reusable Painter's Algorithm sort pool & zero-alloc scratch sets/arrays
   const sortPool = [];
   let sortCount = 0;
+  const busyBuildingSet = new Set();
+  const squadSelectedSet = new Set();
+  const playerBySlotArr = new Array(16);
+
+  // Zero-allocation in-place iterative quicksort + insertion sort on sortPool[0..len-1]
+  const qsStack = new Int32Array(128);
+  function sortPoolInPlace(arr, len) {
+    if (len <= 1) return;
+    if (len <= 24) {
+      for (let i = 1; i < len; i++) {
+        const cur = arr[i];
+        const cy = cur.sortY;
+        let j = i - 1;
+        while (j >= 0 && arr[j].sortY > cy) {
+          arr[j + 1] = arr[j];
+          j--;
+        }
+        arr[j + 1] = cur;
+      }
+      return;
+    }
+    let sp = 0;
+    qsStack[sp++] = 0;
+    qsStack[sp++] = len - 1;
+    while (sp > 0) {
+      const hi = qsStack[--sp];
+      const lo = qsStack[--sp];
+      if (hi - lo <= 16) {
+        for (let i = lo + 1; i <= hi; i++) {
+          const cur = arr[i];
+          const cy = cur.sortY;
+          let j = i - 1;
+          while (j >= lo && arr[j].sortY > cy) {
+            arr[j + 1] = arr[j];
+            j--;
+          }
+          arr[j + 1] = cur;
+        }
+        continue;
+      }
+      const mid = (lo + hi) >> 1;
+      const pivot = arr[mid].sortY;
+      let i = lo;
+      let j = hi;
+      while (i <= j) {
+        while (arr[i].sortY < pivot) i++;
+        while (arr[j].sortY > pivot) j--;
+        if (i <= j) {
+          const tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+          i++;
+          j--;
+        }
+      }
+      if (lo < j) {
+        qsStack[sp++] = lo;
+        qsStack[sp++] = j;
+      }
+      if (i < hi) {
+        qsStack[sp++] = i;
+        qsStack[sp++] = hi;
+      }
+    }
+  }
 
   function pushSortItem(kind, ref, sortY, sx, sy) {
     let item = sortPool[sortCount];
@@ -65,6 +132,7 @@ window.AOE_RENDER_WORLD = (function () {
   function resetForWorld(world) {
     cachedWorldRef = world;
     chunks.clear();
+    floraChunks.clear();
     fogDirty = true;
     lastFogRebuildMs = 0;
     if (window.AOE_RENDER_FX) window.AOE_RENDER_FX.clear();
@@ -74,17 +142,37 @@ window.AOE_RENDER_WORLD = (function () {
     for (const c of chunks.values()) {
       c.dirty = true;
     }
+    for (const fc of floraChunks.values()) {
+      fc.dirty = true;
+    }
     fogDirty = true;
+  }
+
+  function markFloraTileDirty(tx, ty) {
+    const cx = Math.floor(tx / CHUNK_TILES);
+    const cy = Math.floor(ty / CHUNK_TILES);
+    const entry = floraChunks.get(`${cx},${cy}`);
+    if (entry) entry.dirty = true;
   }
 
   function markTileDirty(tx, ty) {
     const cx = Math.floor(tx / CHUNK_TILES);
     const cy = Math.floor(ty / CHUNK_TILES);
-    // Also touch immediate border chunks if on a chunk edge (for relief/shore neighbors)
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const key = `${cx + dx},${cy + dy}`;
-        const entry = chunks.get(key);
+    const lx = ((tx % CHUNK_TILES) + CHUNK_TILES) % CHUNK_TILES;
+    const ly = ((ty % CHUNK_TILES) + CHUNK_TILES) % CHUNK_TILES;
+
+    // Mark flora chunk directly
+    const fEntry = floraChunks.get(`${cx},${cy}`);
+    if (fEntry) fEntry.dirty = true;
+
+    // Only touch neighbor terrain chunks if on a 1-tile chunk edge (avoids 9x over-invalidation!)
+    const minDx = lx === 0 ? -1 : 0;
+    const maxDx = lx === CHUNK_TILES - 1 ? 1 : 0;
+    const minDy = ly === 0 ? -1 : 0;
+    const maxDy = ly === CHUNK_TILES - 1 ? 1 : 0;
+    for (let dy = minDy; dy <= maxDy; dy++) {
+      for (let dx = minDx; dx <= maxDx; dx++) {
+        const entry = chunks.get(`${cx + dx},${cy + dy}`);
         if (entry) entry.dirty = true;
       }
     }
@@ -258,6 +346,91 @@ window.AOE_RENDER_WORLD = (function () {
       }
     }
 
+    entry.dirty = false;
+  }
+
+  function bakeFloraChunk(world, cx, cy, entry, SPR) {
+    const { width, height, trees, bushes } = world;
+    const tx0 = cx * CHUNK_TILES;
+    const ty0 = cy * CHUNK_TILES;
+    const tilesW = Math.min(CHUNK_TILES, width - tx0);
+    const tilesH = Math.min(CHUNK_TILES, height - ty0);
+
+    // Quick scan to skip canvas allocation completely for empty grassland/water chunks
+    let hasAny = false;
+    for (let ly = 0; ly < tilesH && !hasAny; ly++) {
+      const row = (ty0 + ly) * width + tx0;
+      for (let lx = 0; lx < tilesW; lx++) {
+        if (trees[row + lx] > 0 || bushes[row + lx] > 0) {
+          hasAny = true;
+          break;
+        }
+      }
+    }
+    if (!hasAny) {
+      entry.empty = true;
+      entry.dirty = false;
+      return;
+    }
+
+    const S = CHUNK_PPT;
+    const padPx = FLORA_PAD_TILES * S;
+    const cw = tilesW * S + padPx * 2;
+    const ch = tilesH * S + padPx * 2;
+
+    if (!entry.canvas) {
+      entry.canvas = document.createElement('canvas');
+      entry.ctx = entry.canvas.getContext('2d');
+    }
+    if (entry.canvas.width !== cw || entry.canvas.height !== ch) {
+      entry.canvas.width = cw;
+      entry.canvas.height = ch;
+    }
+
+    const ctx = entry.ctx;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.imageSmoothingEnabled = true;
+
+    const sprScale = S / (SPR.BASE_PPW * SPR.SUPERSAMPLE);
+    const bushSpr = SPR.getBushSprite();
+    const bushW = bushSpr.canvas.width * sprScale;
+    const bushH = bushSpr.canvas.height * sprScale;
+    const bushAx = bushSpr.anchorX * sprScale;
+    const bushAy = bushSpr.anchorY * sprScale;
+    const treeSprs = [SPR.getTreeSprite(0), SPR.getTreeSprite(1), SPR.getTreeSprite(2)];
+
+    for (let ly = 0; ly < tilesH; ly++) {
+      const y = ty0 + ly;
+      const row = y * width;
+      const baseSy = padPx + (ly + 0.58) * S;
+      for (let lx = 0; lx < tilesW; lx++) {
+        const x = tx0 + lx;
+        const idx = row + x;
+        if (bushes[idx] > 0) {
+          const sx = padPx + (lx + 0.5) * S;
+          ctx.drawImage(bushSpr.canvas, sx - bushAx, baseSy - bushAy, bushW, bushH);
+          continue;
+        }
+        const tv = trees[idx];
+        if (tv === 0) continue;
+        const spr = treeSprs[(tv + x + y) % 3];
+        const jx = (((x * 37 + y * 17) & 7) - 3.5) * S * 0.035;
+        const jy = (((x * 19 + y * 41) & 7) - 3.5) * S * 0.03;
+        const szMult = tv === 3 ? 1.08 : tv === 2 ? 0.96 : 0.85;
+        const sc = sprScale * szMult;
+        const sx = padPx + (lx + 0.5) * S + jx;
+        const sy = baseSy + jy;
+        ctx.drawImage(
+          spr.canvas,
+          sx - spr.anchorX * sc,
+          sy - spr.anchorY * sc,
+          spr.canvas.width * sc,
+          spr.canvas.height * sc
+        );
+      }
+    }
+
+    entry.empty = false;
     entry.dirty = false;
   }
 
@@ -717,7 +890,7 @@ window.AOE_RENDER_WORLD = (function () {
       resetForWorld(world);
     }
 
-    // Consume dirty tile markers emitted by gameSim (chop tree, harvest bush, place/destroy building)
+    // Consume dirty tile markers emitted by gameSim (terrain vs flora-only invalidation!)
     if (sim.allChunksDirty) {
       sim.allChunksDirty = false;
       markAllChunksDirty();
@@ -728,6 +901,13 @@ window.AOE_RENDER_WORLD = (function () {
         markTileDirty(dt.tx, dt.ty);
       }
       sim.dirtyTiles.length = 0;
+    }
+    if (sim.dirtyFloraTiles && sim.dirtyFloraTiles.length > 0) {
+      for (let i = 0; i < sim.dirtyFloraTiles.length; i++) {
+        const dt = sim.dirtyFloraTiles[i];
+        markFloraTileDirty(dt.tx, dt.ty);
+      }
+      sim.dirtyFloraTiles.length = 0;
     }
 
     const { width, height, terrain, trees, bushes, explored } = world;
@@ -747,6 +927,8 @@ window.AOE_RENDER_WORLD = (function () {
     // -----------------------------------------------------------------------
     // PASS 1: 32x32 OFFSCREEN TERRAIN CHUNKS (~4 drawImage calls total!)
     // -----------------------------------------------------------------------
+    const _prof = window.AOE_PASS_PROF || null;
+    const _tP1 = _prof ? performance.now() : 0;
     const cMinX = Math.max(0, Math.floor(startX / CHUNK_TILES));
     const cMaxX = Math.min(Math.floor((width - 1) / CHUNK_TILES), Math.floor(endX / CHUNK_TILES));
     const cMinY = Math.max(0, Math.floor(startY / CHUNK_TILES));
@@ -795,49 +977,40 @@ window.AOE_RENDER_WORLD = (function () {
     }
 
     // -----------------------------------------------------------------------
-    // PASS 2: PRE-RENDERED 2.5D TREES (SWAYING) & TEXTURED BERRY BUSHES
+    // PASS 2: 32x32 OFFSCREEN FLORA CHUNKS (collapses 2,400+ tree draws into ~4-6 chunk blits!)
     // -----------------------------------------------------------------------
+    const _tP2 = _prof ? performance.now() : 0;
+    if (_prof) _prof.terrainMs = _tP2 - _tP1;
+    let _floraDraws = 0;
     const sprScale = tilePx / (SPR.BASE_PPW * SPR.SUPERSAMPLE);
-    const bushSpr = SPR.getBushSprite();
-    const bushW = bushSpr.canvas.width * sprScale;
-    const bushH = bushSpr.canvas.height * sprScale;
-    const bushAx = bushSpr.anchorX * sprScale;
-    const bushAy = bushSpr.anchorY * sprScale;
+    const windTime = sim.elapsed * 1.65;
+    const padWorld = FLORA_PAD_TILES * tilePx;
 
-    const treeSprs = [SPR.getTreeSprite(0), SPR.getTreeSprite(1), SPR.getTreeSprite(2)];
-    const windTime = sim.elapsed * 1.75;
+    for (let cy = cMinY; cy <= cMaxY; cy++) {
+      const ty0 = cy * CHUNK_TILES;
+      const tilesH = Math.min(CHUNK_TILES, height - ty0);
+      const dy = originY + ty0 * tilePx - padWorld;
+      const dh = tilesH * tilePx + padWorld * 2;
 
-    for (let y = startY; y <= endY; y++) {
-      const row = y * width;
-      const baseSy = originY + (y + 0.58) * tilePx;
-      for (let x = startX; x <= endX; x++) {
-        const idx = row + x;
-        if (fogEnabled && explored[idx] === 0) continue;
-
-        if (bushes[idx] > 0) {
-          const sx = originX + (x + 0.5) * tilePx;
-          ctx.drawImage(bushSpr.canvas, sx - bushAx, baseSy - bushAy, bushW, bushH);
-          continue;
+      for (let cx = cMinX; cx <= cMaxX; cx++) {
+        const key = `${cx},${cy}`;
+        let fEntry = floraChunks.get(key);
+        if (!fEntry) {
+          fEntry = { canvas: null, ctx: null, dirty: true, empty: true };
+          floraChunks.set(key, fEntry);
         }
+        if (fEntry.dirty) {
+          bakeFloraChunk(world, cx, cy, fEntry, SPR);
+        }
+        if (fEntry.empty || !fEntry.canvas) continue;
 
-        const tv = trees[idx];
-        if (tv === 0) continue;
-
-        const spr = treeSprs[(tv + x + y) % 3];
-        const jx = (((x * 37 + y * 17) & 7) - 3.5) * tilePx * 0.035;
-        const jy = (((x * 19 + y * 41) & 7) - 3.5) * tilePx * 0.03;
-        const sway = Math.sin(windTime + x * 0.72 + y * 0.41) * tilePx * 0.032;
-        const szMult = tv === 3 ? 1.08 : tv === 2 ? 0.96 : 0.85;
-        const sc = sprScale * szMult;
-        const sx = originX + (x + 0.5) * tilePx + jx + sway;
-        const sy = baseSy + jy;
-        ctx.drawImage(
-          spr.canvas,
-          sx - spr.anchorX * sc,
-          sy - spr.anchorY * sc,
-          spr.canvas.width * sc,
-          spr.canvas.height * sc
-        );
+        const tx0 = cx * CHUNK_TILES;
+        const tilesW = Math.min(CHUNK_TILES, width - tx0);
+        const sway = Math.sin(windTime + cx * 1.15 + cy * 0.73) * tilePx * 0.025;
+        const dx = originX + tx0 * tilePx - padWorld + sway;
+        const dw = tilesW * tilePx + padWorld * 2;
+        ctx.drawImage(fEntry.canvas, dx, dy, dw, dh);
+        if (_prof) _floraDraws++;
       }
     }
 
@@ -932,8 +1105,13 @@ window.AOE_RENDER_WORLD = (function () {
     // -----------------------------------------------------------------------
     // PASS 4: PAINTER'S ALGORITHM Y-SORTED BUILDINGS, UNITS & DEATH GHOSTS
     // -----------------------------------------------------------------------
+    const _tP4 = _prof ? performance.now() : 0;
+    if (_prof) {
+      _prof.floraMs = _tP4 - _tP2;
+      _prof.floraDraws = _floraDraws;
+    }
     sortCount = 0;
-    const busyBuildingSet = new Set();
+    busyBuildingSet.clear();
 
     // Collect visible units & note busy training stations
     const units = sim.units;
@@ -995,23 +1173,26 @@ window.AOE_RENDER_WORLD = (function () {
       }
     }
 
-    // Fast in-place insertion/timsort slice on active sortCount items
-    const activeSlice = sortPool.slice(0, sortCount);
-    activeSlice.sort((a, b) => a.sortY - b.sortY);
+    // Zero-allocation in-place sort directly on sortPool[0..sortCount-1]
+    sortPoolInPlace(sortPool, sortCount);
 
-    const squadSelectedSet =
-      sim.selectedSquadUnitIds && sim.selectedSquadUnitIds.length > 0
-        ? new Set(sim.selectedSquadUnitIds)
-        : null;
-
-    // Fast player lookup map by slot
-    const playerBySlot = new Map();
-    for (let i = 0; i < sim.players.length; i++) {
-      playerBySlot.set(sim.players[i].slot, sim.players[i]);
+    let hasSquadSel = false;
+    if (sim.selectedSquadUnitIds && sim.selectedSquadUnitIds.length > 0) {
+      squadSelectedSet.clear();
+      for (let i = 0; i < sim.selectedSquadUnitIds.length; i++) {
+        squadSelectedSet.add(sim.selectedSquadUnitIds[i]);
+      }
+      hasSquadSel = true;
     }
 
-    for (let i = 0; i < activeSlice.length; i++) {
-      const it = activeSlice[i];
+    // Zero-allocation O(1) indexed player lookup by slot
+    for (let i = 0; i < sim.players.length; i++) {
+      const p = sim.players[i];
+      playerBySlotArr[p.slot] = p;
+    }
+
+    for (let i = 0; i < sortCount; i++) {
+      const it = sortPool[i];
       if (it.kind === 0) {
         const b = it.ref;
         drawBuildingEntity(
@@ -1021,15 +1202,15 @@ window.AOE_RENDER_WORLD = (function () {
           it.sx,
           it.sy,
           tilePx,
-          playerBySlot.get(b.ownerSlot),
+          playerBySlotArr[b.ownerSlot],
           sim.selectedBuildingId === b.id,
           SPR,
           busyBuildingSet
         );
       } else if (it.kind === 1) {
         const u = it.ref;
-        const isSel = sim.selectedUnitId === u.id || (squadSelectedSet !== null && squadSelectedSet.has(u.id));
-        drawUnitEntity(ctx, sim, u, it.sx, it.sy, tilePx, playerBySlot.get(u.ownerSlot), isSel, mySlot, SPR);
+        const isSel = sim.selectedUnitId === u.id || (hasSquadSel && squadSelectedSet.has(u.id));
+        drawUnitEntity(ctx, sim, u, it.sx, it.sy, tilePx, playerBySlotArr[u.ownerSlot], isSel, mySlot, SPR);
       } else if (it.kind === 2 && FX) {
         FX.drawDeathGhost(ctx, it.ref, it.sx, it.sy, tilePx, SPR);
       } else if (it.kind === 3) {
@@ -1074,6 +1255,11 @@ window.AOE_RENDER_WORLD = (function () {
     // -----------------------------------------------------------------------
     // PASS 5: PARABOLIC PROJECTILES & POOLED COMBAT/SMOKE/FIRE FX
     // -----------------------------------------------------------------------
+    const _tP5 = _prof ? performance.now() : 0;
+    if (_prof) {
+      _prof.sortDrawMs = _tP5 - _tP4;
+      _prof.entityDraws = sortCount;
+    }
     if (FX) {
       FX.drawProjectiles(ctx, sim, camera.x, camera.y, halfW, halfH, tilePx);
       FX.drawOverlayFx(ctx, camera.x, camera.y, halfW, halfH, tilePx);
@@ -1082,6 +1268,8 @@ window.AOE_RENDER_WORLD = (function () {
     // -----------------------------------------------------------------------
     // PASS 6: SMOOTH FEATHERED FOG OF WAR SHROUD (viewport-clipped sub-rect blit!)
     // -----------------------------------------------------------------------
+    const _tP6 = _prof ? performance.now() : 0;
+    if (_prof) _prof.fxDrawMs = _tP6 - _tP5;
     if (fogEnabled) {
       syncFogCanvas(world, performance.now());
       if (fogCanvas) {
@@ -1107,6 +1295,7 @@ window.AOE_RENDER_WORLD = (function () {
     // -----------------------------------------------------------------------
     // PASS 7: FLOATING STATUS TEXTS, WORLD BORDER & BOX SELECTION MARQUEE
     // -----------------------------------------------------------------------
+    if (_prof) _prof.fogMs = performance.now() - _tP6;
     for (let i = 0; i < sim.floatingTexts.length; i++) {
       const ft = sim.floatingTexts[i];
       const fgx = Math.min(width - 1, Math.max(0, Math.floor(ft.x)));
@@ -1156,6 +1345,7 @@ window.AOE_RENDER_WORLD = (function () {
     resetForWorld,
     markAllChunksDirty,
     markTileDirty,
+    markFloraTileDirty,
     markFogDirty,
     drawWorld,
   };

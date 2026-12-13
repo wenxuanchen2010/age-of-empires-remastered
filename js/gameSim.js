@@ -193,6 +193,7 @@ window.AOE_GAME_SIM = (function () {
       floatingTexts: [],
       visualEvents: [],
       dirtyTiles: [],
+      dirtyFloraTiles: [],
       localSlot: config.localSlot || 1,
       selectedUnitId: null,
       selectedBuildingId: null,
@@ -274,9 +275,24 @@ window.AOE_GAME_SIM = (function () {
     }
   }
 
+  function markMinimapTile(world, tx, ty) {
+    if (!world) return;
+    if (!world._dirtyMinimapRects) world._dirtyMinimapRects = [];
+    const gx = Math.max(0, Math.min(world.width - 1, Math.floor(tx)));
+    const gy = Math.max(0, Math.min(world.height - 1, Math.floor(ty)));
+    world._dirtyMinimapRects.push({ minX: gx, minY: gy, maxX: gx, maxY: gy });
+  }
+
   function markTileDirty(sim, tx, ty) {
     if (!sim.dirtyTiles) sim.dirtyTiles = [];
     sim.dirtyTiles.push({ tx, ty });
+    markMinimapTile(sim.world, tx, ty);
+  }
+
+  function markFloraTileDirty(sim, tx, ty) {
+    if (!sim.dirtyFloraTiles) sim.dirtyFloraTiles = [];
+    sim.dirtyFloraTiles.push({ tx, ty });
+    markMinimapTile(sim.world, tx, ty);
   }
 
   function getPlayerBySlot(sim, slot) {
@@ -367,8 +383,22 @@ window.AOE_GAME_SIM = (function () {
     if (!sim._buildingMap) sim._buildingMap = new Map();
     else sim._buildingMap.clear();
     if (!sim._unitGrid) sim._unitGrid = new Map();
-    else sim._unitGrid.clear();
+    if (!sim._bldgGrid) sim._bldgGrid = new Map();
+    if (!sim._gridPool) sim._gridPool = [];
 
+    // Return previous frame's cell arrays to pool (zero per-frame [] allocations!)
+    for (const arr of sim._unitGrid.values()) {
+      arr.length = 0;
+      sim._gridPool.push(arr);
+    }
+    sim._unitGrid.clear();
+    for (const arr of sim._bldgGrid.values()) {
+      arr.length = 0;
+      sim._gridPool.push(arr);
+    }
+    sim._bldgGrid.clear();
+
+    const pool = sim._gridPool;
     const units = sim.units;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
@@ -379,7 +409,7 @@ window.AOE_GAME_SIM = (function () {
       const key = (cy << 10) | cx;
       let cell = sim._unitGrid.get(key);
       if (!cell) {
-        cell = [];
+        cell = pool.length > 0 ? pool.pop() : [];
         sim._unitGrid.set(key, cell);
       }
       cell.push(u);
@@ -387,7 +417,25 @@ window.AOE_GAME_SIM = (function () {
 
     const buildings = sim.buildings;
     for (let i = 0; i < buildings.length; i++) {
-      sim._buildingMap.set(buildings[i].id, buildings[i]);
+      const b = buildings[i];
+      sim._buildingMap.set(b.id, b);
+      if (b.hp <= 0) continue;
+      const r = b.radius || 1;
+      const minCx = Math.max(0, ((b.x - r) / SPATIAL_CELL) | 0);
+      const maxCx = ((b.x + r) / SPATIAL_CELL) | 0;
+      const minCy = Math.max(0, ((b.y - r) / SPATIAL_CELL) | 0);
+      const maxCy = ((b.y + r) / SPATIAL_CELL) | 0;
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const key = (cy << 10) | cx;
+          let cell = sim._bldgGrid.get(key);
+          if (!cell) {
+            cell = pool.length > 0 ? pool.pop() : [];
+            sim._bldgGrid.set(key, cell);
+          }
+          cell.push(b);
+        }
+      }
     }
   }
 
@@ -656,10 +704,11 @@ window.AOE_GAME_SIM = (function () {
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
         const idx = y * world.width + x;
+        const hadFlora = world.trees[idx] > 0 || world.bushes[idx] > 0;
         world.trees[idx] = 0;
         world.bushes[idx] = 0;
         if (world.terrain[idx] === TERRAIN.FOREST) world.terrain[idx] = TERRAIN.LAND;
-        markTileDirty(sim, x, y);
+        if (hadFlora) markFloraTileDirty(sim, x, y);
       }
     }
   }
@@ -1611,13 +1660,36 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    for (const b of sim.buildings) {
-      if (b.hp <= 0 || arePlayersAllied(sim, mySlot, b.ownerSlot)) continue;
-      // Measure from building edge so large Bases/structures within aggro sight are seen immediately
-      const d = Math.max(0, Math.hypot(b.x - x, b.y - y) - b.radius);
-      if (d < bestDist) {
-        bestDist = d;
-        best = { kind: 'building', target: b };
+    if (sim._bldgGrid && Number.isFinite(maxRange) && maxRange <= 16) {
+      const bPad = maxRange + 2.5;
+      const minCx = Math.max(0, ((x - bPad) / SPATIAL_CELL) | 0);
+      const maxCx = ((x + bPad) / SPATIAL_CELL) | 0;
+      const minCy = Math.max(0, ((y - bPad) / SPATIAL_CELL) | 0);
+      const maxCy = ((y + bPad) / SPATIAL_CELL) | 0;
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cell = sim._bldgGrid.get((cy << 10) | cx);
+          if (!cell) continue;
+          for (let i = 0; i < cell.length; i++) {
+            const b = cell[i];
+            if (b.hp <= 0 || arePlayersAllied(sim, mySlot, b.ownerSlot)) continue;
+            const d = Math.max(0, Math.hypot(b.x - x, b.y - y) - b.radius);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { kind: 'building', target: b };
+            }
+          }
+        }
+      }
+    } else {
+      for (const b of sim.buildings) {
+        if (b.hp <= 0 || arePlayersAllied(sim, mySlot, b.ownerSlot)) continue;
+        // Measure from building edge so large Bases/structures within aggro sight are seen immediately
+        const d = Math.max(0, Math.hypot(b.x - x, b.y - y) - b.radius);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: 'building', target: b };
+        }
       }
     }
 
@@ -2138,10 +2210,8 @@ window.AOE_GAME_SIM = (function () {
           y: b.y,
           radius: b.radius,
         });
-        markTileDirty(sim, b.x, b.y);
         sim.buildings.splice(i, 1);
         hudDirty = true;
-        worldDirty = true;
       }
     }
 
@@ -2254,15 +2324,18 @@ window.AOE_GAME_SIM = (function () {
     let hudDirty = false;
     rebuildSpatialIndex(sim);
 
-    // 1. Periodic Tree Regeneration (spawns cohesive groups of 10 trees, capped by map density)
+    // 1. Periodic Tree Regeneration (spawns cohesive groups of 10 trees — incremental flora-only invalidation!)
     sim.treeRegenTimer += clampedDt;
     if (sim.treeRegenTimer >= TREE_REGEN_INTERVAL) {
       sim.treeRegenTimer -= TREE_REGEN_INTERVAL;
       const groupCount = world.width >= 400 ? 2 : 1;
-      const added = regenerateTrees(world, sim.buildings, groupCount);
+      const addedTiles = [];
+      const added = regenerateTrees(world, sim.buildings, groupCount, addedTiles);
       if (added > 0) {
+        for (let i = 0; i < addedTiles.length; i++) {
+          markFloraTileDirty(sim, addedTiles[i].tx, addedTiles[i].ty);
+        }
         worldDirty = true;
-        sim.allChunksDirty = true;
       }
     }
 
@@ -2401,8 +2474,9 @@ window.AOE_GAME_SIM = (function () {
         if (curTileX !== u.lastTileX || curTileY !== u.lastTileY) {
           u.lastTileX = curTileX;
           u.lastTileY = curTileY;
-          revealCircle(world, curTileX, curTileY, UNIT_VISION_RADIUS);
-          worldDirty = true;
+          if (revealCircle(world, curTileX, curTileY, UNIT_VISION_RADIUS) > 0) {
+            worldDirty = true;
+          }
         }
       }
     }
@@ -2694,7 +2768,7 @@ window.AOE_GAME_SIM = (function () {
           v.carrying = { type: 'food', amount: YIELD_PER_HARVEST };
           pushVisualEvent(sim, { kind: 'chips', x: gtx + 0.5, y: gty + 0.5, color: '#e53e3e' });
         }
-        markTileDirty(sim, gtx, gty);
+        markFloraTileDirty(sim, gtx, gty);
         worldDirty = true;
         v.gatherTimer = 0;
         v.targetTile = null;
@@ -3527,14 +3601,14 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // Apply tree/bush diffs
+    // Apply tree/bush diffs (flora-only invalidation — zero terrain chunk rebuild!)
     if (Array.isArray(snap.td) && snap.td.length > 0) {
       for (let i = 0; i < snap.td.length; i += 2) {
         const idx = snap.td[i];
         const val = snap.td[i + 1];
         world.trees[idx] = val;
         if (val === 0 && world.terrain[idx] === TERRAIN.FOREST) world.terrain[idx] = TERRAIN.LAND;
-        markTileDirty(sim, idx % world.width, Math.floor(idx / world.width));
+        markFloraTileDirty(sim, idx % world.width, Math.floor(idx / world.width));
       }
       worldDirty = true;
     }
@@ -3542,7 +3616,7 @@ window.AOE_GAME_SIM = (function () {
       for (let i = 0; i < snap.bd.length; i += 2) {
         const idx = snap.bd[i];
         world.bushes[idx] = snap.bd[i + 1];
-        markTileDirty(sim, idx % world.width, Math.floor(idx / world.width));
+        markFloraTileDirty(sim, idx % world.width, Math.floor(idx / world.width));
       }
       worldDirty = true;
     }
