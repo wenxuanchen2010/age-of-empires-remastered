@@ -120,12 +120,25 @@ window.AOE_MAP_VIEW = (function () {
   let lastClockSec = -1;
   let elPopBoardList = null;
 
-  // Build menu & tablet touch controls
+  // Build menu, Tribute menu & tablet touch controls
   let btnOpenBuild = null;
   let btnBoxSelect = null;
+  let btnOpenTribute = null;
   let elBuildMenu = null;
   let btnBuildBack = null;
   let elBuildList = null;
+  let elTributeMenu = null;
+  let btnTributeBack = null;
+  let elTributeAllies = null;
+  let elTributeAmounts = null;
+  let elTributeResGrid = null;
+  let elTributeFeedback = null;
+  let elTributeToast = null;
+  let tributeTargetSlot = null;
+  let tributeAmountMode = '25';
+  let lastSeenTributeId = 0;
+  let tributeToastTimer = null;
+  let tributeFeedbackTimer = null;
   let elPlacementBanner = null;
   let elPlacementText = null;
   let btnConfirmPlace = null;
@@ -492,9 +505,17 @@ window.AOE_MAP_VIEW = (function () {
 
     btnOpenBuild = document.getElementById('btn-open-build');
     btnBoxSelect = document.getElementById('btn-box-select');
+    btnOpenTribute = document.getElementById('btn-open-tribute');
     elBuildMenu = document.getElementById('build-menu');
     btnBuildBack = document.getElementById('btn-build-back');
     elBuildList = document.getElementById('build-list');
+    elTributeMenu = document.getElementById('tribute-menu');
+    btnTributeBack = document.getElementById('btn-tribute-back');
+    elTributeAllies = document.getElementById('tribute-allies');
+    elTributeAmounts = document.getElementById('tribute-amounts');
+    elTributeResGrid = document.getElementById('tribute-res-grid');
+    elTributeFeedback = document.getElementById('tribute-feedback');
+    elTributeToast = document.getElementById('tribute-toast');
     elPlacementBanner = document.getElementById('placement-banner');
     elPlacementText = document.getElementById('placement-text');
     btnConfirmPlace = document.getElementById('btn-confirm-place');
@@ -649,6 +670,7 @@ window.AOE_MAP_VIEW = (function () {
         if (!isActive) return;
         const inScrollable =
           (elBuildMenu && elBuildMenu.contains(e.target)) ||
+          (elTributeMenu && elTributeMenu.contains(e.target)) ||
           (elVillagerPopup && elVillagerPopup.contains(e.target)) ||
           (elBasePopup && elBasePopup.contains(e.target)) ||
           (elTroopPopup && elTroopPopup.contains(e.target)) ||
@@ -988,6 +1010,45 @@ window.AOE_MAP_VIEW = (function () {
       closeBuildMenu();
     });
 
+    if (btnOpenTribute) {
+      btnOpenTribute.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        openTributeMenu();
+      });
+    }
+    if (btnTributeBack) {
+      btnTributeBack.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        closeTributeMenu();
+      });
+    }
+    if (elTributeMenu) {
+      elTributeMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+    if (elTributeAmounts) {
+      elTributeAmounts.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tribute-amt-btn');
+        if (!btn) return;
+        e.stopPropagation();
+        tributeAmountMode = btn.dataset.amt || '25';
+        elTributeAmounts.querySelectorAll('.tribute-amt-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderTributePanel();
+      });
+    }
+    if (elTributeResGrid) {
+      elTributeResGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tribute-res-btn');
+        if (!btn || btn.disabled) return;
+        e.stopPropagation();
+        const resType = btn.dataset.res;
+        dispatchTribute(resType);
+      });
+    }
+
     if (btnConfirmPlace) {
       btnConfirmPlace.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1294,6 +1355,8 @@ window.AOE_MAP_VIEW = (function () {
           cancelActiveMode();
         } else if (!elBuildMenu.classList.contains('hidden')) {
           closeBuildMenu();
+        } else if (elTributeMenu && !elTributeMenu.classList.contains('hidden')) {
+          closeTributeMenu();
         } else if (sim.selectedUnitId || sim.selectedBuildingId || sim.selectedSquadUnitIds.length > 0) {
           SIM.deselectAll(sim);
           hideAllPopups();
@@ -1472,16 +1535,184 @@ window.AOE_MAP_VIEW = (function () {
 
   function openBuildMenu() {
     cancelPlacement();
+    if (elTributeMenu) elTributeMenu.classList.add('hidden');
     renderBuildList();
     elBuildMenu.classList.remove('hidden');
     btnOpenBuild.classList.add('hidden');
     if (btnBoxSelect) btnBoxSelect.classList.add('hidden');
+    if (btnOpenTribute) btnOpenTribute.classList.add('hidden');
   }
 
   function closeBuildMenu() {
     elBuildMenu.classList.add('hidden');
     btnOpenBuild.classList.remove('hidden');
     if (btnBoxSelect) btnBoxSelect.classList.remove('hidden');
+    syncTributeButtonVisibility();
+  }
+
+  function syncTributeButtonVisibility() {
+    if (!btnOpenTribute || !sim) return;
+    const allies = SIM.getAlliedTeammates(sim, mySlot);
+    const menusClosed =
+      elBuildMenu.classList.contains('hidden') &&
+      (!elTributeMenu || elTributeMenu.classList.contains('hidden'));
+    if (allies.length > 0 && menusClosed) {
+      btnOpenTribute.classList.remove('hidden');
+    } else {
+      btnOpenTribute.classList.add('hidden');
+    }
+    if (allies.length === 0 && elTributeMenu && !elTributeMenu.classList.contains('hidden')) {
+      closeTributeMenu();
+    }
+  }
+
+  function openTributeMenu() {
+    if (!sim || !elTributeMenu) return;
+    cancelPlacement();
+    elBuildMenu.classList.add('hidden');
+    elTributeMenu.classList.remove('hidden');
+    btnOpenBuild.classList.add('hidden');
+    if (btnBoxSelect) btnBoxSelect.classList.add('hidden');
+    if (btnOpenTribute) btnOpenTribute.classList.add('hidden');
+    renderTributePanel();
+  }
+
+  function closeTributeMenu() {
+    if (elTributeMenu) elTributeMenu.classList.add('hidden');
+    btnOpenBuild.classList.remove('hidden');
+    if (btnBoxSelect) btnBoxSelect.classList.remove('hidden');
+    syncTributeButtonVisibility();
+  }
+
+  function computeTributeSendAmount(available) {
+    const avail = Math.floor(available || 0);
+    if (tributeAmountMode === 'half') return Math.floor(avail / 2);
+    return Math.floor(Number(tributeAmountMode) || 25);
+  }
+
+  function getLocalizedResourceName(resType) {
+    const keyMap = { wood: 'res_wood', iron: 'res_iron', gold: 'res_gold', food: 'res_food' };
+    return t(keyMap[resType] || 'res_wood');
+  }
+
+  function renderTributePanel() {
+    if (!sim || !elTributeMenu || !elTributeAllies) return;
+    const allies = SIM.getAlliedTeammates(sim, mySlot);
+    const me = SIM.getPlayerBySlot(sim, mySlot);
+    if (allies.length === 0) {
+      elTributeAllies.innerHTML = `<div class="muted" style="font-size:11.5px;">${escapeHtml(t('tribute_no_allies'))}</div>`;
+      tributeTargetSlot = null;
+    } else {
+      if (!allies.some((a) => a.slot === tributeTargetSlot)) {
+        tributeTargetSlot = allies[0].slot;
+      }
+      elTributeAllies.innerHTML = '';
+      allies.forEach((ally) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `tribute-ally-btn${ally.slot === tributeTargetSlot ? ' active' : ''}`;
+        const socName = ally.society && I18N ? I18N.societyName(ally.society.id) : (ally.society ? ally.society.name : '');
+        btn.innerHTML = `
+          <div class="tribute-ally-top">
+            <span class="pop-dot" style="background:${ally.color.hex}"></span>
+            <span>${escapeHtml(ally.name)}</span>
+            <span class="muted" style="font-weight:500;font-size:10.5px;">(${escapeHtml(socName)})</span>
+          </div>
+          <div class="tribute-ally-res">
+            <span>🪵 ${Math.floor(ally.resources.wood)}</span>
+            <span>⛏️ ${Math.floor(ally.resources.iron)}</span>
+            <span>🪙 ${Math.floor(ally.resources.gold || 0)}</span>
+            <span>🍓 ${Math.floor(ally.resources.food)}</span>
+          </div>
+        `;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          tributeTargetSlot = ally.slot;
+          renderTributePanel();
+        });
+        elTributeAllies.appendChild(btn);
+      });
+    }
+
+    const resTypes = ['wood', 'iron', 'gold', 'food'];
+    resTypes.forEach((r) => {
+      const bal = me ? Math.floor(me.resources[r] || 0) : 0;
+      const elBal = document.getElementById(`tribute-bal-${r}`);
+      if (elBal) elBal.textContent = String(bal);
+      const btn = elTributeResGrid ? elTributeResGrid.querySelector(`[data-res="${r}"]`) : null;
+      if (btn) {
+        const amt = computeTributeSendAmount(bal);
+        btn.disabled = !tributeTargetSlot || amt <= 0 || bal < amt;
+      }
+    });
+  }
+
+  function showTributeToast(msg) {
+    if (!elTributeToast) return;
+    elTributeToast.textContent = msg;
+    elTributeToast.classList.remove('hidden');
+    if (tributeToastTimer) clearTimeout(tributeToastTimer);
+    tributeToastTimer = setTimeout(() => {
+      elTributeToast.classList.add('hidden');
+    }, 3400);
+  }
+
+  function dispatchTribute(resType) {
+    if (!sim || !tributeTargetSlot) return;
+    const me = SIM.getPlayerBySlot(sim, mySlot);
+    if (!me) return;
+    const avail = Math.floor(me.resources[resType] || 0);
+    const amt = computeTributeSendAmount(avail);
+    if (amt <= 0 || avail < amt) return;
+
+    const ally = SIM.getPlayerBySlot(sim, tributeTargetSlot);
+    if (!ally) return;
+
+    if (netMode === 'guest' && window.AOE_NET) {
+      window.AOE_NET.sendCommand('send_tribute', {
+        toSlot: tributeTargetSlot,
+        resourceType: resType,
+        amount: amt,
+      });
+    } else {
+      const res = SIM.sendResourceTribute(sim, mySlot, tributeTargetSlot, resType, amt);
+      if (!res.ok) return;
+      if (res.entry) lastSeenTributeId = Math.max(lastSeenTributeId, res.entry.id);
+    }
+
+    if (window.AOE_AUDIO && window.AOE_AUDIO.playClick) window.AOE_AUDIO.playClick();
+    if (elTributeFeedback) {
+      elTributeFeedback.textContent = t('tribute_sent', {
+        amount: amt,
+        res: getLocalizedResourceName(resType),
+        ally: ally.name,
+      });
+      elTributeFeedback.classList.remove('hidden');
+      if (tributeFeedbackTimer) clearTimeout(tributeFeedbackTimer);
+      tributeFeedbackTimer = setTimeout(() => {
+        elTributeFeedback.classList.add('hidden');
+      }, 2400);
+    }
+    updateHudCounters();
+  }
+
+  function checkIncomingTributeNotifications() {
+    if (!sim || !Array.isArray(sim.tributeLog) || sim.tributeLog.length === 0) return;
+    for (let i = 0; i < sim.tributeLog.length; i++) {
+      const ev = sim.tributeLog[i];
+      if (!ev || ev.id <= lastSeenTributeId) continue;
+      lastSeenTributeId = ev.id;
+      if (ev.toSlot === mySlot && ev.fromSlot !== mySlot) {
+        showTributeToast(
+          t('tribute_received', {
+            ally: ev.fromName,
+            amount: ev.amount,
+            res: getLocalizedResourceName(ev.resourceType),
+          })
+        );
+        if (window.AOE_AUDIO && window.AOE_AUDIO.playClick) window.AOE_AUDIO.playClick();
+      }
+    }
   }
 
   function getBuildingSummaryForSociety(b, socId) {
@@ -2748,6 +2979,11 @@ window.AOE_MAP_VIEW = (function () {
     if (!elBuildMenu.classList.contains('hidden')) {
       renderBuildList();
     }
+    if (elTributeMenu && !elTributeMenu.classList.contains('hidden')) {
+      renderTributePanel();
+    }
+    syncTributeButtonVisibility();
+    checkIncomingTributeNotifications();
     refreshSquadUI();
   }
 
@@ -3430,6 +3666,9 @@ window.AOE_MAP_VIEW = (function () {
     hideAllPopups();
     cancelPlacement();
     closeBuildMenu();
+    if (elTributeMenu) elTributeMenu.classList.add('hidden');
+    if (elTributeToast) elTributeToast.classList.add('hidden');
+    if (btnOpenTribute) btnOpenTribute.classList.add('hidden');
     elGameOverModal.classList.add('hidden');
     if (btnNewSeed) btnNewSeed.classList.toggle('hidden', netMode !== 'single');
     lastUpkeepDisplaySec = -1;
@@ -3471,6 +3710,10 @@ window.AOE_MAP_VIEW = (function () {
     camera.x = world.spawnOrigin.tx + 0.5;
     camera.y = world.spawnOrigin.ty + 0.5;
     camera.zoom = MIN_ZOOM;
+    lastSeenTributeId = 0;
+    tributeTargetSlot = null;
+    if (elTributeMenu) elTributeMenu.classList.add('hidden');
+    if (elTributeToast) elTributeToast.classList.add('hidden');
 
     setupNetListeners();
     updateFogButton();
@@ -3524,6 +3767,9 @@ window.AOE_MAP_VIEW = (function () {
     hideAllPopups();
     cancelPlacement();
     closeBuildMenu();
+    if (elTributeMenu) elTributeMenu.classList.add('hidden');
+    if (elTributeToast) elTributeToast.classList.add('hidden');
+    if (btnOpenTribute) btnOpenTribute.classList.add('hidden');
     stopLoop();
     clearNetListeners();
     if (netMode !== 'single' && window.AOE_NET) {
@@ -3571,6 +3817,7 @@ window.AOE_MAP_VIEW = (function () {
         elHudTileInfo.innerHTML = `<span class="muted">${escapeHtml(t('hud_default_tip'))}</span>`;
       }
       renderBuildList();
+      if (elTributeMenu && !elTributeMenu.classList.contains('hidden')) renderTributePanel();
       refreshSquadUI();
       if (elVillagerPopup && !elVillagerPopup.classList.contains('hidden') && sim.selectedUnitId) {
         const v = SIM.getUnitById(sim, sim.selectedUnitId);

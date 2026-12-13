@@ -41,6 +41,16 @@ window.AOE_I18N = (function () {
       audio_muted: 'Muted',
       fs_ios_hint: 'Immersive view enabled · On iPad Safari, tap Share → Add to Home Screen for full screen',
       box_select: 'Box Squad',
+      tribute: 'Tribute',
+      tribute_title_tip: 'Send Wood, Iron, Gold, or Food directly to an allied teammate',
+      tribute_header: 'Send Resources',
+      tribute_select_ally: 'Select Teammate',
+      tribute_amount: 'Amount',
+      tribute_half: 'Half',
+      tribute_send_now: 'Send Immediately (0% Tax)',
+      tribute_no_allies: 'No living allied teammates',
+      tribute_sent: 'Sent {amount} {res} to {ally}!',
+      tribute_received: '{ally} sent you +{amount} {res}!',
       box_select_title: 'Drag on map to box-select up to 10 units into a squad',
       box_select_banner: 'Box Select Mode · Drag across units to form a squad (up to 10)',
       place_confirm: 'Confirm Place',
@@ -424,6 +434,16 @@ window.AOE_I18N = (function () {
       audio_muted: '静音',
       fs_ios_hint: '已开启沉浸全屏 · iPad Safari 可点“分享 → 添加到主屏幕”获得系统级全屏',
       box_select: '框选编队',
+      tribute: '送资源',
+      tribute_title_tip: '直接给同队队友输送木材、铁矿、金子或食物',
+      tribute_header: '队友输送资源',
+      tribute_select_ally: '选择同队队友',
+      tribute_amount: '输送数量',
+      tribute_half: '一半',
+      tribute_send_now: '立即直接送出（免税）',
+      tribute_no_allies: '当前无存活的同队队友',
+      tribute_sent: '已向 {ally} 送出 {amount} {res}！',
+      tribute_received: '队友 {ally} 送给你 +{amount} {res}！',
       box_select_title: '开启后在地图单指拖动即可框选最多 10 个单位编队',
       box_select_banner: '框选模式 · 在地图上拖动框选最多 10 个单位编队',
       place_confirm: '确认放置',
@@ -796,6 +816,16 @@ window.AOE_I18N = (function () {
       audio_muted: 'Silencio',
       fs_ios_hint: 'Vista inmersiva activada · En iPad Safari usa Compartir → Añadir a pantalla de inicio',
       box_select: 'Caja Escuadrón',
+      tribute: 'Tributo',
+      tribute_title_tip: 'Envía Madera, Hierro, Oro o Comida directamente a un aliado',
+      tribute_header: 'Enviar Recursos',
+      tribute_select_ally: 'Elegir Aliado',
+      tribute_amount: 'Cantidad',
+      tribute_half: 'Mitad',
+      tribute_send_now: 'Enviar Ahora (0% Tasa)',
+      tribute_no_allies: 'Sin aliados vivos en tu equipo',
+      tribute_sent: '¡Enviaste {amount} {res} a {ally}!',
+      tribute_received: '¡{ally} te envió +{amount} {res}!',
       box_select_title: 'Arrastra en el mapa para seleccionar hasta 10 unidades',
       box_select_banner: 'Modo Selección · Arrastra sobre tus unidades para crear un escuadrón (máx. 10)',
       place_confirm: 'Confirmar',
@@ -1324,9 +1354,9 @@ window.AOE_I18N = (function () {
         es: ['Establo', 'Entrena Caballería (15s · 15 Hierro · 20 Oro · 2 Pob.)'],
       },
       archer_tower: {
-        en: ['Archer Tower', 'Defense tower (9 Dmg · 5-tile range)'],
-        zh: ['箭塔', '防御塔（9 攻击 · 5 格射程）'],
-        es: ['Torre de Arqueros', 'Torre defensiva (9 Daño · alcance 5)'],
+        en: ['Archer Tower', 'Defense tower (4.5 Dmg · 5-tile range)'],
+        zh: ['箭塔', '防御塔（4.5 攻击 · 5 格射程）'],
+        es: ['Torre de Arqueros', 'Torre defensiva (4.5 Daño · alcance 5)'],
       },
       cart_grounds: {
         en: ['Cart Grounds', 'Rome · Trains Chariot (30s · 20 Gold · 3 Pop)'],
@@ -1357,44 +1387,44 @@ window.AOE_I18N = (function () {
         es: ['Minero', 'Extrae oro en Montañas de Oro (+5 Oro/viaje)'],
       },
       melee: {
-        en: ['Melee Troop', '+5 dmg vs Archers'],
-        zh: ['近战兵', '对弓箭手伤害 +5'],
-        es: ['Infantería', '+5 daño vs Arqueros'],
+        en: ['Melee Troop', '+2.5 dmg vs Archers'],
+        zh: ['近战兵', '对弓箭手伤害 +2.5'],
+        es: ['Infantería', '+2.5 daño vs Arqueros'],
       },
       archer: {
-        en: ['Archer', '+5 dmg vs Cavalry'],
-        zh: ['弓箭手', '对骑兵系伤害 +5'],
-        es: ['Arquero', '+5 daño vs Caballería'],
+        en: ['Archer', '+2.5 dmg vs Cavalry'],
+        zh: ['弓箭手', '对骑兵系伤害 +2.5'],
+        es: ['Arquero', '+2.5 daño vs Caballería'],
       },
       mounted_archer: {
-        en: ['Mounted Archer', '+5 dmg vs Cavalry · Fast'],
-        zh: ['蒙古骑射手', '对骑兵系伤害 +5 · 高速移动'],
-        es: ['Arquero Montado', '+5 daño vs Caballería · Rápido'],
+        en: ['Mounted Archer', '+2.5 dmg vs Cavalry · Fast'],
+        zh: ['蒙古骑射手', '对骑兵系伤害 +2.5 · 高速移动'],
+        es: ['Arquero Montado', '+2.5 daño vs Caballería · Rápido'],
       },
       cavalry: {
-        en: ['Cavalry', '+5 dmg vs Melee & Villagers'],
-        zh: ['骑兵', '对近战与村民伤害 +5'],
-        es: ['Caballería', '+5 daño vs Infantería y Aldeanos'],
+        en: ['Cavalry', '+2.5 dmg vs Melee & Villagers'],
+        zh: ['骑兵', '对近战与村民伤害 +2.5'],
+        es: ['Caballería', '+2.5 daño vs Infantería y Aldeanos'],
       },
       knight: {
-        en: ['Knight', 'Armored · +5 vs Melee & Villagers'],
-        zh: ['重甲骑士', '重甲防护 · 对近战与村民 +5'],
-        es: ['Caballero', 'Blindado · +5 vs Infantería y Aldeanos'],
+        en: ['Knight', 'Armored · +2.5 vs Melee & Villagers'],
+        zh: ['重甲骑士', '重甲防护 · 对近战与村民 +2.5'],
+        es: ['Caballero', 'Blindado · +2.5 vs Infantería y Aldeanos'],
       },
       chariot: {
-        en: ['Chariot', '+12 dmg vs Melee · +5 vs Villagers'],
-        zh: ['罗马战车', '对近战 +12 · 对村民 +5'],
-        es: ['Carro Romano', '+12 daño vs Infantería · +5 vs Aldeanos'],
+        en: ['Chariot', '+6 dmg vs Melee · +2.5 vs Villagers'],
+        zh: ['罗马战车', '对近战 +6 · 对村民 +2.5'],
+        es: ['Carro Romano', '+6 daño vs Infantería · +2.5 vs Aldeanos'],
       },
       spartan: {
-        en: ['Spartan', '+5 vs Archers · +50 HP at 8+ Spartans'],
-        zh: ['斯巴达战士', '对弓手 +5 · 8 名以上 +50 生命'],
-        es: ['Espartano', '+5 vs Arqueros · +50 HP con 8+'],
+        en: ['Spartan', '+2.5 vs Archers · +50 HP at 8+ Spartans'],
+        zh: ['斯巴达战士', '对弓手 +2.5 · 8 名以上 +50 生命'],
+        es: ['Espartano', '+2.5 vs Arqueros · +50 HP con 8+'],
       },
       elephant_rider: {
-        en: ['Elephant Rider', '2× Cav HP & Dmg · +5 vs Melee'],
-        zh: ['战象骑手', '双倍骑兵血攻 · 对近战 +5'],
-        es: ['Jinete de Elefante', '2× HP y Daño de Cab. · +5 vs Infantería'],
+        en: ['Elephant Rider', '2× Cav HP & Dmg · +2.5 vs Melee'],
+        zh: ['战象骑手', '双倍骑兵血攻 · 对近战 +2.5'],
+        es: ['Jinete de Elefante', '2× HP y Daño de Cab. · +2.5 vs Infantería'],
       },
       priest: {
         en: ['Priest', 'Converts slain enemies damaged within 30s'],
@@ -1603,7 +1633,7 @@ window.AOE_I18N = (function () {
         ],
         france: [
           '<strong>Special Unit — Armored Knight:</strong> Trained at any <strong>Horse Field</strong> (villager popup offers both <em>Train Cavalry</em> and <em>Train Knight</em>).',
-          '<strong>Stats:</strong> <strong>250 HP</strong>, <strong>24 Dmg</strong>, speed between Melee &amp; Cavalry, <strong>2 Pop</strong>, <strong>20s</strong> train, <strong>20 Iron · 20 Gold</strong>, <strong>25 Iron/min</strong> upkeep.',
+          '<strong>Stats:</strong> <strong>250 HP</strong>, <strong>12 Dmg</strong>, speed between Melee &amp; Cavalry, <strong>2 Pop</strong>, <strong>20s</strong> train, <strong>20 Iron · 20 Gold</strong>, <strong>25 Iron/min</strong> upkeep.',
         ],
         england: [
           '<strong>Water Mobility:</strong> English villagers and military troops suffer <strong>no movement slowdown</strong> when crossing rivers, swamps, or marshes.',
@@ -1617,16 +1647,16 @@ window.AOE_I18N = (function () {
         ],
         rome: [
           '<strong>Special Building — Cart Grounds:</strong> Costs <strong>200 Wood · 50 Iron</strong> (600 HP, 4 tiles, 1 villager at a time).',
-          '<strong>Special Unit — Chariot:</strong> Two horses pulling a war chariot. <strong>300 HP</strong>, <strong>25 Dmg</strong>, faster than Cavalry, <strong>+12 bonus dmg vs Melee</strong> (+5 vs Villagers), <strong>3 Pop</strong>, <strong>30s</strong> train, <strong>40 Iron/min</strong> upkeep.',
+          '<strong>Special Unit — Chariot:</strong> Two horses pulling a war chariot. <strong>300 HP</strong>, <strong>12.5 Dmg</strong>, faster than Cavalry, <strong>+6 bonus dmg vs Melee</strong> (+2.5 vs Villagers), <strong>3 Pop</strong>, <strong>30s</strong> train, <strong>40 Iron/min</strong> upkeep.',
         ],
         greece: [
           '<strong>Special Building — Agoge:</strong> Costs <strong>200 Wood · 50 Iron</strong> (600 HP, 4 tiles, 1 villager at a time).',
-          '<strong>Special Unit — Spartan:</strong> <strong>200 HP</strong>, <strong>22 Dmg</strong> (+5 vs Archers), <strong>2 Pop</strong>, <strong>30s</strong> train, <strong>20 Iron/min</strong> upkeep.',
+          '<strong>Special Unit — Spartan:</strong> <strong>200 HP</strong>, <strong>11 Dmg</strong> (+2.5 vs Archers), <strong>2 Pop</strong>, <strong>30s</strong> train, <strong>20 Iron/min</strong> upkeep.',
           '<strong>Phalanx Bonus:</strong> Having <strong>8+ Spartans</strong> alive grants every Spartan <strong>+50 HP</strong> (<strong>250 HP</strong> total).',
         ],
         mali: [
           '<strong>Special Building — Elephant Training:</strong> Costs <strong>200 Wood · 50 Iron</strong> (600 HP, 4 tiles).',
-          '<strong>Special Unit — Elephant Rider:</strong> Very slow juggernaut with <strong>400 HP</strong> &amp; <strong>40 Dmg</strong> (+5 vs Melee/Villagers), <strong>5 Pop</strong>, <strong>40s</strong> train, <strong>50 Iron/min</strong> upkeep.',
+          '<strong>Special Unit — Elephant Rider:</strong> Very slow juggernaut with <strong>400 HP</strong> &amp; <strong>20 Dmg</strong> (+2.5 vs Melee/Villagers), <strong>5 Pop</strong>, <strong>40s</strong> train, <strong>50 Iron/min</strong> upkeep.',
         ],
         mongolia: [
           '<strong>No Melee Infantry:</strong> Cannot build <strong>Training Grounds</strong> or train Melee troops.',
@@ -1635,7 +1665,7 @@ window.AOE_I18N = (function () {
         ],
         persia: [
           '<strong>Special Building — Mosque:</strong> Costs <strong>200 Wood · 50 Iron</strong> (600 HP, 4 tiles).',
-          '<strong>Special Unit — Priest:</strong> <strong>50 HP</strong>, <strong>1 Dmg</strong>, <strong>4.0</strong> range, <strong>1 Pop</strong>, <strong>60s</strong> train, <strong>30 Iron/min</strong> upkeep.',
+          '<strong>Special Unit — Priest:</strong> <strong>50 HP</strong>, <strong>0.5 Dmg</strong>, <strong>4.0</strong> range, <strong>1 Pop</strong>, <strong>60s</strong> train, <strong>30 Iron/min</strong> upkeep.',
           '<strong>Conversion:</strong> Any enemy troop damaged by a Persian Priest that dies within <strong>30s</strong> converts to Persia (if pop is not capped).',
         ],
       },
@@ -1646,7 +1676,7 @@ window.AOE_I18N = (function () {
         ],
         france: [
           '<strong>特色兵种 — 重甲骑士：</strong>在<strong>马场</strong>训练（村民面板可同时选择训练骑兵或重甲骑士）。',
-          '<strong>属性：</strong><strong>250 生命</strong>、<strong>24 攻击</strong>、移速介于步兵与骑兵之间，占 <strong>2 人口</strong>，训练 <strong>20 秒</strong>、<strong>20 铁 · 20 金</strong>，维护费 <strong>25 铁/分钟</strong>（额外 +15）。',
+          '<strong>属性：</strong><strong>250 生命</strong>、<strong>12 攻击</strong>、移速介于步兵与骑兵之间，占 <strong>2 人口</strong>，训练 <strong>20 秒</strong>、<strong>20 铁 · 20 金</strong>，维护费 <strong>25 铁/分钟</strong>（额外 +15）。',
         ],
         england: [
           '<strong>水上机动：</strong>英格兰所有村民与军队在穿越河流、沼泽水域和湿地时<strong>完全不受减速影响</strong>。',
@@ -1660,16 +1690,16 @@ window.AOE_I18N = (function () {
         ],
         rome: [
           '<strong>专属建筑 — 战车场：</strong>造价 <strong>200 木 · 50 铁</strong>（600 生命，占 4 格，每次训练 1 人）。',
-          '<strong>特色兵种 — 罗马战车：</strong>双马牵引重型战车，<strong>300 生命</strong>、<strong>25 攻击</strong>、速度快于骑兵，对近战额外 <strong>+12 伤害</strong>（对村民 +5），占 <strong>3 人口</strong>，训练 <strong>30 秒</strong>，维护费 <strong>40 铁/分钟</strong>。',
+          '<strong>特色兵种 — 罗马战车：</strong>双马牵引重型战车，<strong>300 生命</strong>、<strong>12.5 攻击</strong>、速度快于骑兵，对近战额外 <strong>+6 伤害</strong>（对村民 +2.5），占 <strong>3 人口</strong>，训练 <strong>30 秒</strong>，维护费 <strong>40 铁/分钟</strong>。',
         ],
         greece: [
           '<strong>专属建筑 — 斯巴达演武场：</strong>造价 <strong>200 木 · 50 铁</strong>（600 生命，占 4 格）。',
-          '<strong>特色兵种 — 斯巴达战士：</strong>基础 <strong>200 生命</strong>、<strong>22 攻击</strong>（对弓手 +5），占 <strong>2 人口</strong>，训练 <strong>30 秒</strong>，维护费 <strong>20 铁/分钟</strong>。',
+          '<strong>特色兵种 — 斯巴达战士：</strong>基础 <strong>200 生命</strong>、<strong>11 攻击</strong>（对弓手 +2.5），占 <strong>2 人口</strong>，训练 <strong>30 秒</strong>，维护费 <strong>20 铁/分钟</strong>。',
           '<strong>方阵加成：</strong>同时存活 <strong>8 名及以上</strong>斯巴达时，所有斯巴达获得 <strong>+50 生命</strong>（总计 <strong>250 生命</strong>）。',
         ],
         mali: [
           '<strong>专属建筑 — 象训场：</strong>造价 <strong>200 木 · 50 铁</strong>（600 生命，占 4 格）。',
-          '<strong>特色兵种 — 战象骑手：</strong>移动缓慢但拥有<strong>双倍骑兵血量与攻击</strong>（<strong>400 生命</strong>、<strong>40 攻击</strong>，对近战/村民 +5），占 <strong>5 人口</strong>，训练 <strong>40 秒</strong>，维护费 <strong>50 铁/分钟</strong>。',
+          '<strong>特色兵种 — 战象骑手：</strong>移动缓慢但拥有<strong>双倍骑兵血量与攻击</strong>（<strong>400 生命</strong>、<strong>20 攻击</strong>，对近战/村民 +2.5），占 <strong>5 人口</strong>，训练 <strong>40 秒</strong>，维护费 <strong>50 铁/分钟</strong>。',
         ],
         mongolia: [
           '<strong>无近战步兵：</strong>无法建造<strong>训练场</strong>或训练普通近战兵。',
@@ -1678,7 +1708,7 @@ window.AOE_I18N = (function () {
         ],
         persia: [
           '<strong>专属建筑 — 清真寺：</strong>造价 <strong>200 木 · 50 铁</strong>（600 生命，占 4 格）。',
-          '<strong>特色兵种 — 波斯牧师：</strong><strong>50 生命</strong>、<strong>1 攻击</strong>、<strong>4.0 射程</strong>、占 <strong>1 人口</strong>，训练 <strong>60 秒</strong>，维护费 <strong>30 铁/分钟</strong>。',
+          '<strong>特色兵种 — 波斯牧师：</strong><strong>50 生命</strong>、<strong>0.5 攻击</strong>、<strong>4.0 射程</strong>、占 <strong>1 人口</strong>，训练 <strong>60 秒</strong>，维护费 <strong>30 铁/分钟</strong>。',
           '<strong>战阵转化：</strong>被波斯牧师攻击过的敌方士兵若在 <strong>30 秒内阵亡</strong>，只要人口未达上限将立即转化为波斯己方部队。',
         ],
       },
@@ -1689,7 +1719,7 @@ window.AOE_I18N = (function () {
         ],
         france: [
           '<strong>Unidad Única — Caballero Blindado:</strong> Entrenado en el <strong>Establo</strong> (junto con Caballería).',
-          '<strong>Estadísticas:</strong> <strong>250 HP</strong>, <strong>24 Daño</strong>, <strong>2 Pob.</strong>, <strong>20s</strong> entrenamiento, <strong>20 Hierro</strong>, <strong>25 Hierro/min</strong> mantenimiento.',
+          '<strong>Estadísticas:</strong> <strong>250 HP</strong>, <strong>12 Daño</strong>, <strong>2 Pob.</strong>, <strong>20s</strong> entrenamiento, <strong>20 Hierro</strong>, <strong>25 Hierro/min</strong> mantenimiento.',
         ],
         england: [
           '<strong>Movilidad Acuática:</strong> Los aldeanos y tropas inglesas <strong>no sufren ralentización</strong> en ríos, pantanos ni ciénagas.',
@@ -1703,16 +1733,16 @@ window.AOE_I18N = (function () {
         ],
         rome: [
           '<strong>Edificio Único — Taller de Carros:</strong> Cuesta <strong>200 Madera · 50 Hierro</strong> (600 HP, 4 casillas).',
-          '<strong>Unidad Única — Carro Romano:</strong> <strong>300 HP</strong>, <strong>25 Daño</strong>, más rápido que la Caballería, <strong>+12 daño vs Infantería</strong> (+5 vs Aldeanos), <strong>3 Pob.</strong>, <strong>30s</strong>, <strong>40 Hierro/min</strong>.',
+          '<strong>Unidad Única — Carro Romano:</strong> <strong>300 HP</strong>, <strong>12.5 Daño</strong>, más rápido que la Caballería, <strong>+6 daño vs Infantería</strong> (+2.5 vs Aldeanos), <strong>3 Pob.</strong>, <strong>30s</strong>, <strong>40 Hierro/min</strong>.',
         ],
         greece: [
           '<strong>Edificio Único — Agogé:</strong> Cuesta <strong>200 Madera · 50 Hierro</strong> (600 HP, 4 casillas).',
-          '<strong>Unidad Única — Espartano:</strong> <strong>200 HP</strong>, <strong>22 Daño</strong> (+5 vs Arqueros), <strong>2 Pob.</strong>, <strong>30s</strong>, <strong>20 Hierro/min</strong>.',
+          '<strong>Unidad Única — Espartano:</strong> <strong>200 HP</strong>, <strong>11 Daño</strong> (+2.5 vs Arqueros), <strong>2 Pob.</strong>, <strong>30s</strong>, <strong>20 Hierro/min</strong>.',
           '<strong>Bono de Falange:</strong> Con <strong>8 o más Espartanos</strong> vivos, todos ganan <strong>+50 HP</strong> (<strong>250 HP</strong>).',
         ],
         mali: [
           '<strong>Edificio Único — Campo de Elefantes:</strong> Cuesta <strong>200 Madera · 50 Hierro</strong> (600 HP, 4 casillas).',
-          '<strong>Unidad Única — Jinete de Elefante:</strong> Muy lento pero con <strong>400 HP</strong> y <strong>40 Daño</strong> (+5 vs Infantería), <strong>5 Pob.</strong>, <strong>40s</strong>, <strong>50 Hierro/min</strong>.',
+          '<strong>Unidad Única — Jinete de Elefante:</strong> Muy lento pero con <strong>400 HP</strong> y <strong>20 Daño</strong> (+2.5 vs Infantería), <strong>5 Pob.</strong>, <strong>40s</strong>, <strong>50 Hierro/min</strong>.',
         ],
         mongolia: [
           '<strong>Sin Infantería:</strong> No puede construir <strong>Cuartel</strong> ni entrenar Infantería.',
@@ -1721,7 +1751,7 @@ window.AOE_I18N = (function () {
         ],
         persia: [
           '<strong>Edificio Único — Mezquita:</strong> Cuesta <strong>200 Madera · 50 Hierro</strong> (600 HP, 4 casillas).',
-          '<strong>Unidad Única — Sacerdote:</strong> <strong>50 HP</strong>, <strong>1 Daño</strong>, alcance <strong>4.0</strong>, <strong>1 Pob.</strong>, <strong>60s</strong>, <strong>30 Hierro/min</strong>.',
+          '<strong>Unidad Única — Sacerdote:</strong> <strong>50 HP</strong>, <strong>0.5 Daño</strong>, alcance <strong>4.0</strong>, <strong>1 Pob.</strong>, <strong>60s</strong>, <strong>30 Hierro/min</strong>.',
           '<strong>Conversión:</strong> Toda tropa enemiga dañada por un Sacerdote que muera en los siguientes <strong>30s</strong> se une a Persia (si hay población disponible).',
         ],
       },
@@ -1753,7 +1783,7 @@ window.AOE_I18N = (function () {
                 <li><strong>食物消耗（60秒）：</strong>每分钟扣除等同于<strong>当前人口数</strong>的食物；若扣除前食物不足，将立刻触发饥荒并<strong>损失一半人口</strong>（小屋上限不变）。</li>
                 <li><strong>军费维护（60秒）：</strong>每名士兵每分钟消耗铁矿（常规 <strong>10 铁/分钟</strong>，详见兵种页）；铁矿不足时未支付的士兵将解散。</li>
                 <li><strong>基地被毁：</strong>可花费 <strong>1000 木材</strong>重建基地，但无基地期间无法训练新村民。</li>
-                <li><strong>组队模式：</strong>开启组队模式后，同队盟友互不攻击、共享迷雾视野，摧毁全部敌方队伍基地或消灭全部敌队即可共同获胜。</li>
+                <li><strong>组队模式与队友送资源：</strong>开启组队模式后，同队盟友互不攻击、共享迷雾视野，且可点击左侧<strong>「送资源」</strong>按钮直接免税赠送木材、铁矿、金子或食物给同队队友；摧毁全部敌方队伍基地或消灭全部敌队即可共同获胜。</li>
               </ul>
             </section>
             <section class="rules-card">
@@ -1837,7 +1867,7 @@ window.AOE_I18N = (function () {
             <ul class="rules-list">
               <li><strong>60s Food Upkeep:</strong> Every minute, Food decreases by your <strong>current population</strong>. If you do not have enough Food <em>before subtracting</em>, you immediately <strong>lose half your population</strong>.</li>
               <li><strong>60s Iron Upkeep:</strong> Every military troop costs Iron per minute (<strong>10 Iron/min</strong> standard; unpaid troops disband).</li>
-              <li><strong>Defeat &amp; Victory:</strong> Lose if your entire population dies. Win by eliminating all rivals or destroying all rival Bases. In <strong>Team Mode</strong>, allies share vision, never attack each other, and win together.</li>
+              <li><strong>Defeat &amp; Victory &amp; Allied Tribute:</strong> Lose if your entire population dies. Win by eliminating all rivals or destroying all rival Bases. In <strong>Team Mode</strong>, allies share vision, never attack each other, can send Wood/Iron/Gold/Food directly to teammates with 0% tax via the <strong>Tribute</strong> button, and win together.</li>
             </ul>
           </section>
           <section class="rules-card">
@@ -1950,20 +1980,20 @@ window.AOE_I18N = (function () {
       const counters =
         currentLang === 'zh'
           ? [
-              ['骑兵克制近战', '骑兵、重甲骑士、战象对近战和村民造成 <strong>+5 额外伤害</strong>；罗马<strong>战车</strong>对近战高达 <strong>+12 伤害</strong>！'],
-              ['弓手克制骑乘', '弓箭手在 <strong>3.0+ 格</strong>外对骑兵、骑士、战车、战象造成 <strong>+5 额外伤害</strong>（站高地更远）。'],
-              ['近战克制弓手', '近战兵与希腊斯巴达近身后对弓箭手造成 <strong>+5 额外伤害</strong>。'],
+              ['骑兵克制近战', '骑兵、重甲骑士、战象对近战和村民造成 <strong>+2.5 额外伤害</strong>；罗马<strong>战车</strong>对近战高达 <strong>+6 伤害</strong>！'],
+              ['弓手克制骑乘', '弓箭手在 <strong>3.0+ 格</strong>外对骑兵、骑士、战车、战象造成 <strong>+2.5 额外伤害</strong>（站高地更远）。'],
+              ['近战克制弓手', '近战兵与希腊斯巴达近身后对弓箭手造成 <strong>+2.5 额外伤害</strong>。'],
             ]
           : currentLang === 'es'
           ? [
-              ['Caballería vence a Infantería', 'Caballería, Caballeros y Elefantes infligen <strong>+5 daño</strong> vs Infantería/Aldeanos; los <strong>Carros</strong> infligen <strong>+12</strong>.'],
-              ['Arqueros vencen a Montados', 'Arqueros infligen <strong>+5 daño</strong> contra Caballería, Caballeros, Carros y Elefantes desde <strong>3.0+ casillas</strong>.'],
-              ['Infantería vence a Arqueros', 'Infantería y Espartanos infligen <strong>+5 daño</strong> extra contra Arqueros cuerpo a cuerpo.'],
+              ['Caballería vence a Infantería', 'Caballería, Caballeros y Elefantes infligen <strong>+2.5 daño</strong> vs Infantería/Aldeanos; los <strong>Carros</strong> infligen <strong>+6</strong>.'],
+              ['Arqueros vencen a Montados', 'Arqueros infligen <strong>+2.5 daño</strong> contra Caballería, Caballeros, Carros y Elefantes desde <strong>3.0+ casillas</strong>.'],
+              ['Infantería vence a Arqueros', 'Infantería y Espartanos infligen <strong>+2.5 daño</strong> extra contra Arqueros cuerpo a cuerpo.'],
             ]
           : [
-              ['Cavalry Counters Melee', 'Cavalry, Knights, and Elephants deal <strong>+5 bonus dmg</strong> to Melee &amp; Villagers. Roman <strong>Chariots</strong> deal <strong>+12 bonus dmg</strong> to Melee!'],
-              ['Archers Counter Mounted', 'Archers deal <strong>+5 bonus dmg</strong> to Cavalry, Knights, Chariots, and Elephant Riders from <strong>3.0+ tiles</strong> away.'],
-              ['Melee Counters Archers', 'Melee Troops and Greek Spartans deal <strong>+5 bonus dmg</strong> to Archers once they close the distance.'],
+              ['Cavalry Counters Melee', 'Cavalry, Knights, and Elephants deal <strong>+2.5 bonus dmg</strong> to Melee &amp; Villagers. Roman <strong>Chariots</strong> deal <strong>+6 bonus dmg</strong> to Melee!'],
+              ['Archers Counter Mounted', 'Archers deal <strong>+2.5 bonus dmg</strong> to Cavalry, Knights, Chariots, and Elephant Riders from <strong>3.0+ tiles</strong> away.'],
+              ['Melee Counters Archers', 'Melee Troops and Greek Spartans deal <strong>+2.5 bonus dmg</strong> to Archers once they close the distance.'],
             ];
 
       const rows = unitOrder
@@ -2123,9 +2153,34 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
+        version: 'v2.9.0',
+        date: '2026-12-13',
+        latest: true,
+        tag: { en: 'Team Tribute & Balance', zh: '队友互助与战斗平衡', es: 'Tributo y Balance' },
+        title: {
+          en: 'Direct Allied Resource Tribute (0% Tax) & Global 50% Damage Balance',
+          zh: '同队队友免税直发资源 & 全兵种/箭塔/克制伤害减半',
+          es: 'Tributo Directo entre Aliados (0% Tasa) y Daño Global Reducido a la Mitad',
+        },
+        items: {
+          en: [
+            '<strong>Direct Allied Resource Tribute</strong>: In Team Mode (Singleplayer &amp; 10-Player Multiplayer), use the new left-hand <strong>Tribute</strong> button to send <strong>Wood, Iron, Gold, or Food</strong> directly to any living teammate (10 / 25 / 50 / 100 / Half) with 0% tax, live ally resource preview, floating base text, and recipient toast alerts.',
+            '<strong>Global 50% Damage Rebalance</strong>: All unit attacks, Archer Tower attacks (4.5 Dmg), and counter bonus damages (+2.5 / +6) are halved across the board for longer, more tactical battles and micro-management.',
+          ],
+          zh: [
+            '<strong>队友之间直接送资源</strong>：组队模式下（单人与 10 人联机均支持），左侧新增<strong>「送资源」</strong>按钮，可查看队友实时资源并免税直接赠送<strong>木材、铁矿、金子或食物</strong>（支持 10 / 25 / 50 / 100 / 一半 快捷档位），双方基地飘字提示且收款队友收到顶部弹窗通知。',
+            '<strong>全游戏伤害减半</strong>：所有兵种基础攻击、箭塔伤害（4.5 攻击）及兵种克制额外伤害（+2.5 / +6）统一减半，让团战拉扯与战术操作更有空间。',
+          ],
+          es: [
+            '<strong>Tributo Directo entre Aliados</strong>: En Modo Equipos (individual y multijugador), usa el botón <strong>Tributo</strong> para enviar <strong>Madera, Hierro, Oro o Comida</strong> sin impuestos a cualquier aliado vivo.',
+            '<strong>Daño Global a la Mitad</strong>: Todo el daño de unidades, Torres de Arqueros (4.5) y bonos de contrarresto (+2.5 / +6) se reduce al 50% para combates más tácticos.',
+          ],
+        },
+      },
+      {
         version: 'v2.8.0',
         date: '2026-12-12',
-        latest: true,
+        latest: false,
         tag: { en: 'Performance Overhaul', zh: '渲染与仿真深度优化', es: 'Rendimiento' },
         title: {
           en: '32×32 Flora Chunks, Incremental Minimap, Zero-Alloc Sort/Spatial Grids & Dynamic Resolution',

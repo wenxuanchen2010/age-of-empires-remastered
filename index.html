@@ -423,6 +423,15 @@
           </svg>
           <span data-i18n="box_select">Box Squad</span>
         </button>
+
+        <button type="button" class="btn-build-toggle btn-tribute hidden" id="btn-open-tribute" data-i18n-title="tribute_title_tip" title="Send Wood, Iron, Gold, or Food directly to an allied teammate">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 11h10"/>
+            <polyline points="9 7 13 11 9 15"/>
+            <path d="M15 5h2v10h-2"/>
+          </svg>
+          <span data-i18n="tribute">Tribute</span>
+        </button>
       </div>
 
       <aside class="build-menu hidden" id="build-menu" aria-label="Build Menu">
@@ -434,7 +443,50 @@
           <!-- Rendered by JS from BUILDINGS -->
         </div>
       </aside>
+
+      <aside class="build-menu tribute-menu hidden" id="tribute-menu" aria-label="Send Resources to Ally">
+        <div class="build-menu-header">
+          <button type="button" class="btn-build-back" id="btn-tribute-back" data-i18n="back_arrow">← Back</button>
+          <span class="build-menu-title" data-i18n="tribute_header">Send Resources</span>
+        </div>
+        <div class="tribute-body" id="tribute-body">
+          <div class="tribute-section-label" data-i18n="tribute_select_ally">Select Teammate</div>
+          <div class="tribute-allies" id="tribute-allies"></div>
+
+          <div class="tribute-section-label" data-i18n="tribute_amount">Amount</div>
+          <div class="tribute-amounts" id="tribute-amounts">
+            <button type="button" class="tribute-amt-btn" data-amt="10">10</button>
+            <button type="button" class="tribute-amt-btn active" data-amt="25">25</button>
+            <button type="button" class="tribute-amt-btn" data-amt="50">50</button>
+            <button type="button" class="tribute-amt-btn" data-amt="100">100</button>
+            <button type="button" class="tribute-amt-btn" data-amt="half" data-i18n="tribute_half">Half</button>
+          </div>
+
+          <div class="tribute-section-label" data-i18n="tribute_send_now">Send Immediately (0% Tax)</div>
+          <div class="tribute-res-grid" id="tribute-res-grid">
+            <button type="button" class="tribute-res-btn" data-res="wood">
+              <span class="tribute-res-name" data-i18n="res_wood">Wood</span>
+              <span class="tribute-res-bal" id="tribute-bal-wood">0</span>
+            </button>
+            <button type="button" class="tribute-res-btn" data-res="iron">
+              <span class="tribute-res-name" data-i18n="res_iron">Iron</span>
+              <span class="tribute-res-bal" id="tribute-bal-iron">0</span>
+            </button>
+            <button type="button" class="tribute-res-btn" data-res="gold">
+              <span class="tribute-res-name" data-i18n="res_gold">Gold</span>
+              <span class="tribute-res-bal" id="tribute-bal-gold">0</span>
+            </button>
+            <button type="button" class="tribute-res-btn" data-res="food">
+              <span class="tribute-res-name" data-i18n="res_food">Food</span>
+              <span class="tribute-res-bal" id="tribute-bal-food">0</span>
+            </button>
+          </div>
+          <div class="tribute-feedback hidden" id="tribute-feedback"></div>
+        </div>
+      </aside>
     </div>
+
+    <div class="tribute-toast hidden" id="tribute-toast" role="status" aria-live="polite"></div>
 
     <!-- Building Placement / Command Mode Banner (supports two-step touch Confirm + Multi-place) -->
     <div class="placement-banner hidden" id="placement-banner">
@@ -826,21 +878,21 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=43"></script>
-  <script src="js/audio.js?v=43"></script>
-  <script src="js/fullscreen.js?v=43"></script>
-  <script src="js/data.js?v=43"></script>
-  <script src="js/state.js?v=43"></script>
-  <script src="js/worldGen.js?v=43"></script>
-  <script src="js/aiController.js?v=43"></script>
-  <script src="js/gameSim.js?v=43"></script>
-  <script src="js/vendor/peerjs.min.js?v=43"></script>
-  <script src="js/multiplayer.js?v=43"></script>
-  <script src="js/renderSprites.js?v=43"></script>
-  <script src="js/renderFx.js?v=43"></script>
-  <script src="js/renderWorld.js?v=43"></script>
-  <script src="js/mapView.js?v=43"></script>
-  <script src="js/menu.js?v=43"></script>
-  <script src="js/auditHarness.js?v=43"></script>
+  <script src="js/i18n.js?v=44"></script>
+  <script src="js/audio.js?v=44"></script>
+  <script src="js/fullscreen.js?v=44"></script>
+  <script src="js/data.js?v=44"></script>
+  <script src="js/state.js?v=44"></script>
+  <script src="js/worldGen.js?v=44"></script>
+  <script src="js/aiController.js?v=44"></script>
+  <script src="js/gameSim.js?v=44"></script>
+  <script src="js/vendor/peerjs.min.js?v=44"></script>
+  <script src="js/multiplayer.js?v=44"></script>
+  <script src="js/renderSprites.js?v=44"></script>
+  <script src="js/renderFx.js?v=44"></script>
+  <script src="js/renderWorld.js?v=44"></script>
+  <script src="js/mapView.js?v=44"></script>
+  <script src="js/menu.js?v=44"></script>
+  <script src="js/auditHarness.js?v=44"></script>
 </body>
 </html>

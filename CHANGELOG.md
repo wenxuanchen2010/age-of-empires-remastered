@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.9.0] - 2026-12-13
+### Added
+- **Direct Allied Resource Tribute (`js/gameSim.js`, `js/mapView.js`, `index.html`, `css/styles.css`, `js/i18n.js`)**: In Team Mode (Singleplayer & 10-Player Multiplayer), players with living teammates get a left-side **Tribute (`送资源`)** button opening a scrollable drawer showing each ally's live resources and letting you send Wood, Iron, Gold, or Food directly (`10 / 25 / 50 / 100 / Half`, 0% tax) with floating base text, `send_tribute` P2P remote command sync, and live recipient toast notifications.
+
+### Changed
+- **All Damage Halved (`js/data.js`, `js/gameSim.js`, `js/i18n.js`)**: Halved every unit attack (`Melee 7.5`, `Archer 6`, `Cavalry 10`, `Knight 12`, `Chariot 12.5`, `Spartan 11`, `Elephant Rider 20`, `Priest 0.5`), Archer Tower attack (`4.5`), and all counter bonuses (`+2.5` standard, `+6` Chariot vs Melee), and updated the EN/中文/ES Rules & Perks Codex.
+
 ## [v2.8.0] - 2026-12-12
 ### Performance & Architecture
 - **32×32 Offscreen Flora Chunks & Incremental Tree Regen (`js/renderWorld.js`, `js/worldGen.js`, `js/gameSim.js`)**: Batched static 2.5D trees and berry bushes into 1-tile-padded 32×32 offscreen flora chunks (slashing Forest map vegetation draws from ~2,414/frame to ~4–6/frame) and eliminated periodic `sim.allChunksDirty = true` terrain re-bake spikes (previously up to 28.8ms p99).

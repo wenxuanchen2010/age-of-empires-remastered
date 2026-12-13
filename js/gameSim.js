@@ -192,6 +192,8 @@ window.AOE_GAME_SIM = (function () {
       projectiles: [],
       floatingTexts: [],
       visualEvents: [],
+      tributeLog: [],
+      nextTributeId: 1,
       dirtyTiles: [],
       dirtyFloraTiles: [],
       localSlot: config.localSlot || 1,
@@ -305,6 +307,79 @@ window.AOE_GAME_SIM = (function () {
     const pA = getPlayerBySlot(sim, slotA);
     const pB = getPlayerBySlot(sim, slotB);
     return Boolean(pA && pB && pA.team != null && pA.team === pB.team);
+  }
+
+  function getAlliedTeammates(sim, slot) {
+    if (!sim || !sim.teamMode) return [];
+    const me = getPlayerBySlot(sim, slot);
+    if (!me || me.eliminated || me.team == null) return [];
+    return sim.players.filter((p) => p.slot !== slot && !p.eliminated && p.team === me.team);
+  }
+
+  function sendResourceTribute(sim, fromSlot, toSlot, resourceType, amount) {
+    if (!sim || !sim.teamMode) return { ok: false, reason: 'not_team_mode' };
+    if (fromSlot === toSlot) return { ok: false, reason: 'self_transfer' };
+    if (!arePlayersAllied(sim, fromSlot, toSlot)) return { ok: false, reason: 'not_allied' };
+    const sender = getPlayerBySlot(sim, fromSlot);
+    const receiver = getPlayerBySlot(sim, toSlot);
+    if (!sender || !receiver || sender.eliminated || receiver.eliminated) {
+      return { ok: false, reason: 'player_eliminated' };
+    }
+    const validRes = resourceType === 'wood' || resourceType === 'iron' || resourceType === 'gold' || resourceType === 'food';
+    if (!validRes) return { ok: false, reason: 'invalid_resource' };
+
+    const amt = Math.floor(Number(amount) || 0);
+    if (amt <= 0) return { ok: false, reason: 'invalid_amount' };
+
+    const avail = Math.floor(sender.resources[resourceType] || 0);
+    if (avail < amt) return { ok: false, reason: 'insufficient_resources', available: avail };
+
+    sender.resources[resourceType] = avail - amt;
+    receiver.resources[resourceType] = (receiver.resources[resourceType] || 0) + amt;
+
+    const resLabelMap = { wood: 'Wood', iron: 'Iron', gold: 'Gold', food: 'Food' };
+    const resColorMap = { wood: '#e5b869', iron: '#cbd5e1', gold: '#fde047', food: '#fca5a5' };
+    const label = resLabelMap[resourceType];
+    const color = resColorMap[resourceType];
+
+    const sBase = findNearestOwnedBuilding(sim, fromSlot, 'base', sim.world.width / 2, sim.world.height / 2);
+    if (sBase) {
+      sim.floatingTexts.push({
+        x: sBase.x,
+        y: sBase.y - 2.3,
+        text: `-${amt} ${label} → ${receiver.name}`,
+        color,
+        age: 0,
+        duration: 2.0,
+      });
+    }
+    const rBase = findNearestOwnedBuilding(sim, toSlot, 'base', sim.world.width / 2, sim.world.height / 2);
+    if (rBase) {
+      sim.floatingTexts.push({
+        x: rBase.x,
+        y: rBase.y - 2.3,
+        text: `+${amt} ${label} ← ${sender.name}`,
+        color,
+        age: 0,
+        duration: 2.0,
+      });
+    }
+
+    if (!sim.tributeLog) sim.tributeLog = [];
+    const entry = {
+      id: sim.nextTributeId ? sim.nextTributeId++ : (sim.nextTributeId = 2, 1),
+      fromSlot,
+      toSlot,
+      fromName: sender.name,
+      toName: receiver.name,
+      resourceType,
+      amount: amt,
+      at: sim.elapsed || 0,
+    };
+    sim.tributeLog.push(entry);
+    if (sim.tributeLog.length > 8) sim.tributeLog.shift();
+
+    return { ok: true, entry };
   }
 
   function arePlayersEnemies(sim, slotA, slotB) {
@@ -1857,20 +1932,20 @@ window.AOE_GAME_SIM = (function () {
   /**
    * Counter triangle & special unit bonus damage:
    * - Cavalry / Knight / Elephant Rider: +5 extra damage vs Melee Troops & Villagers
-   * - Chariot: +12 extra damage vs Melee Troops, +5 vs Villagers
-   * - Archers: +5 extra damage vs Cavalry, Knights, Chariots, and Elephant Riders
-   * - Melee Troops & Spartans: +5 extra damage vs Archers
+   * - Chariot: +6 extra damage vs Melee Troops, +2.5 vs Villagers
+   * - Archers: +2.5 extra damage vs Cavalry, Knights, Chariots, and Elephant Riders
+   * - Melee Troops & Spartans: +2.5 extra damage vs Archers
    */
   function getCounterBonusDamage(attackerType, targetUnitType) {
     if (attackerType === 'chariot') {
-      if (targetUnitType === 'melee' || targetUnitType === 'spartan') return 12;
-      if (isWorkerType(targetUnitType)) return 5;
+      if (targetUnitType === 'melee' || targetUnitType === 'spartan') return 6;
+      if (isWorkerType(targetUnitType)) return 2.5;
     }
     if (
       (attackerType === 'cavalry' || attackerType === 'knight' || attackerType === 'elephant_rider') &&
       (targetUnitType === 'melee' || targetUnitType === 'spartan' || isWorkerType(targetUnitType))
     ) {
-      return 5;
+      return 2.5;
     }
     if (
       attackerType === 'archer' &&
@@ -1879,13 +1954,13 @@ window.AOE_GAME_SIM = (function () {
         targetUnitType === 'chariot' ||
         targetUnitType === 'elephant_rider')
     ) {
-      return 5;
+      return 2.5;
     }
     if (
       (attackerType === 'melee' || attackerType === 'spartan') &&
       targetUnitType === 'archer'
     ) {
-      return 5;
+      return 2.5;
     }
     return 0;
   }
@@ -3368,6 +3443,9 @@ window.AOE_GAME_SIM = (function () {
         return { ok: stopMilitaryUnit(sim, u.id) };
       }
 
+      case 'send_tribute':
+        return sendResourceTribute(sim, senderSlot, Number(data.toSlot), data.resourceType, Number(data.amount));
+
       case 'command_squad_move': {
         const ids = Array.isArray(data.unitIds) ? data.unitIds.slice(0, MAX_SQUAD_SIZE) : [];
         return {
@@ -3495,6 +3573,7 @@ window.AOE_GAME_SIM = (function () {
       mw: sim.matchWinnerSlot,
       mwt: sim.matchWinningTeam,
       mr: sim.matchWinReason || '',
+      tn: (sim.tributeLog || []).slice(-4),
       p: sim.players.map((pl) => ({
         s: pl.slot,
         w: pl.resources.wood,
@@ -3587,6 +3666,9 @@ window.AOE_GAME_SIM = (function () {
     sim.matchWinnerSlot = snap.mw !== undefined ? snap.mw : null;
     sim.matchWinningTeam = snap.mwt !== undefined ? snap.mwt : null;
     sim.matchWinReason = snap.mr || '';
+    if (Array.isArray(snap.tn)) {
+      sim.tributeLog = snap.tn;
+    }
 
     // Apply player resources & elimination state
     if (Array.isArray(snap.p)) {
@@ -3775,6 +3857,8 @@ window.AOE_GAME_SIM = (function () {
     getPlayerBySlot,
     arePlayersAllied,
     arePlayersEnemies,
+    getAlliedTeammates,
+    sendResourceTribute,
     getPlayerSocietyId,
     canPlayerBuildType,
     getAvailableBuildingsForPlayer,
