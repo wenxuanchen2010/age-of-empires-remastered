@@ -2802,6 +2802,19 @@ body.immersive-fs .app-shell {
     padding: 0 10px;
   }
 
+  .hud-resources {
+    gap: 9px;
+    padding: 5px 10px;
+  }
+
+  .hud-resources .res-item + .res-item {
+    padding-left: 8px;
+  }
+
+  .hud-resources .res-clock {
+    padding-left: 8px;
+  }
+
   .btn-exit,
   .btn-hud,
   .btn-build-toggle,
@@ -2868,6 +2881,13 @@ body.immersive-fs .app-shell {
 
   .tile-inspector {
     display: none;
+  }
+}
+
+/* Tablet Landscape / Compact Laptops (901px–1280px): balance top-center resource bar between top-left controls and top-right minimap */
+@media (min-width: 901px) and (max-width: 1280px) {
+  .hud-resources {
+    left: calc(50% + 52px);
   }
 }
 

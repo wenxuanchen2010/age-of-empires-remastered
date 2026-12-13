@@ -187,6 +187,7 @@ window.AOE_I18N = (function () {
       altitude_n: 'Altitude {n}',
       res_wood: 'Wood',
       res_iron: 'Iron',
+      res_gold: 'Gold',
       res_food: 'Food',
       res_pop: 'Pop',
 
@@ -230,8 +231,10 @@ window.AOE_I18N = (function () {
       chop_trees: 'Chop Trees',
       collect_berries: 'Collect Berries',
       work_farm: 'Work Farm',
-      work_mine: 'Work Mine',
-      train_military: 'Train Military',
+      work_mine: 'Work Iron Mine',
+      mine_gold: 'Mine Gold',
+      train_military: 'Train Units',
+      train_miner: 'Train Miner',
       train_melee: 'Train Melee',
       train_archer: 'Train Archer',
       train_mounted_archer: 'Train Mounted Archer',
@@ -245,8 +248,9 @@ window.AOE_I18N = (function () {
       click_off_resume: 'Click off to resume',
       click_off_close: 'Click off to close',
       none_nearby: 'None nearby',
+      no_gold_left: 'No Gold Mountains left',
       build_farm: 'Build Farm',
-      build_mine: 'Build Mine',
+      build_mine: 'Build Iron Mine',
       full_1_farm: 'Full (1/farm)',
       full_1_mine: 'Full (1/mine)',
       busy_station: 'Busy (1/station)',
@@ -280,9 +284,12 @@ window.AOE_I18N = (function () {
       st_to_berries: 'Heading to Berries',
       st_to_train: 'Heading to Training',
       st_to_farm: 'Heading to Farm',
-      st_to_mine: 'Heading to Mine',
+      st_to_mine: 'Heading to Iron Mine',
+      st_to_gold: 'Heading to Gold Mountain',
       st_farming: 'Farming (+{amt} Food · {pct}%)',
       st_mining: 'Mining (+{rate} Iron/sec)',
+      st_mining_gold: 'Mining Gold (+5 Gold · {pct}%)',
+      st_returning_gold: 'Returning Gold',
       st_training: 'Training {unit} ({rem}s left)',
       st_paused_prefix: 'Paused · ',
 
@@ -303,6 +310,9 @@ window.AOE_I18N = (function () {
       ft_plus_villager: '+1 Villager',
       ft_plus_wood: '+{n} Wood',
       ft_plus_food: '+{n} Food',
+      ft_plus_gold: '+{n} Gold',
+      ft_gold_depleted: 'Gold Mountain Depleted!',
+      gold_mtn_detail: '{rem} / {max} Gold · 4 tiles · Mine with Miner (+5 Gold)',
       ft_unit_ready: '{name} Ready!',
       ft_built: '{name} Built!',
       ft_building_started: 'Building {name} (10s)...',
@@ -369,8 +379,10 @@ window.AOE_I18N = (function () {
       err_not_avail_soc: 'Not available for your society',
       err_need_wood: 'Need {n} Wood',
       err_need_iron: 'Need {n} Iron',
+      err_need_gold: 'Need {n} Gold',
       err_unexplored: 'Unexplored area',
       err_blocked_terrain: 'Cannot build on water or mountain',
+      err_blocked_gold: 'Cannot build on a Gold Mountain',
       err_overlap: 'Overlaps another building',
       err_pop_cap_reached: 'Population cap reached ({cap})',
 
@@ -550,6 +562,7 @@ window.AOE_I18N = (function () {
       altitude_n: '海拔 {n} 级',
       res_wood: '木材',
       res_iron: '铁矿',
+      res_gold: '金子',
       res_food: '食物',
       res_pop: '人口',
 
@@ -592,7 +605,9 @@ window.AOE_I18N = (function () {
       collect_berries: '采集浆果',
       work_farm: '耕种农田',
       work_mine: '开采铁矿',
-      train_military: '训练军事单位',
+      mine_gold: '前往金山挖金',
+      train_military: '训练单位',
+      train_miner: '训练矿工',
       train_melee: '训练近战兵',
       train_archer: '训练弓箭手',
       train_mounted_archer: '训练蒙古骑射手',
@@ -606,8 +621,9 @@ window.AOE_I18N = (function () {
       click_off_resume: '点击空地继续工作',
       click_off_close: '点击空地关闭',
       none_nearby: '附近无资源',
+      no_gold_left: '地图已无剩余金山',
       build_farm: '需先建农田',
-      build_mine: '需先建矿场',
+      build_mine: '需先建铁矿场',
       full_1_farm: '已满（每田1人）',
       full_1_mine: '已满（每矿1人）',
       busy_station: '训练中（每次1人）',
@@ -640,9 +656,12 @@ window.AOE_I18N = (function () {
       st_to_berries: '正在前往浆果丛',
       st_to_train: '正在前往训练营',
       st_to_farm: '正在前往农田',
-      st_to_mine: '正在前往矿场',
+      st_to_mine: '正在前往铁矿场',
+      st_to_gold: '正在前往金山',
       st_farming: '耕作中（+{amt} 食物 · {pct}%）',
-      st_mining: '采矿中（+{rate} 铁/秒）',
+      st_mining: '采铁中（+{rate} 铁/秒）',
+      st_mining_gold: '开采金矿中（+5 金 · {pct}%）',
+      st_returning_gold: '正在运送金子回营',
       st_training: '训练{unit}中（剩余 {rem}秒）',
       st_paused_prefix: '暂停 · ',
 
@@ -662,6 +681,9 @@ window.AOE_I18N = (function () {
       ft_plus_villager: '+1 村民',
       ft_plus_wood: '+{n} 木材',
       ft_plus_food: '+{n} 食物',
+      ft_plus_gold: '+{n} 金子',
+      ft_gold_depleted: '该小金山已采尽！',
+      gold_mtn_detail: '剩余 {rem} / {max} 金子 · 占 4 格 · 矿工每次采 5 金',
       ft_unit_ready: '{name}训练完成！',
       ft_built: '{name}建造完成！',
       ft_building_started: '开始建造{name}（10秒）…',
@@ -728,8 +750,10 @@ window.AOE_I18N = (function () {
       err_not_avail_soc: '当前文明无法建造该建筑',
       err_need_wood: '需要 {n} 木材',
       err_need_iron: '需要 {n} 铁矿',
+      err_need_gold: '需要 {n} 金子',
       err_unexplored: '未探索区域无法建造',
       err_blocked_terrain: '无法在水域或山脉上建造',
+      err_blocked_gold: '无法在金山上建造建筑',
       err_overlap: '与已有建筑重叠',
       err_pop_cap_reached: '已达到人口上限（{cap}）',
 
@@ -908,6 +932,7 @@ window.AOE_I18N = (function () {
       altitude_n: 'Altitud {n}',
       res_wood: 'Madera',
       res_iron: 'Hierro',
+      res_gold: 'Oro',
       res_food: 'Comida',
       res_pop: 'Pob.',
 
@@ -949,8 +974,10 @@ window.AOE_I18N = (function () {
       chop_trees: 'Talar Árboles',
       collect_berries: 'Recolectar Bayas',
       work_farm: 'Trabajar Granja',
-      work_mine: 'Trabajar Mina',
-      train_military: 'Entrenar Tropas',
+      work_mine: 'Trabajar Mina de Hierro',
+      mine_gold: 'Extraer Oro',
+      train_military: 'Entrenar Unidades',
+      train_miner: 'Entrenar Minero',
       train_melee: 'Entrenar Infantería',
       train_archer: 'Entrenar Arquero',
       train_mounted_archer: 'Entrenar Arquero Montado',
@@ -964,8 +991,9 @@ window.AOE_I18N = (function () {
       click_off_resume: 'Clic fuera para reanudar',
       click_off_close: 'Clic fuera para cerrar',
       none_nearby: 'Ninguno cerca',
+      no_gold_left: 'Sin Montañas de Oro',
       build_farm: 'Construye Granja',
-      build_mine: 'Construye Mina',
+      build_mine: 'Construye Mina de Hierro',
       full_1_farm: 'Llena (1/granja)',
       full_1_mine: 'Llena (1/mina)',
       busy_station: 'Ocupado (1/edificio)',
@@ -998,9 +1026,12 @@ window.AOE_I18N = (function () {
       st_to_berries: 'Yendo a las Bayas',
       st_to_train: 'Yendo a Entrenar',
       st_to_farm: 'Yendo a la Granja',
-      st_to_mine: 'Yendo a la Mina',
+      st_to_mine: 'Yendo a la Mina de Hierro',
+      st_to_gold: 'Yendo a Montaña de Oro',
       st_farming: 'Cultivando (+{amt} Comida · {pct}%)',
       st_mining: 'Minando (+{rate} Hierro/s)',
+      st_mining_gold: 'Extrayendo Oro (+5 Oro · {pct}%)',
+      st_returning_gold: 'Llevando Oro a la Base',
       st_training: 'Entrenando {unit} ({rem}s)',
       st_paused_prefix: 'Pausado · ',
 
@@ -1020,6 +1051,9 @@ window.AOE_I18N = (function () {
       ft_plus_villager: '+1 Aldeano',
       ft_plus_wood: '+{n} Madera',
       ft_plus_food: '+{n} Comida',
+      ft_plus_gold: '+{n} Oro',
+      ft_gold_depleted: '¡Montaña de Oro agotada!',
+      gold_mtn_detail: '{rem} / {max} Oro · 4 casillas · Minero extrae +5 Oro',
       ft_unit_ready: '¡{name} listo!',
       ft_built: '¡{name} construido!',
       ft_building_started: 'Construyendo {name} (10s)...',
@@ -1086,8 +1120,10 @@ window.AOE_I18N = (function () {
       err_not_avail_soc: 'No disponible para tu civilización',
       err_need_wood: 'Necesitas {n} Madera',
       err_need_iron: 'Necesitas {n} Hierro',
+      err_need_gold: 'Necesitas {n} Oro',
       err_unexplored: 'Zona inexplorada',
       err_blocked_terrain: 'No se puede construir en agua o montaña',
+      err_blocked_gold: 'No se puede construir sobre Montaña de Oro',
       err_overlap: 'Se superpone con otro edificio',
       err_pop_cap_reached: 'Límite de población alcanzado ({cap})',
 
@@ -1252,9 +1288,14 @@ window.AOE_I18N = (function () {
         es: ['Granja', 'Aldeano produce 5 Comida / 20s'],
       },
       mine: {
-        en: ['Mine', 'Villager generates 1 Iron / sec'],
-        zh: ['矿场', '村民每秒产出 1 铁矿'],
-        es: ['Mina', 'Aldeano genera 1 Hierro / s'],
+        en: ['Iron Mine', 'Villager generates 1 Iron / sec'],
+        zh: ['铁矿场', '村民每秒产出 1 铁矿'],
+        es: ['Mina de Hierro', 'Aldeano genera 1 Hierro / s'],
+      },
+      gold_mine: {
+        en: ['Gold Mine', 'Trains Miner (10s · Mines Gold Mountains)'],
+        zh: ['金矿场', '训练矿工（10秒 · 前往金山每次挖 5 金）'],
+        es: ['Mina de Oro', 'Entrena Minero (10s · Extrae 5 Oro/viaje)'],
       },
       base: {
         en: ['Base', 'Spawns villagers (5s each)'],
@@ -1272,9 +1313,9 @@ window.AOE_I18N = (function () {
         es: ['Galería de Tiro', 'Entrena Arquero (15s · 15 Hierro)'],
       },
       horse_field: {
-        en: ['Horse Field', 'Trains Cavalry (15s · 15 Iron · 2 Pop)'],
-        zh: ['马场', '训练骑兵（15秒 · 15 铁 · 2 人口）'],
-        es: ['Establo', 'Entrena Caballería (15s · 15 Hierro · 2 Pob.)'],
+        en: ['Horse Field', 'Trains Cavalry (15s · 15 Iron · 20 Gold · 2 Pop)'],
+        zh: ['马场', '训练骑兵（15秒 · 15 铁 · 20 金 · 2 人口）'],
+        es: ['Establo', 'Entrena Caballería (15s · 15 Hierro · 20 Oro · 2 Pob.)'],
       },
       archer_tower: {
         en: ['Archer Tower', 'Defense tower (9 Dmg · 5-tile range)'],
@@ -1282,28 +1323,33 @@ window.AOE_I18N = (function () {
         es: ['Torre de Arqueros', 'Torre defensiva (9 Daño · alcance 5)'],
       },
       cart_grounds: {
-        en: ['Cart Grounds', 'Rome · Trains Chariot (30s · 3 Pop)'],
-        zh: ['战车场', '罗马专属 · 训练战车（30秒 · 3 人口）'],
-        es: ['Taller de Carros', 'Roma · Entrena Carro (30s · 3 Pob.)'],
+        en: ['Cart Grounds', 'Rome · Trains Chariot (30s · 20 Gold · 3 Pop)'],
+        zh: ['战车场', '罗马专属 · 训练战车（30秒 · 20 金 · 3 人口）'],
+        es: ['Taller de Carros', 'Roma · Entrena Carro (30s · 20 Oro · 3 Pob.)'],
       },
       agoge: {
-        en: ['Agoge', 'Greece · Trains Spartan (30s · 2 Pop)'],
-        zh: ['斯巴达演武场', '希腊专属 · 训练斯巴达（30秒 · 2 人口）'],
-        es: ['Agogé', 'Grecia · Entrena Espartano (30s · 2 Pob.)'],
+        en: ['Agoge', 'Greece · Trains Spartan (30s · 20 Gold · 2 Pop)'],
+        zh: ['斯巴达演武场', '希腊专属 · 训练斯巴达（30秒 · 20 金 · 2 人口）'],
+        es: ['Agogé', 'Grecia · Entrena Espartano (30s · 20 Oro · 2 Pob.)'],
       },
       elephant_training: {
-        en: ['Elephant Training', 'Mali · Trains Elephant Rider (40s · 5 Pop)'],
-        zh: ['象训场', '马里专属 · 训练战象（40秒 · 5 人口）'],
-        es: ['Campo de Elefantes', 'Malí · Entrena Elefante (40s · 5 Pob.)'],
+        en: ['Elephant Training', 'Mali · Trains Elephant Rider (40s · 20 Gold · 5 Pop)'],
+        zh: ['象训场', '马里专属 · 训练战象（40秒 · 20 金 · 5 人口）'],
+        es: ['Campo de Elefantes', 'Malí · Entrena Elefante (40s · 20 Oro · 5 Pob.)'],
       },
       mosque: {
-        en: ['Mosque', 'Persia · Trains Priest (60s · Converts slain)'],
-        zh: ['清真寺', '波斯专属 · 训练牧师（60秒 · 转化敌军）'],
-        es: ['Mezquita', 'Persia · Entrena Sacerdote (60s · Convierte)'],
+        en: ['Mosque', 'Persia · Trains Priest (60s · 20 Gold · Converts slain)'],
+        zh: ['清真寺', '波斯专属 · 训练牧师（60秒 · 20 金 · 转化敌军）'],
+        es: ['Mezquita', 'Persia · Entrena Sacerdote (60s · 20 Oro · Convierte)'],
       },
     },
     units: {
       villager: { en: ['Villager', ''], zh: ['村民', ''], es: ['Aldeano', ''] },
+      miner: {
+        en: ['Miner', 'Mines Gold Mountains (+5 Gold / trip)'],
+        zh: ['矿工', '专采小金山（每次开采 5 金子）'],
+        es: ['Minero', 'Extrae oro en Montañas de Oro (+5 Oro/viaje)'],
+      },
       melee: {
         en: ['Melee Troop', '+5 dmg vs Archers'],
         zh: ['近战兵', '对弓箭手伤害 +5'],
@@ -1356,6 +1402,7 @@ window.AOE_I18N = (function () {
       },
     },
     terrain: {
+      'Gold Mountain': { zh: '小金山', es: 'Montaña de Oro' },
       Hill: { zh: '丘陵', es: 'Colina' },
       Mountain: { zh: '山脉', es: 'Montaña' },
       'Dense Forest': { zh: '密林', es: 'Bosque Denso' },
@@ -1550,7 +1597,7 @@ window.AOE_I18N = (function () {
         ],
         france: [
           '<strong>Special Unit — Armored Knight:</strong> Trained at any <strong>Horse Field</strong> (villager popup offers both <em>Train Cavalry</em> and <em>Train Knight</em>).',
-          '<strong>Stats:</strong> <strong>250 HP</strong>, <strong>24 Dmg</strong>, speed between Melee &amp; Cavalry, <strong>2 Pop</strong>, <strong>20s</strong> train, <strong>20 Iron</strong>, <strong>25 Iron/min</strong> upkeep.',
+          '<strong>Stats:</strong> <strong>250 HP</strong>, <strong>24 Dmg</strong>, speed between Melee &amp; Cavalry, <strong>2 Pop</strong>, <strong>20s</strong> train, <strong>20 Iron · 20 Gold</strong>, <strong>25 Iron/min</strong> upkeep.',
         ],
         england: [
           '<strong>Water Mobility:</strong> English villagers and military troops suffer <strong>no movement slowdown</strong> when crossing rivers, swamps, or marshes.',
@@ -1593,7 +1640,7 @@ window.AOE_I18N = (function () {
         ],
         france: [
           '<strong>特色兵种 — 重甲骑士：</strong>在<strong>马场</strong>训练（村民面板可同时选择训练骑兵或重甲骑士）。',
-          '<strong>属性：</strong><strong>250 生命</strong>、<strong>24 攻击</strong>、移速介于步兵与骑兵之间，占 <strong>2 人口</strong>，训练 <strong>20 秒</strong>、<strong>20 铁</strong>，维护费 <strong>25 铁/分钟</strong>（额外 +15）。',
+          '<strong>属性：</strong><strong>250 生命</strong>、<strong>24 攻击</strong>、移速介于步兵与骑兵之间，占 <strong>2 人口</strong>，训练 <strong>20 秒</strong>、<strong>20 铁 · 20 金</strong>，维护费 <strong>25 铁/分钟</strong>（额外 +15）。',
         ],
         england: [
           '<strong>水上机动：</strong>英格兰所有村民与军队在穿越河流、沼泽水域和湿地时<strong>完全不受减速影响</strong>。',
@@ -1681,16 +1728,17 @@ window.AOE_I18N = (function () {
       if (currentLang === 'zh') {
         return `
           <div class="rules-intro-banner">
-            <strong>胜利目标：</strong>从 1 座基地与 2 名村民白手起家，采集木材、食物与铁矿，训练常规与文明特色军队，<strong>全歼所有敌方人口</strong>或<strong>摧毁所有敌方基地</strong>即可获胜。
+            <strong>胜利目标：</strong>从 1 座基地与 2 名村民白手起家，采集木材、食物、铁矿与<strong>金子</strong>，训练常规与高级特色军队，<strong>全歼所有敌方人口</strong>或<strong>摧毁所有敌方基地</strong>即可获胜。
           </div>
           <div class="rules-grid">
             <section class="rules-card">
-              <h3>初始配置与资源采集</h3>
+              <h3>初始配置与资源采集（含金矿系统）</h3>
               <ul class="rules-list">
-                <li><strong>开局配置：</strong>每个帝国开局拥有 <strong>1 座基地</strong>、<strong>2 名村民</strong>（45 生命）、<strong>50 食物</strong>、<strong>0 木材</strong>、<strong>0 铁矿</strong>，人口 <strong>2 / 5</strong>。</li>
-                <li><strong>出生资源保障：</strong>每个出生点附近均保证生成<strong>树林群</strong>（10 棵一组）与<strong>浆果丛</strong>。</li>
-                <li><strong>采集规则：</strong>每棵树产 <strong>+5 木材</strong>，每丛浆果产 <strong>+5 食物</strong>（耗时 3 秒）。村民会自动运回基地并持续采集附近同类资源直至下达停止。</li>
-                <li><strong>森林再生：</strong>地图每 10 秒自动再生 10 棵一组的树群，既不断档也不会堵死地图。</li>
+                <li><strong>开局配置：</strong>每个帝国开局拥有 <strong>1 座基地</strong>、<strong>2 名村民</strong>（45 生命）、<strong>50 食物</strong>、<strong>0 木材</strong>、<strong>0 铁矿</strong>、<strong>0 金子</strong>，人口 <strong>2 / 5</strong>。</li>
+                <li><strong>出生资源保障：</strong>每个出生点附近均保证生成<strong>树林群</strong>（10 棵一组）、<strong>浆果丛</strong>以及 <strong>1 座 4 格小金山</strong>。</li>
+                <li><strong>木材与食物：</strong>每棵树产 <strong>+5 木材</strong>，每丛浆果产 <strong>+5 食物</strong>（耗时 3 秒）。地图定期再生树群，确保资源不断档。</li>
+                <li><strong>金矿与矿工：</strong>建造<strong>金矿场</strong>（<strong>50 木材</strong>）可将村民训练为<strong>矿工</strong>（<strong>10 秒</strong>）。矿工专门前往地图上的 <strong>4 格小金山</strong>（每座储量 <strong>500 金子</strong>）挖金，每次开采 <strong>+5 金子</strong>并运回基地或金矿场。</li>
+                <li><strong>高级特种兵用金规则：</strong>除<strong>村民、矿工、近战兵（步兵）、弓箭手</strong>外，<strong>所有高级与文明特色兵种</strong>（骑兵、重甲骑士、罗马战车、斯巴达、战象、波斯牧师）均额外需要 <strong>20 金子</strong>作为基础训练费用！</li>
               </ul>
             </section>
             <section class="rules-card">
@@ -1725,15 +1773,16 @@ window.AOE_I18N = (function () {
       if (currentLang === 'es') {
         return `
           <div class="rules-intro-banner">
-            <strong>Objetivo:</strong> Construye tu imperio desde 1 Base y 2 Aldeanos, reúne Madera, Comida y Hierro, entrena ejércitos y <strong>elimina toda la población rival</strong> o <strong>destruye todas sus Bases</strong> para ganar.
+            <strong>Objetivo:</strong> Construye tu imperio desde 1 Base y 2 Aldeanos, reúne Madera, Comida, Hierro y <strong>Oro</strong>, entrena ejércitos y <strong>elimina toda la población rival</strong> o <strong>destruye todas sus Bases</strong> para ganar.
           </div>
           <div class="rules-grid">
             <section class="rules-card">
-              <h3>Inicio y Recursos</h3>
+              <h3>Inicio, Recursos y Minería de Oro</h3>
               <ul class="rules-list">
-                <li><strong>Comienzo:</strong> Cada imperio empieza con <strong>1 Base</strong>, <strong>2 Aldeanos</strong> (45 HP), <strong>50 Comida</strong>, <strong>0 Madera</strong>, <strong>0 Hierro</strong> y <strong>2 / 5 Población</strong>.</li>
-                <li><strong>Recolección:</strong> Cada árbol da <strong>+5 Madera</strong> y cada arbusto da <strong>+5 Comida</strong> (3s). Los aldeanos depositan en la Base y repiten automáticamente.</li>
-                <li><strong>Regeneración:</strong> Nuevos grupos de 10 árboles crecen periódicamente para mantener la madera disponible sin saturar el mapa.</li>
+                <li><strong>Comienzo:</strong> Cada imperio empieza con <strong>1 Base</strong>, <strong>2 Aldeanos</strong> (45 HP), <strong>50 Comida</strong>, <strong>0 Madera</strong>, <strong>0 Hierro</strong>, <strong>0 Oro</strong> y <strong>2 / 5 Población</strong>.</li>
+                <li><strong>Madera y Comida:</strong> Cada árbol da <strong>+5 Madera</strong> y cada arbusto da <strong>+5 Comida</strong> (3s). Los árboles se regeneran en grupos de 10.</li>
+                <li><strong>Oro y Mineros:</strong> Construye una <strong>Mina de Oro</strong> (<strong>50 Madera</strong>) para entrenar <strong>Mineros</strong> (<strong>10s</strong>). Los Mineros extraen <strong>+5 Oro</strong> por viaje de las <strong>Montañas de Oro de 4 casillas</strong> (<strong>500 Oro</strong> cada una).</li>
+                <li><strong>Tropas Avanzadas (20 Oro):</strong> Todas las tropas salvo Aldeano, Minero, Infantería y Arquero requieren <strong>20 Oro</strong> base además de su costo en Hierro.</li>
               </ul>
             </section>
             <section class="rules-card">
@@ -1765,16 +1814,16 @@ window.AOE_I18N = (function () {
       // English default
       return `
         <div class="rules-intro-banner">
-          <strong>Objective:</strong> Build your empire from a single Base and 2 Villagers, gather Wood, Food, and Iron, train armies (and your clan's unique units), and <strong>eliminate every rival's population</strong> or <strong>destroy every rival Base</strong> to claim Victory.
+          <strong>Objective:</strong> Build your empire from a single Base and 2 Villagers, gather Wood, Food, Iron, and <strong>Gold</strong>, train standard and elite armies, and <strong>eliminate every rival's population</strong> or <strong>destroy every rival Base</strong> to claim Victory.
         </div>
         <div class="rules-grid">
           <section class="rules-card">
-            <h3>Starting Setup &amp; Resources</h3>
+            <h3>Starting Setup, Resources &amp; Gold Mining</h3>
             <ul class="rules-list">
-              <li><strong>Start of Match:</strong> Every empire starts with <strong>1 Base</strong>, <strong>2 Villagers</strong> (45 HP each), <strong>50 Food</strong>, <strong>0 Wood</strong>, <strong>0 Iron</strong>, and <strong>2 / 5 Population</strong>.</li>
-              <li><strong>Guaranteed Resources:</strong> Each starting area spawns nearby <strong>Tree clusters</strong> (groups of 10) and <strong>Berry Bushes</strong>.</li>
-              <li><strong>Gathering:</strong> Each tree gives <strong>+5 Wood</strong> and each berry bush gives <strong>+5 Food</strong> (3 seconds to harvest). Villagers carry resources back to Base and auto-repeat nearby until stopped.</li>
-              <li><strong>Tree Regeneration:</strong> New groups of 10 trees periodically regrow across the map so timber stays available without clogging the world.</li>
+              <li><strong>Start of Match:</strong> Every empire starts with <strong>1 Base</strong>, <strong>2 Villagers</strong> (45 HP each), <strong>50 Food</strong>, <strong>0 Wood</strong>, <strong>0 Iron</strong>, <strong>0 Gold</strong>, and <strong>2 / 5 Population</strong>.</li>
+              <li><strong>Wood &amp; Food:</strong> Each tree gives <strong>+5 Wood</strong> and each berry bush gives <strong>+5 Food</strong> (3s). Trees periodically regrow in groups of 10.</li>
+              <li><strong>Gold Mountains &amp; Miners:</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every Base). Build a <strong>Gold Mine</strong> (<strong>50 Wood</strong>) to train <strong>Miners</strong> (<strong>10s</strong>) who mine <strong>+5 Gold per trip</strong> and carry it back to your Base or Gold Mine.</li>
+              <li><strong>20-Gold Elite Troop Rule:</strong> All advanced &amp; special troops (every unit except Villagers, Miners, Melee Troops, and Archers — i.e., Cavalry, Knight, Chariot, Spartan, Elephant Rider, and Priest) require <strong>20 Gold</strong> in addition to their Iron training cost!</li>
             </ul>
           </section>
           <section class="rules-card">
@@ -1878,13 +1927,19 @@ window.AOE_I18N = (function () {
     }
 
     if (tabId === 'units') {
-      const unitOrder = ['villager', 'melee', 'archer', 'cavalry', 'knight', 'chariot', 'spartan', 'elephant_rider', 'priest'];
+      const unitOrder = ['villager', 'miner', 'melee', 'archer', 'cavalry', 'knight', 'chariot', 'spartan', 'elephant_rider', 'priest'];
       const headers =
         currentLang === 'zh'
           ? ['兵种', '文明', '生命', '攻击', '射程', '人口', '训练成本', '每分钟维护', '克制与特性']
           : currentLang === 'es'
           ? ['Unidad', 'Clan', 'Salud', 'Daño', 'Alcance', 'Pob.', 'Entrenamiento', 'Mantenimiento', 'Especial / Contra']
           : ['Unit', 'Clan', 'HP', 'Dmg', 'Range', 'Pop', 'Training', 'Upkeep', 'Special / Counter'];
+      const goldBanner =
+        currentLang === 'zh'
+          ? '<strong>金子训练规则：</strong>矿工在<strong>金矿场</strong>训练（10秒，免费，前往小金山每次挖 5 金）。除村民、矿工、近战兵与弓箭手外，<strong>所有高级与特色兵种均需额外消耗 20 金子</strong>！'
+          : currentLang === 'es'
+          ? '<strong>Regla de Oro:</strong> Los Mineros se entrenan en la <strong>Mina de Oro</strong> (10s, +5 Oro/viaje). Todas las tropas avanzadas (salvo Aldeano, Minero, Infantería y Arquero) requieren <strong>20 Oro</strong> base.'
+          : '<strong>Gold Training Rule:</strong> Miners train at a <strong>Gold Mine</strong> (10s, mine +5 Gold/trip from 500-Gold Mountains). Every advanced/special troop (all units except Villager, Miner, Melee, and Archer) requires <strong>20 Gold</strong> in addition to Iron.';
 
       const counters =
         currentLang === 'zh'
@@ -1917,8 +1972,12 @@ window.AOE_I18N = (function () {
           const trainCell =
             u.id === 'villager'
               ? `${buildingName('base')} · 5s`
+              : u.id === 'miner'
+              ? `${buildingName('gold_mine')} · ${u.trainTime}s`
+              : u.goldCost > 0
+              ? `${u.ironCost} ${t('res_iron')} · ${u.goldCost} ${t('res_gold')} · ${u.trainTime}s`
               : `${u.ironCost} ${t('res_iron')} · ${u.trainTime}s`;
-          const upkeepCell = `${u.ironUpkeep} ${t('res_iron')}/min`;
+          const upkeepCell = u.ironUpkeep > 0 ? `${u.ironUpkeep} ${t('res_iron')}/min` : '—';
           const hpCell = u.id === 'spartan' ? '200 (250)' : String(u.maxHp);
           const note = unitCounterNote(u.id) || '—';
           return `
@@ -1938,6 +1997,7 @@ window.AOE_I18N = (function () {
         .join('');
 
       return `
+        <div class="rules-intro-banner">${goldBanner}</div>
         <div class="counter-strip">
           ${counters.map(([title, body]) => `<div class="counter-box"><strong>${title}</strong>${body}</div>`).join('')}
         </div>
@@ -1960,6 +2020,7 @@ window.AOE_I18N = (function () {
               <li><strong>三种尺寸：</strong><strong>小型</strong>（240×240）、<strong>中型</strong>（336×336）、<strong>大型</strong>（440×440）。</li>
               <li><strong>海拔深浅：</strong>共 6 级海拔，<strong>颜色越深代表海拔越高</strong>，并配有立体高地阴影带。</li>
               <li><strong>上坡减速与高地射程：</strong>从低海拔走向高海拔会减速；弓手、牧师与箭塔在高地上可获得<strong>额外射程加成</strong>。</li>
+              <li><strong>随机 4 格小金山：</strong>每张地图随机生成多座占 <strong>4 格（2×2）</strong>的小金山（含每位玩家出生点附近保底 1 座 + 野外争夺金矿），每座储量 <strong>500 金子</strong>，专供矿工采集（小地图显示金色标记）。</li>
             </ul>
           </section>
           <section class="rules-card">
@@ -1993,6 +2054,7 @@ window.AOE_I18N = (function () {
               <li><strong>Escalas:</strong> <strong>Pequeño</strong> (240×240), <strong>Mediano</strong> (336×336) y <strong>Grande</strong> (440×440).</li>
               <li><strong>Altitud:</strong> 6 niveles — <strong>cuanto más oscuro el tono, mayor la altitud</strong>.</li>
               <li><strong>Colinas:</strong> Subir ralentiza el paso, pero otorga <strong>alcance adicional</strong> a arqueros, sacerdotes y torres.</li>
+              <li><strong>Montañas de Oro (4 casillas):</strong> Cada mapa genera múltiples Montañas de Oro de <strong>4 casillas (2×2)</strong> con <strong>500 Oro</strong> cada una (1 garantizada cerca de cada Base + depósitos disputados).</li>
             </ul>
           </section>
           <section class="rules-card">
@@ -2025,6 +2087,7 @@ window.AOE_I18N = (function () {
             <li><strong>Map Scales:</strong> <strong>Small</strong> (240×240), <strong>Medium</strong> (336×336), and <strong>Big</strong> (440×440 tiles).</li>
             <li><strong>Elevation Shading:</strong> 6 altitude levels — <strong>darker shades mean higher elevation</strong>.</li>
             <li><strong>Uphill &amp; High Ground:</strong> Climbing slows movement while granting extra attack range to ranged units and Archer Towers.</li>
+            <li><strong>4-Tile Gold Mountains (500 Gold):</strong> Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every starting Base + contested deposits across the map, marked in gold on the Minimap).</li>
           </ul>
         </section>
         <section class="rules-card">
@@ -2054,9 +2117,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.6.2',
+        version: 'v2.7.0',
         date: '2026-12-12',
         latest: true,
+        tag: { en: 'Gold Economy', zh: '金矿与矿工系统', es: 'Economía de Oro' },
+        title: {
+          en: 'Gold Resource, 4-Tile Gold Mountains, Gold Mine, Miners & 20-Gold Elite Troops',
+          zh: '全新金子资源、4 格小金山、金矿场/矿工与高级兵种 20 金训练机制',
+          es: 'Recurso Oro, Montañas de Oro (4 Casillas), Mina de Oro, Mineros y Tropas de 20 Oro',
+        },
+        items: {
+          en: [
+            '<strong>New Gold Resource &amp; 4-Tile Gold Mountains</strong>: Every map spawns multiple <strong>4-tile (2×2) Gold Mountains</strong> holding <strong>500 Gold</strong> each (1 guaranteed near every Base + contested deposits map-wide), with 2.5D sparkling gold mounds, minimap markers, and multiplayer sync.',
+            '<strong>Gold Mine &amp; Miner Unit</strong>: Build a <strong>Gold Mine</strong> (<strong>50 Wood</strong>) to train a Villager into a <strong>Miner</strong> in <strong>10s</strong>; Miners automatically harvest <strong>+5 Gold per trip</strong> from Gold Mountains and return to your Base or Gold Mine.',
+            '<strong>20-Gold Advanced Troop Rule &amp; Codex</strong>: All advanced/special troops (every unit except Villager, Miner, Melee, and Archer) now require <strong>20 Gold</strong> base training cost; AI and the <strong>Rules &amp; Perks Codex</strong> are fully updated.',
+          ],
+          zh: [
+            '<strong>全新金子资源与 4 格小金山</strong>：每张地图随机生成多座占 <strong>4 格（2×2）</strong>的小金山（出生点附近保底 1 座 + 野外争夺点），每座可开采 <strong>500 金子</strong>，带 2.5D 闪烁金矿脉、小地图金色标记与多人联机同步。',
+            '<strong>新建筑“金矿场”与新兵种“矿工”</strong>：<strong>金矿场</strong>造价 <strong>50 木材</strong>，训练<strong>矿工</strong>耗时 <strong>10 秒</strong>；矿工专赴金山挖金，每次开采 <strong>+5 金子</strong>并自动运回基地或金矿场（原有产铁矿场更名为<strong>铁矿场</strong>便于区分）。',
+            '<strong>高级特种兵 20 金子基础训练 &amp; 规则宝典</strong>：除村民、矿工、近战兵与弓箭手外，所有高级及文明特色兵种均需 <strong>20 金子</strong>基础训练费；AI 与<strong>规则与文明特性</strong>解说均已同步更新。',
+          ],
+          es: [
+            '<strong>Oro y Montañas de Oro (4 casillas)</strong>: Cada mapa genera Montañas de Oro 2×2 con <strong>500 Oro</strong> cada una, marcadores dorados en el minimapa y sincronización multijugador.',
+            '<strong>Mina de Oro y Mineros</strong>: Construye una <strong>Mina de Oro</strong> (<strong>50 Madera</strong>) para entrenar <strong>Mineros</strong> en <strong>10s</strong> que extraen <strong>+5 Oro</strong> por viaje.',
+            '<strong>Costo de 20 Oro para Tropas Avanzadas</strong>: Todas las tropas avanzadas (salvo Aldeano, Minero, Infantería y Arquero) cuestan <strong>20 Oro</strong> base; IA y Códice actualizados.',
+          ],
+        },
+      },
+      {
+        version: 'v2.6.2',
+        date: '2026-12-12',
+        latest: false,
         tag: { en: 'Idle Alert', zh: '闲置村民提示', es: 'Alerta Ociosos' },
         title: {
           en: 'Idle Villager Exclamation Mark (!) Indicator',

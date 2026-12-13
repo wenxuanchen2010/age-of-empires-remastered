@@ -143,6 +143,7 @@ window.AOE_AI = (function () {
     const slot = player.slot;
     const socId = SIM.getPlayerSocietyId(sim, slot);
     const iron = player.resources.iron;
+    const gold = player.resources.gold || 0;
     const pop = SIM.getPlayerPopulation(sim, slot);
     const pending =
       SIM.getPendingVillagerSpawns(sim, slot) +
@@ -160,7 +161,7 @@ window.AOE_AI = (function () {
     const myCounts = {};
     let totalTroops = 0;
     for (const u of sim.units) {
-      if (u.ownerSlot !== slot || u.hp <= 0 || u.type === 'villager') continue;
+      if (u.ownerSlot !== slot || u.hp <= 0 || u.type === 'villager' || u.type === 'miner') continue;
       myCounts[u.type] = (myCounts[u.type] || 0) + 1;
       totalTroops++;
     }
@@ -173,6 +174,7 @@ window.AOE_AI = (function () {
       if (spec.forbiddenSocieties && spec.forbiddenSocieties.includes(socId)) continue;
       if (!SIM.canPlayerBuildType(sim, slot, spec.buildingType)) continue;
       if (iron < spec.ironCost) continue;
+      if (gold < (spec.goldCost || 0)) continue;
       const netPopGain = Math.max(0, spec.popCost - 1);
       if (pop + pending + netPopGain > cap) continue;
 
@@ -288,7 +290,8 @@ window.AOE_AI = (function () {
     let hudDirty = false;
 
     const villagers = ownedUnits.filter((u) => u.type === 'villager');
-    const troops = ownedUnits.filter((u) => u.type !== 'villager');
+    const miners = ownedUnits.filter((u) => u.type === 'miner');
+    const troops = ownedUnits.filter((u) => u.type !== 'villager' && u.type !== 'miner');
     const bases = SIM.getOwnedBuildings(sim, slot, 'base');
     const mainBase = bases[0] || null;
     const anchorX = mainBase ? mainBase.x : ownedUnits[0].x;
@@ -328,6 +331,7 @@ window.AOE_AI = (function () {
     // 3. Dynamic Economy & Military Construction (respects each society's exclusive buildings)
     const farms = SIM.getOwnedBuildings(sim, slot, 'farm');
     const mines = SIM.getOwnedBuildings(sim, slot, 'mine');
+    const goldMinesBld = SIM.getOwnedBuildings(sim, slot, 'gold_mine');
     const tgs = SIM.getOwnedBuildings(sim, slot, 'training_grounds');
     const aas = SIM.getOwnedBuildings(sim, slot, 'archery_academy');
     const hfs = SIM.getOwnedBuildings(sim, slot, 'horse_field');
@@ -371,6 +375,18 @@ window.AOE_AI = (function () {
         player.resources.wood >= 20
       ) {
         builtThisTick = tryBuild(SIM, sim, player, mem, 'farm', anchorX, anchorY, false);
+      }
+
+      // Priority 3b: Build a Gold Mine (50 Wood) to train Miners for Gold Mountains (needed for 20-Gold advanced troops)
+      if (
+        !builtThisTick &&
+        goldMinesBld.length === 0 &&
+        mines.length >= 1 &&
+        villagers.length >= 4 &&
+        SIM.hasActiveGoldMine(sim) &&
+        player.resources.wood >= 50
+      ) {
+        builtThisTick = tryBuild(SIM, sim, player, mem, 'gold_mine', anchorX, anchorY, false);
       }
 
       // Priority 4: Society Special Building (200 Wood, 50 Iron) once economy is rolling
@@ -523,6 +539,31 @@ window.AOE_AI = (function () {
           if (SIM.assignVillagerTask(sim, candidate.id, 'berries').ok) {
             woodcutters--;
             berryWorkers++;
+          }
+        }
+      }
+    }
+
+    // 4b. Keep idle Miners mining active Gold Mountains, and train 1-2 Miners when a Gold Mine is ready
+    if (SIM.hasActiveGoldMine(sim)) {
+      for (const m of miners) {
+        if (m.state === 'idle' && !m.assignedTask) {
+          SIM.assignMinerTask(sim, m.id, 'mine_gold');
+        }
+      }
+      const pendingMiners = villagers.filter((v) => v.assignedTask === 'train_miner').length;
+      const desiredMiners = pop >= 20 ? 2 : 1;
+      if (
+        goldMinesBld.length > 0 &&
+        miners.length + pendingMiners < desiredMiners &&
+        villagers.length >= 4
+      ) {
+        const recruit =
+          villagers.find((v) => v.state === 'idle' && !v.assignedTask) ||
+          villagers.find((v) => v.assignedTask === 'chop' && !v.carrying);
+        if (recruit && SIM.findNearestAvailableWorkBuilding(sim, slot, 'gold_mine', recruit.x, recruit.y, recruit.id)) {
+          if (SIM.assignVillagerTask(sim, recruit.id, 'train_miner').ok) {
+            hudDirty = true;
           }
         }
       }

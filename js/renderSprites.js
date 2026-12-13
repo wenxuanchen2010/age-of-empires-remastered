@@ -327,6 +327,117 @@ window.AOE_RENDER_SPRITES = (function () {
     return spr;
   }
 
+  function getGoldMountainSprite(tier = 2) {
+    const t = Math.max(0, Math.min(2, tier | 0));
+    const key = `gold_mtn_${t}`;
+    if (floraCache.has(key)) return floraCache.get(key);
+    const wTiles = 2.65;
+    const hTiles = 2.45;
+    const canvas = makeCanvas(wTiles * S, hTiles * S);
+    const ctx = canvas.getContext('2d');
+    const ax = canvas.width * 0.5;
+    const ay = canvas.height * 0.66;
+    const u = S;
+    const ink = '#1a140b';
+    const scaleH = t === 2 ? 1.0 : t === 1 ? 0.78 : 0.56;
+
+    // Soft 45-deg cast ground shadow
+    drawCastShadow(ctx, ax + u * 0.22, ay + u * 0.16, u * 1.12, u * 0.62, 0.12);
+
+    // Base granite & warm ochre rocky apron
+    ctx.fillStyle = '#5e5343';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(ax, ay + u * 0.14, u * 1.02, u * 0.54, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Layered jagged golden-quartz peaks (shrinks smoothly as gold is mined)
+    const drawPeak = (ox, oy, pw, ph, litCol, shadeCol) => {
+      const px = ax + ox * u;
+      const py = ay + oy * u;
+      const w = pw * u;
+      const h = ph * u * scaleH;
+      // Full silhouette
+      ctx.beginPath();
+      ctx.moveTo(px - w * 0.52, py + h * 0.12);
+      ctx.lineTo(px - w * 0.26, py - h * 0.66);
+      ctx.lineTo(px, py - h);
+      ctx.lineTo(px + w * 0.34, py - h * 0.56);
+      ctx.lineTo(px + w * 0.54, py + h * 0.14);
+      ctx.closePath();
+      ctx.fillStyle = shadeCol;
+      ctx.fill();
+      // Top-left sunlit golden facet
+      ctx.beginPath();
+      ctx.moveTo(px - w * 0.52, py + h * 0.12);
+      ctx.lineTo(px - w * 0.26, py - h * 0.66);
+      ctx.lineTo(px, py - h);
+      ctx.lineTo(px + w * 0.04, py + h * 0.14);
+      ctx.closePath();
+      ctx.fillStyle = litCol;
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px - w * 0.52, py + h * 0.12);
+      ctx.lineTo(px - w * 0.26, py - h * 0.66);
+      ctx.lineTo(px, py - h);
+      ctx.lineTo(px + w * 0.34, py - h * 0.56);
+      ctx.lineTo(px + w * 0.54, py + h * 0.14);
+      ctx.closePath();
+      ctx.stroke();
+    };
+
+    // Back-left & back-right golden crags
+    drawPeak(-0.46, -0.02, 0.88, 0.96, '#d99b1e', '#8c5a12');
+    drawPeak(0.44, 0.02, 0.9, 0.88, '#c98a18', '#784c0e');
+    // Main gleaming central Gold Peak
+    drawPeak(0.0, 0.14, 1.18, 1.24, '#f6c844', '#b47815');
+
+    // Bright exposed gold ore veins & chunky golden nuggets embedded in the rock
+    const nuggets =
+      t === 2
+        ? [
+            [-0.42, -0.18, 10], [-0.12, -0.52, 11], [0.18, -0.26, 10],
+            [-0.64, 0.16, 9], [0.56, 0.14, 9], [0.02, 0.12, 12], [-0.28, 0.24, 9], [0.32, 0.28, 8],
+          ]
+        : t === 1
+        ? [
+            [-0.36, -0.12, 9], [0.05, -0.34, 10], [0.34, 0.08, 9], [-0.24, 0.22, 9], [0.16, 0.26, 8],
+          ]
+        : [
+            [-0.22, 0.02, 8], [0.14, -0.08, 8], [0.0, 0.22, 8],
+          ];
+
+    for (const [nx, ny, nr] of nuggets) {
+      const gx = ax + nx * u;
+      const gy = ay + ny * u * scaleH + (1 - scaleH) * u * 0.1;
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#713f12';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - nr);
+      ctx.lineTo(gx + nr * 0.9, gy - nr * 0.1);
+      ctx.lineTo(gx + nr * 0.35, gy + nr * 0.78);
+      ctx.lineTo(gx - nr * 0.78, gy + nr * 0.45);
+      ctx.lineTo(gx - nr * 0.85, gy - nr * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // White-gold specular highlight facet
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(gx - nr * 0.22, gy - nr * 0.25, nr * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const spr = { canvas, anchorX: ax, anchorY: ay, wTiles, hTiles };
+    floraCache.set(key, spr);
+    return spr;
+  }
+
   // =========================================================================
   // LAYER 3: 12 DISTINCT 2.5D BUILDINGS (OFFSCREEN SUPERSAMPLED CACHE)
   // =========================================================================
@@ -760,6 +871,136 @@ window.AOE_RENDER_SPRITES = (function () {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        break;
+      }
+
+      case 'gold_mine': {
+        // GOLD MINE CAMP (Distinct golden-trimmed timber smelter lodge + mine tunnel + overflowing gold ore cart!)
+        drawCastShadow(ctx, ax + u * 0.24, ay + u * 0.22, u * 1.34, u * 0.72, 0.12);
+
+        // Warm ochre cobblestone mining yard apron
+        ctx.fillStyle = '#6b5b43';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(ax, ay + u * 0.2, u * 1.18, u * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Left: Timber & stone gold assay lodge with gleaming gold-trimmed pitched roof
+        drawIsoBox(ctx, ax - u * 1.08, ay - u * 0.28, u * 1.16, u * 0.62, u * 0.68, '#d4b483', '#b88c52', '#825f32', ink);
+        // Slanted roof
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 1.2, ay - u * 0.86);
+        ctx.lineTo(ax - u * 0.5, ay - u * 1.54);
+        ctx.lineTo(ax + u * 0.18, ay - u * 0.86);
+        ctx.closePath();
+        ctx.fillStyle = '#d99b1e';
+        ctx.fill();
+        ctx.fillStyle = '#f6c844';
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 1.2, ay - u * 0.86);
+        ctx.lineTo(ax - u * 0.5, ay - u * 1.54);
+        ctx.lineTo(ax - u * 0.35, ay - u * 0.86);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 1.2, ay - u * 0.86);
+        ctx.lineTo(ax - u * 0.5, ay - u * 1.54);
+        ctx.lineTo(ax + u * 0.18, ay - u * 0.86);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Team banner stripe on roof gable
+        ctx.fillStyle = team;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.8;
+        ctx.fillRect(ax - u * 0.88, ay - u * 0.84, u * 0.76, u * 0.2);
+        ctx.strokeRect(ax - u * 0.88, ay - u * 0.84, u * 0.76, u * 0.2);
+
+        // Right: Arched timber-shored mine shaft tunnel entrance
+        ctx.fillStyle = '#786956';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(ax + u * 0.58, ay - u * 0.18, u * 0.56, Math.PI, 0);
+        ctx.lineTo(ax + u * 1.14, ay + u * 0.34);
+        ctx.lineTo(ax + u * 0.02, ay + u * 0.34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Dark shaft interior
+        ctx.fillStyle = '#14100b';
+        ctx.beginPath();
+        ctx.arc(ax + u * 0.58, ay - u * 0.1, u * 0.36, Math.PI, 0);
+        ctx.lineTo(ax + u * 0.94, ay + u * 0.34);
+        ctx.lineTo(ax + u * 0.22, ay + u * 0.34);
+        ctx.closePath();
+        ctx.fill();
+        // Heavy timber tunnel frame & warm hanging golden lantern
+        ctx.strokeStyle = '#925c28';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(ax + u * 0.22, ay + u * 0.34);
+        ctx.lineTo(ax + u * 0.22, ay - u * 0.42);
+        ctx.lineTo(ax + u * 0.94, ay - u * 0.42);
+        ctx.lineTo(ax + u * 0.94, ay + u * 0.34);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(ax + u * 0.58, ay - u * 0.26, u * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Foreground: Mine rails + wooden ore cart overflowing with bright gleaming GOLD nuggets!
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.68, ay + u * 0.62);
+        ctx.lineTo(ax + u * 0.72, ay + u * 0.42);
+        ctx.moveTo(ax - u * 0.64, ay + u * 0.76);
+        ctx.lineTo(ax + u * 0.76, ay + u * 0.56);
+        ctx.stroke();
+
+        // Cart body
+        ctx.fillStyle = '#5c3a1e';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.46, ay + u * 0.26);
+        ctx.lineTo(ax + u * 0.32, ay + u * 0.26);
+        ctx.lineTo(ax + u * 0.24, ay + u * 0.58);
+        ctx.lineTo(ax - u * 0.38, ay + u * 0.58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Overflowing gold mound inside cart
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#854d0e';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(ax - u * 0.22, ay + u * 0.24, u * 0.18, Math.PI, 0);
+        ctx.arc(ax - u * 0.04, ay + u * 0.2, u * 0.22, Math.PI, 0);
+        ctx.arc(ax + u * 0.14, ay + u * 0.24, u * 0.16, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Specular glint on gold pile
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(ax - u * 0.08, ay + u * 0.1, u * 0.06, 0, Math.PI * 2);
+        ctx.fill();
+        // Cart iron wheels
+        for (const wx of [-0.26, 0.14]) {
+          ctx.fillStyle = '#334155';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(ax + wx * u, ay + u * 0.6, u * 0.12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
         break;
       }
 
@@ -1390,12 +1631,24 @@ window.AOE_RENDER_SPRITES = (function () {
       u.state === 'moving' ||
       u.state === 'moving_to_resource' ||
       u.state === 'moving_to_building' ||
-      u.state === 'returning';
+      u.state === 'moving_to_gold' ||
+      u.state === 'moving_to_build' ||
+      u.state === 'moving_to_repair' ||
+      u.state === 'moving_to_dismantle' ||
+      u.state === 'returning' ||
+      u.state === 'returning_gold';
     if (isMoving) {
       const idx = Math.floor(((u.walkPhase || 0) / (Math.PI * 2)) * 4) & 3;
       return `walk${idx}`;
     }
-    if (u.state === 'gathering' || u.state === 'working_farm' || u.state === 'working_mine') {
+    if (
+      u.state === 'gathering' ||
+      u.state === 'mining_gold' ||
+      u.state === 'working_farm' ||
+      u.state === 'working_mine' ||
+      u.state === 'constructing' ||
+      u.state === 'repairing'
+    ) {
       const f = Math.floor(elapsed * 4.5) % 2;
       return f === 0 ? 'atk0' : 'atk1';
     }
@@ -1701,6 +1954,62 @@ window.AOE_RENDER_SPRITES = (function () {
     }
 
     switch (visualKey) {
+      case 'miner': {
+        // SPECIALIZED GOLD MINER: Golden hard-hat with glowing headlamp, leather mining apron & double-headed pickaxe!
+        drawHumanBody(ctx, 0, -10, 0.94, {
+          tunic: '#4a3520',
+          tunicLit: '#6b4e30',
+          skin: '#f2c89d',
+          cloakBand: team,
+        }, m);
+
+        // Sturdy golden-brass miner helmet + glowing headlamp dot
+        const hy = -28 + m.bob * 0.7;
+        ctx.fillStyle = '#eab308';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.arc(0.5, hy, 6.4, Math.PI, 0);
+        ctx.lineTo(8.5, hy + 1.5);
+        ctx.lineTo(-7.5, hy + 1.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Glowing warm headlamp on front of helmet
+        ctx.fillStyle = '#fef9c3';
+        ctx.strokeStyle = '#a16207';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(4.8, hy - 2.2, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Heavy double-headed mining pickaxe swung on mining_gold!
+        ctx.save();
+        ctx.translate(6, -15 + m.bob * 0.7);
+        ctx.rotate(m.atkPhase === 0 ? -1.15 : m.atkPhase === 1 ? 0.95 : 0.1 + m.arm * 0.35);
+        // Wooden handle
+        ctx.strokeStyle = '#784721';
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 8);
+        ctx.lineTo(13, -13);
+        ctx.stroke();
+        // Curved steel pickaxe head with golden collar
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.moveTo(5, -18);
+        ctx.quadraticCurveTo(14, -14, 20, -5);
+        ctx.stroke();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(13, -13, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        break;
+      }
+
       case 'villager': {
         drawHumanBody(ctx, 0, -10, 0.92, {
           tunic: team,
@@ -2344,6 +2653,7 @@ window.AOE_RENDER_SPRITES = (function () {
     rgbaHex,
     getTreeSprite,
     getBushSprite,
+    getGoldMountainSprite,
     getBuildingSprite,
     getUnitVisualKey,
     getUnitPoseKey,

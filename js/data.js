@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.6.2';
+  const APP_VERSION = 'v2.7.0';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -319,11 +319,20 @@ window.AOE_DATA = (function () {
     },
     {
       id: 'mine',
-      name: 'Mine',
+      name: 'Iron Mine',
       woodCost: 50,
       maxHp: 440,
       radius: 1.0,
       summary: 'Villager generates 1 Iron / sec',
+    },
+    {
+      id: 'gold_mine',
+      name: 'Gold Mine',
+      woodCost: 50,
+      ironCost: 0,
+      maxHp: 440,
+      radius: 1.0,
+      summary: 'Trains Miner (10s · Mines Gold Mountains)',
     },
     {
       id: 'base',
@@ -359,7 +368,7 @@ window.AOE_DATA = (function () {
       ironCost: 0,
       maxHp: 560,
       radius: 1.0,
-      summary: 'Trains Cavalry (15s · 15 Iron · 2 Pop)',
+      summary: 'Trains Cavalry (15s · 15 Iron · 20 Gold · 2 Pop)',
     },
     {
       id: 'archer_tower',
@@ -381,7 +390,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'rome',
-      summary: 'Rome · Trains Chariot (30s · 3 Pop)',
+      summary: 'Rome · Trains Chariot (30s · 20 Gold · 3 Pop)',
     },
     {
       id: 'agoge',
@@ -391,7 +400,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'greece',
-      summary: 'Greece · Trains Spartan (30s · 2 Pop)',
+      summary: 'Greece · Trains Spartan (30s · 20 Gold · 2 Pop)',
     },
     {
       id: 'elephant_training',
@@ -401,7 +410,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'mali',
-      summary: 'Mali · Trains Elephant Rider (40s · 5 Pop)',
+      summary: 'Mali · Trains Elephant Rider (40s · 20 Gold · 5 Pop)',
     },
     {
       id: 'mosque',
@@ -411,7 +420,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'persia',
-      summary: 'Persia · Trains Priest (60s · Converts slain)',
+      summary: 'Persia · Trains Priest (60s · 20 Gold · Converts slain)',
     },
   ];
 
@@ -426,8 +435,24 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.0,
       popCost: 1,
       ironCost: 0,
+      goldCost: 0,
       ironUpkeep: 0,
       trainTime: 0,
+    },
+    miner: {
+      id: 'miner',
+      name: 'Miner',
+      maxHp: 55,
+      speed: 3.8,
+      attack: 0,
+      range: 0,
+      attackCooldown: 1.0,
+      popCost: 1,
+      ironCost: 0,
+      goldCost: 0,
+      ironUpkeep: 0,
+      trainTime: 10.0,
+      counterNote: 'Mines Gold Mountains (+5 Gold / trip)',
     },
     melee: {
       id: 'melee',
@@ -439,6 +464,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.0,
       popCost: 1,
       ironCost: 10,
+      goldCost: 0,
       ironUpkeep: 10,
       trainTime: 10.0,
       counterNote: '+5 dmg vs Archers',
@@ -453,6 +479,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.1,
       popCost: 1,
       ironCost: 15,
+      goldCost: 0,
       ironUpkeep: 10,
       trainTime: 15.0,
       counterNote: '+5 dmg vs Cavalry',
@@ -467,6 +494,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.05,
       popCost: 2,
       ironCost: 15,
+      goldCost: 20,
       ironUpkeep: 10,
       trainTime: 15.0,
       counterNote: '+5 dmg vs Melee & Villagers',
@@ -482,6 +510,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.05,
       popCost: 2,
       ironCost: 20,
+      goldCost: 20,
       ironUpkeep: 25, // Base 10 + 15 extra iron/min
       trainTime: 20.0,
       counterNote: 'Armored · +5 vs Melee & Villagers',
@@ -497,6 +526,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.0,
       popCost: 3,
       ironCost: 25,
+      goldCost: 20,
       ironUpkeep: 40, // Base 10 + 30 extra iron/min
       trainTime: 30.0,
       counterNote: '+12 dmg vs Melee · +5 vs Villagers',
@@ -512,6 +542,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.0,
       popCost: 2,
       ironCost: 20,
+      goldCost: 20,
       ironUpkeep: 20,
       trainTime: 30.0,
       counterNote: '+5 vs Archers · +50 HP at 8+ Spartans',
@@ -527,6 +558,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.15,
       popCost: 5,
       ironCost: 35,
+      goldCost: 20,
       ironUpkeep: 50,
       trainTime: 40.0,
       counterNote: '2× Cav HP & Dmg · +5 vs Melee',
@@ -542,6 +574,7 @@ window.AOE_DATA = (function () {
       attackCooldown: 1.1,
       popCost: 1,
       ironCost: 25,
+      goldCost: 20,
       ironUpkeep: 30,
       trainTime: 60.0,
       counterNote: 'Converts slain enemies damaged within 30s',

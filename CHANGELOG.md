@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.7.0] - 2026-12-12
+### Added
+- **New Gold Resource & 4-Tile Gold Mountains (`js/worldGen.js`, `js/renderSprites.js`, `js/renderWorld.js`, `index.html`)**: Every map randomly generates multiple 4-tile (`2×2`) Gold Mountains (`500 Gold` each, with 1 guaranteed near every player's starting Base plus contested deposits map-wide), rendered in 2.5D with golden shimmer, shrinkage tiers, minimap gold markers, tile inspector readout, and multiplayer diff sync.
+- **Gold Mine Building & Miner Unit (`js/data.js`, `js/gameSim.js`, `js/aiController.js`, `js/mapView.js`)**: Added the **Gold Mine** (`50 Wood`, 4 tiles, trains 1 Villager into a **Miner** in `10s`) and the **Miner** unit (auto-mines Gold Mountains for `+5 Gold` per trip, returning to nearest Base or Gold Mine). Clarified existing Iron Mine label (`Iron Mine` / `铁矿场`).
+- **20-Gold Base Training Cost for Advanced/Special Troops (`js/data.js`, `js/gameSim.js`, `js/aiController.js`)**: All troops except Villagers, Miners, Melee Troops, and Archers (i.e. Cavalry, Knight, Chariot, Spartan, Elephant Rider, and Priest) now require **20 Gold** in addition to their Iron cost (with full refund on cancellation). AI builds Gold Mines, trains Miners, and checks Gold before training advanced troops.
+- **Rules & Perks Codex Update (`js/i18n.js`)**: Documented Gold, 4-tile 500-Gold Mountains, Gold Mine, Miner, and 20-Gold advanced troop rules across Gameplay, Buildings, Units & Counters, Clans, and World tabs in EN / 中文 / ES.
+
 ## [v2.6.2] - 2026-12-12
 ### Added
 - **Idle Villager Exclamation Indicator (`js/renderWorld.js`)**: Own villagers with no active task (`state === 'idle'`) display a bobbing golden `!` badge above their heads until assigned a task.

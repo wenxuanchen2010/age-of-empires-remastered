@@ -106,6 +106,7 @@ window.AOE_MAP_VIEW = (function () {
   let elHudTileInfo = null;
   let elResWood = null;
   let elResIron = null;
+  let elResGold = null;
   let elResFood = null;
   let elResUpkeep = null;
   let elResPop = null;
@@ -141,10 +142,13 @@ window.AOE_MAP_VIEW = (function () {
   let elVpopActions = null;
   let elVpopHint = null;
   let btnVpopGo = null;
+  let btnVpopMineGold = null;
   let btnVpopChop = null;
   let btnVpopBerries = null;
   let btnVpopFarm = null;
   let btnVpopMine = null;
+  let elVpopTrainDivider = null;
+  let btnVpopTrainMiner = null;
   let btnVpopTrainMelee = null;
   let btnVpopTrainArcher = null;
   let btnVpopTrainCavalry = null;
@@ -286,6 +290,7 @@ window.AOE_MAP_VIEW = (function () {
     elHudTileInfo = document.getElementById('hud-tile-info');
     elResWood = document.getElementById('res-wood');
     elResIron = document.getElementById('res-iron');
+    elResGold = document.getElementById('res-gold');
     elResFood = document.getElementById('res-food');
     elResUpkeep = document.getElementById('res-upkeep');
     elResPop = document.getElementById('res-pop');
@@ -422,10 +427,13 @@ window.AOE_MAP_VIEW = (function () {
     elVpopActions = document.getElementById('vpop-actions');
     elVpopHint = document.getElementById('vpop-hint');
     btnVpopGo = document.getElementById('vpop-go');
+    btnVpopMineGold = document.getElementById('vpop-mine-gold');
     btnVpopChop = document.getElementById('vpop-chop');
     btnVpopBerries = document.getElementById('vpop-berries');
     btnVpopFarm = document.getElementById('vpop-farm');
     btnVpopMine = document.getElementById('vpop-mine');
+    elVpopTrainDivider = document.getElementById('vpop-train-divider');
+    btnVpopTrainMiner = document.getElementById('vpop-train-miner');
     btnVpopTrainMelee = document.getElementById('vpop-train-melee');
     btnVpopTrainArcher = document.getElementById('vpop-train-archer');
     btnVpopTrainCavalry = document.getElementById('vpop-train-cavalry');
@@ -923,21 +931,57 @@ window.AOE_MAP_VIEW = (function () {
     elBuildMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
     elPlacementBanner.addEventListener('pointerdown', (e) => e.stopPropagation());
 
-    // Villager "Go" click-to-move command
+    // Villager / Miner "Go" click-to-move command
     btnVpopGo.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!sim || !sim.selectedUnitId) return;
       const v = SIM.getUnitById(sim, sim.selectedUnitId);
-      if (!v || v.type !== 'villager') return;
+      if (!v || !SIM.isWorkerType(v.type)) return;
       startUnitGoMode(v);
     });
 
+    // Miner "Mine Gold" action button
+    if (btnVpopMineGold) {
+      btnVpopMineGold.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!sim || !sim.selectedUnitId) return;
+        const unitId = sim.selectedUnitId;
+        if (netMode === 'guest') {
+          window.AOE_NET.sendCommand('assign_miner', { unitId, task: 'mine_gold' });
+          SIM.deselectAll(sim);
+          hideAllPopups();
+          return;
+        }
+        const res = SIM.assignMinerTask(sim, unitId, 'mine_gold');
+        if (res.ok) {
+          hideAllPopups();
+          updateHudCounters();
+        }
+      });
+    }
+
     // Villager action popup buttons
     const bindVillagerBtn = (btn, task) => {
+      if (!btn) return;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!sim || !sim.selectedUnitId) return;
         const unitId = sim.selectedUnitId;
+        const u = SIM.getUnitById(sim, unitId);
+        if (task === 'stop' && u && u.type === 'miner') {
+          if (netMode === 'guest') {
+            window.AOE_NET.sendCommand('assign_miner', { unitId, task: 'stop' });
+            SIM.deselectAll(sim);
+            hideAllPopups();
+            return;
+          }
+          const res = SIM.assignMinerTask(sim, unitId, 'stop');
+          if (res.ok) {
+            hideAllPopups();
+            updateHudCounters();
+          }
+          return;
+        }
         if (netMode === 'guest') {
           window.AOE_NET.sendCommand('assign_villager', { unitId, task });
           SIM.deselectAll(sim);
@@ -955,6 +999,7 @@ window.AOE_MAP_VIEW = (function () {
     bindVillagerBtn(btnVpopBerries, 'berries');
     bindVillagerBtn(btnVpopFarm, 'farm');
     bindVillagerBtn(btnVpopMine, 'mine');
+    bindVillagerBtn(btnVpopTrainMiner, 'train_miner');
     bindVillagerBtn(btnVpopTrainMelee, 'train_melee');
     bindVillagerBtn(btnVpopTrainArcher, 'train_archer');
     bindVillagerBtn(btnVpopTrainCavalry, 'train_cavalry');
@@ -1508,7 +1553,7 @@ window.AOE_MAP_VIEW = (function () {
         : I18N
         ? I18N.unitName(u.type, u.isMountedArcher)
         : UNIT_TYPES[u.type].name;
-    if (u.type === 'villager') {
+    if (SIM.isWorkerType(u.type)) {
       elPlacementText.textContent = t('cmd_villager_go', { name });
     } else if (movingCommandMode === 'attack') {
       elPlacementText.textContent = t('cmd_unit_attack', { name });
@@ -1674,6 +1719,7 @@ window.AOE_MAP_VIEW = (function () {
     const mySocId = SIM.getPlayerSocietyId(sim, mySlot);
     const counts = {
       villager: 0,
+      miner: 0,
       melee: 0,
       archer: 0,
       cavalry: 0,
@@ -1689,6 +1735,7 @@ window.AOE_MAP_VIEW = (function () {
     const parts = [];
     const uLbl = (id, isMA = false) => (I18N ? I18N.unitName(id, isMA) : id);
     if (counts.villager) parts.push(`${counts.villager} ${uLbl('villager')}`);
+    if (counts.miner) parts.push(`${counts.miner} ${uLbl('miner')}`);
     if (counts.melee) parts.push(`${counts.melee} ${uLbl('melee')}`);
     if (counts.archer) parts.push(`${counts.archer} ${uLbl('archer', mySocId === 'mongolia')}`);
     if (counts.cavalry) parts.push(`${counts.cavalry} ${uLbl('cavalry')}`);
@@ -1810,6 +1857,8 @@ window.AOE_MAP_VIEW = (function () {
           if (ok) {
             if (targetUnit.type === 'villager') {
               window.AOE_NET.sendCommand('move_villager', { unitId: movingVillagerId, x: tx, y: ty });
+            } else if (targetUnit.type === 'miner') {
+              window.AOE_NET.sendCommand('move_miner', { unitId: movingVillagerId, x: tx, y: ty });
             } else {
               window.AOE_NET.sendCommand('move_unit', {
                 unitId: movingVillagerId,
@@ -1823,15 +1872,18 @@ window.AOE_MAP_VIEW = (function () {
           ok =
             targetUnit.type === 'villager'
               ? SIM.commandVillagerMove(sim, movingVillagerId, tx, ty)
+              : targetUnit.type === 'miner'
+              ? SIM.commandMinerMove(sim, movingVillagerId, tx, ty)
               : SIM.commandUnitMove(sim, movingVillagerId, tx, ty, movingCommandMode);
         }
       }
       if (ok) {
-        const isAttack = targetUnit && targetUnit.type !== 'villager' && movingCommandMode === 'attack';
+        const isWorker = targetUnit && SIM.isWorkerType(targetUnit.type);
+        const isAttack = targetUnit && !isWorker && movingCommandMode === 'attack';
         sim.floatingTexts.push({
           x: tx,
           y: ty - 0.3,
-          text: isAttack ? t('ft_unit_atk') : targetUnit && targetUnit.type !== 'villager' ? t('ft_unit_go') : t('ft_moving_here'),
+          text: isAttack ? t('ft_unit_atk') : !isWorker ? t('ft_unit_go') : t('ft_moving_here'),
           color: isAttack ? '#ff9b85' : '#f2d586',
           age: 0,
           duration: 1.0,
@@ -1883,7 +1935,7 @@ window.AOE_MAP_VIEW = (function () {
       if (
         netMode === 'guest' &&
         prevSelectedUnit &&
-        prevSelectedUnit.type === 'villager' &&
+        SIM.isWorkerType(prevSelectedUnit.type) &&
         prevSelectedUnit.ownerSlot === mySlot &&
         prevSelectedUnit.id !== nextId
       ) {
@@ -1895,12 +1947,12 @@ window.AOE_MAP_VIEW = (function () {
     if (clickedOwnUnit) {
       unpausePrevIfGuest(clickedOwnUnit.id);
       SIM.selectUnit(sim, clickedOwnUnit.id);
-      if (netMode === 'guest' && clickedOwnUnit.type === 'villager') {
+      if (netMode === 'guest' && SIM.isWorkerType(clickedOwnUnit.type)) {
         window.AOE_NET.sendCommand('pause_villager', { unitId: clickedOwnUnit.id, paused: true });
       }
       hideAllPopups();
       refreshSquadUI();
-      if (clickedOwnUnit.type === 'villager') {
+      if (SIM.isWorkerType(clickedOwnUnit.type)) {
         showVillagerPopup(clickedOwnUnit);
       } else {
         showTroopPopup(clickedOwnUnit);
@@ -1914,7 +1966,7 @@ window.AOE_MAP_VIEW = (function () {
       SIM.selectUnit(sim, clickedAnyUnit.id);
       hideAllPopups();
       refreshSquadUI();
-      if (clickedAnyUnit.type === 'villager') {
+      if (SIM.isWorkerType(clickedAnyUnit.type)) {
         showVillagerPopup(clickedAnyUnit);
       } else {
         showTroopPopup(clickedAnyUnit);
@@ -1981,7 +2033,7 @@ window.AOE_MAP_VIEW = (function () {
 
     if (!sim.selectedUnitId) return;
     const u = SIM.getUnitById(sim, sim.selectedUnitId);
-    if (!u || u.ownerSlot !== mySlot || u.type === 'villager') return;
+    if (!u || u.ownerSlot !== mySlot || SIM.isWorkerType(u.type)) return;
 
     const enemyUnit = SIM.findEnemyUnitAtWorldPos(sim, tx, ty, mySlot, 1.5);
     if (enemyUnit) {
@@ -2011,11 +2063,16 @@ window.AOE_MAP_VIEW = (function () {
   function showVillagerPopup(v) {
     if (!sim || !v) return;
     const isOwn = v.ownerSlot === mySlot;
+    const isMiner = v.type === 'miner';
     const owner = SIM.getPlayerBySlot(sim, v.ownerSlot);
     const hpPct = Math.max(0, Math.min(100, (v.hp / v.maxHp) * 100));
 
-    const vNum = (v.label || '').replace(/\D+/g, '');
-    elVpopTitle.textContent = I18N ? `${I18N.unitName('villager')}${vNum ? ` ${vNum}` : ''}` : v.label;
+    if (isMiner) {
+      elVpopTitle.textContent = I18N ? I18N.unitName('miner') : 'Miner';
+    } else {
+      const vNum = (v.label || '').replace(/\D+/g, '');
+      elVpopTitle.textContent = I18N ? `${I18N.unitName('villager')}${vNum ? ` ${vNum}` : ''}` : v.label;
+    }
     const isAlly = !isOwn && SIM.arePlayersAllied(sim, mySlot, v.ownerSlot);
     elVpopBadge.textContent = isOwn
       ? t('paused')
@@ -2040,17 +2097,63 @@ window.AOE_MAP_VIEW = (function () {
     elVpopActions.classList.remove('hidden');
     elVpopHint.textContent = t('click_off_resume');
 
+    const gLbl = t('res_gold');
+    if (isMiner) {
+      // Dedicated Miner action view: Go, Mine Gold, Stop
+      if (btnVpopMineGold) {
+        const hasGold = SIM.hasActiveGoldMine(sim);
+        btnVpopMineGold.classList.remove('hidden');
+        btnVpopMineGold.disabled = !hasGold;
+        btnVpopMineGold.classList.toggle('active', v.assignedTask === 'mine_gold');
+        btnVpopMineGold.querySelector('small').textContent = hasGold
+          ? `+5 ${gLbl} · 3s`
+          : t('no_gold_left');
+      }
+      [
+        btnVpopChop,
+        btnVpopBerries,
+        btnVpopFarm,
+        btnVpopMine,
+        elVpopTrainDivider,
+        btnVpopTrainMiner,
+        btnVpopTrainMelee,
+        btnVpopTrainArcher,
+        btnVpopTrainCavalry,
+        btnVpopTrainKnight,
+        btnVpopTrainChariot,
+        btnVpopTrainSpartan,
+        btnVpopTrainElephant,
+        btnVpopTrainPriest,
+      ].forEach((el) => {
+        if (el) el.classList.add('hidden');
+      });
+      const hasTask = Boolean(v.assignedTask || v.state !== 'idle');
+      btnVpopStop.disabled = !hasTask;
+      elVillagerPopup.classList.remove('hidden');
+      positionActivePopup();
+      return;
+    }
+
+    // Standard Villager action view
+    if (btnVpopMineGold) btnVpopMineGold.classList.add('hidden');
+    [btnVpopChop, btnVpopBerries, btnVpopFarm, btnVpopMine, elVpopTrainDivider, btnVpopTrainMiner, btnVpopTrainArcher, btnVpopTrainCavalry].forEach((el) => {
+      if (el) el.classList.remove('hidden');
+    });
+
     const me = SIM.getPlayerBySlot(sim, mySlot);
     const mySocId = SIM.getPlayerSocietyId(sim, mySlot);
     const isChina = mySocId === 'china';
     const isMongolia = mySocId === 'mongolia';
     const iron = me ? me.resources.iron : 0;
+    const gold = me ? me.resources.gold || 0 : 0;
     const hasTrees = SIM.hasNearbyResource(sim, v, 'chop');
     const hasBerries = SIM.hasNearbyResource(sim, v, 'berries');
     const hasFarm = SIM.getOwnedBuildings(sim, mySlot, 'farm').length > 0;
     const hasFreeFarm = Boolean(SIM.findNearestAvailableWorkBuilding(sim, mySlot, 'farm', v.x, v.y, v.id));
     const hasMine = SIM.getOwnedBuildings(sim, mySlot, 'mine').length > 0;
     const hasFreeMine = Boolean(SIM.findNearestAvailableWorkBuilding(sim, mySlot, 'mine', v.x, v.y, v.id));
+    const hasGoldMine = SIM.getOwnedBuildings(sim, mySlot, 'gold_mine').length > 0;
+    const hasFreeGoldMine = Boolean(SIM.findNearestAvailableWorkBuilding(sim, mySlot, 'gold_mine', v.x, v.y, v.id));
     const hasTG = SIM.getOwnedBuildings(sim, mySlot, 'training_grounds').length > 0;
     const hasFreeTG = Boolean(SIM.findNearestAvailableWorkBuilding(sim, mySlot, 'training_grounds', v.x, v.y, v.id));
     const hasAA = SIM.getOwnedBuildings(sim, mySlot, 'archery_academy').length > 0;
@@ -2095,6 +2198,16 @@ window.AOE_MAP_VIEW = (function () {
       ? `+2 ${iLbl} / s (2×)`
       : `+1 ${iLbl} / s`;
 
+    if (btnVpopTrainMiner) {
+      btnVpopTrainMiner.disabled = !hasFreeGoldMine;
+      btnVpopTrainMiner.classList.toggle('active', v.assignedTask === 'train_miner');
+      btnVpopTrainMiner.querySelector('small').textContent = !hasGoldMine
+        ? t('need_building', { name: I18N.buildingName('gold_mine') })
+        : !hasFreeGoldMine
+        ? t('busy_station')
+        : `10s · +5 ${gLbl}`;
+    }
+
     // Mongolia cannot buy melee troops
     btnVpopTrainMelee.classList.toggle('hidden', isMongolia);
     if (!isMongolia) {
@@ -2117,7 +2230,8 @@ window.AOE_MAP_VIEW = (function () {
       : `15 ${iLbl} · 15s`;
 
     const canFitCav = canFitPop(1);
-    btnVpopTrainCavalry.disabled = !hasFreeHF || iron < 15 || !canFitCav;
+    const cavGold = UNIT_TYPES.cavalry.goldCost || 0;
+    btnVpopTrainCavalry.disabled = !hasFreeHF || iron < 15 || gold < cavGold || !canFitCav;
     btnVpopTrainCavalry.classList.toggle('active', v.assignedTask === 'train_cavalry');
     btnVpopTrainCavalry.querySelector('small').textContent = !hasHF
       ? t('need_building', { name: I18N.buildingName('horse_field') })
@@ -2126,8 +2240,8 @@ window.AOE_MAP_VIEW = (function () {
       : !canFitCav
       ? t('pop_cap_n', { n: 2 })
       : isMongolia
-      ? `15 ${iLbl} · 2 ${pLbl} · 5/m`
-      : `15 ${iLbl} · 2 ${pLbl}`;
+      ? `15 ${iLbl} · ${cavGold} ${gLbl} · 2 ${pLbl}`
+      : `15 ${iLbl} · ${cavGold} ${gLbl} · 2 ${pLbl}`;
 
     // Society-exclusive special troop buttons (strictly shown ONLY for matching society)
     const updateSpecialTrainBtn = (btn, reqSoc, taskKey, buildingType, readyLabel) => {
@@ -2139,7 +2253,8 @@ window.AOE_MAP_VIEW = (function () {
       const hasFreeBld = Boolean(SIM.findNearestAvailableWorkBuilding(sim, mySlot, buildingType, v.x, v.y, v.id));
       const netPop = Math.max(0, spec.popCost - 1);
       const fitsPop = canFitPop(netPop);
-      btn.disabled = !hasFreeBld || iron < spec.ironCost || !fitsPop;
+      const reqGold = spec.goldCost || 0;
+      btn.disabled = !hasFreeBld || iron < spec.ironCost || gold < reqGold || !fitsPop;
       btn.classList.toggle('active', v.assignedTask === taskKey);
       btn.querySelector('small').textContent = !hasBld
         ? t('need_building', { name: I18N.buildingName(buildingType) })
@@ -2150,11 +2265,11 @@ window.AOE_MAP_VIEW = (function () {
         : readyLabel;
     };
 
-    updateSpecialTrainBtn(btnVpopTrainKnight, 'france', 'train_knight', 'horse_field', `20 ${iLbl} · 20s · 2 ${pLbl}`);
-    updateSpecialTrainBtn(btnVpopTrainChariot, 'rome', 'train_chariot', 'cart_grounds', `25 ${iLbl} · 30s · 3 ${pLbl}`);
-    updateSpecialTrainBtn(btnVpopTrainSpartan, 'greece', 'train_spartan', 'agoge', `20 ${iLbl} · 30s · 2 ${pLbl}`);
-    updateSpecialTrainBtn(btnVpopTrainElephant, 'mali', 'train_elephant', 'elephant_training', `35 ${iLbl} · 40s · 5 ${pLbl}`);
-    updateSpecialTrainBtn(btnVpopTrainPriest, 'persia', 'train_priest', 'mosque', `25 ${iLbl} · 60s · 1 ${pLbl}`);
+    updateSpecialTrainBtn(btnVpopTrainKnight, 'france', 'train_knight', 'horse_field', `20 ${iLbl} · 20 ${gLbl} · 20s`);
+    updateSpecialTrainBtn(btnVpopTrainChariot, 'rome', 'train_chariot', 'cart_grounds', `25 ${iLbl} · 20 ${gLbl} · 30s`);
+    updateSpecialTrainBtn(btnVpopTrainSpartan, 'greece', 'train_spartan', 'agoge', `20 ${iLbl} · 20 ${gLbl} · 30s`);
+    updateSpecialTrainBtn(btnVpopTrainElephant, 'mali', 'train_elephant', 'elephant_training', `35 ${iLbl} · 20 ${gLbl} · 40s`);
+    updateSpecialTrainBtn(btnVpopTrainPriest, 'persia', 'train_priest', 'mosque', `25 ${iLbl} · 20 ${gLbl} · 60s`);
 
     const hasTask = Boolean(v.assignedTask || v.state !== 'idle');
     btnVpopStop.disabled = !hasTask;
@@ -2166,7 +2281,7 @@ window.AOE_MAP_VIEW = (function () {
   function refreshVillagerHp() {
     if (!sim || !sim.selectedUnitId || elVillagerPopup.classList.contains('hidden')) return;
     const v = SIM.getUnitById(sim, sim.selectedUnitId);
-    if (!v || v.type !== 'villager') {
+    if (!v || !SIM.isWorkerType(v.type)) {
       elVillagerPopup.classList.add('hidden');
       return;
     }
@@ -2233,6 +2348,7 @@ window.AOE_MAP_VIEW = (function () {
         const occupied = SIM.isWorkBuildingOccupied(sim, b.id, null);
         extra = `${occupied ? t('occupied_worker') : t('vacant_worker')} · ${extra}`;
       } else if (
+        b.type === 'gold_mine' ||
         b.type === 'training_grounds' ||
         b.type === 'archery_academy' ||
         b.type === 'horse_field' ||
@@ -2513,6 +2629,7 @@ window.AOE_MAP_VIEW = (function () {
     if (me) {
       elResWood.textContent = String(me.resources.wood);
       elResIron.textContent = String(me.resources.iron);
+      if (elResGold) elResGold.textContent = String(me.resources.gold || 0);
       elResFood.textContent = String(me.resources.food);
       elResPop.textContent = `${SIM.getPlayerPopulation(sim, mySlot)}/${SIM.getPlayerPopCap(sim, mySlot)}`;
     }
@@ -2594,6 +2711,17 @@ window.AOE_MAP_VIEW = (function () {
         continue;
       }
 
+      if (world.goldTileIndex && world.goldTileIndex[i] >= 0) {
+        const gm = world.goldMines[world.goldTileIndex[i]];
+        if (gm && gm.goldRemaining > 0) {
+          data[p] = 248;
+          data[p + 1] = 204;
+          data[p + 2] = 48;
+          data[p + 3] = 255;
+          continue;
+        }
+      }
+
       if (bushes[i] > 0) {
         data[p] = 175;
         data[p + 1] = 58;
@@ -2638,7 +2766,11 @@ window.AOE_MAP_VIEW = (function () {
 
     const elevLabel = info.elevation === 0 ? t('water_level') : t('altitude_n', { n: info.elevation });
     const tLabel = I18N ? I18N.terrainLabel(info.label) : info.label;
-    const tDetail = I18N ? I18N.terrainDetail(info.detail, info.rangeBonus) : info.detail;
+    const tDetail = info.hasGold
+      ? t('gold_mtn_detail', { rem: info.goldRemaining, max: info.maxGold })
+      : I18N
+      ? I18N.terrainDetail(info.detail, info.rangeBonus)
+      : info.detail;
     elHudTileInfo.innerHTML = `
       <strong>${escapeHtml(tLabel)}</strong>
       <span class="sep">·</span>

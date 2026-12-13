@@ -445,7 +445,7 @@ window.AOE_RENDER_WORLD = (function () {
         drawWavingFlag(ctx, bx, by - tilePx * 2.02, colorHex, sim.elapsed, isProducing, flagScale * 1.15);
       } else if (b.type === 'archer_tower') {
         drawWavingFlag(ctx, bx - tilePx * 0.44, by - tilePx * 2.26, colorHex, sim.elapsed, false, flagScale * 0.85);
-      } else if (b.type === 'training_grounds' || b.type === 'cart_grounds' || b.type === 'agoge') {
+      } else if (b.type === 'training_grounds' || b.type === 'cart_grounds' || b.type === 'agoge' || b.type === 'gold_mine') {
         drawWavingFlag(ctx, bx + tilePx * 0.72, by - tilePx * 1.15, colorHex, sim.elapsed, isProducing, flagScale * 0.85);
       }
     }
@@ -547,8 +547,8 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.restore();
     }
 
-    // 6. Villager Carry Bundle (wood log or red berries)
-    if (u.type === 'villager' && u.carrying) {
+    // 6. Villager & Miner Carry Bundle (wood log, red berries, or gleaming gold nugget sack)
+    if ((u.type === 'villager' || u.type === 'miner') && u.carrying) {
       const cx = vx + (u.facing || 1) * tilePx * 0.36;
       const cy = vy - tilePx * 0.25;
       if (u.carrying.type === 'wood') {
@@ -557,6 +557,23 @@ window.AOE_RENDER_WORLD = (function () {
         ctx.lineWidth = 1.2;
         ctx.fillRect(cx - tilePx * 0.22, cy - tilePx * 0.13, tilePx * 0.44, tilePx * 0.26);
         ctx.strokeRect(cx - tilePx * 0.22, cy - tilePx * 0.13, tilePx * 0.44, tilePx * 0.26);
+      } else if (u.carrying.type === 'gold') {
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#713f12';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - tilePx * 0.21);
+        ctx.lineTo(cx + tilePx * 0.2, cy - tilePx * 0.02);
+        ctx.lineTo(cx + tilePx * 0.1, cy + tilePx * 0.18);
+        ctx.lineTo(cx - tilePx * 0.16, cy + tilePx * 0.14);
+        ctx.lineTo(cx - tilePx * 0.19, cy - tilePx * 0.06);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(cx - tilePx * 0.04, cy - tilePx * 0.06, tilePx * 0.06, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.fillStyle = '#ef4444';
         ctx.strokeStyle = '#fecaca';
@@ -568,12 +585,15 @@ window.AOE_RENDER_WORLD = (function () {
       }
     }
 
-    // 7. Gathering / Farming / Training Progress Bar
+    // 7. Gathering / Mining Gold / Farming / Training Progress Bar
     let progressPct = null;
     let progressColor = '#e5b869';
     if (u.state === 'gathering') {
       progressPct = Math.min(1, u.gatherTimer / SIM.GATHER_DURATION);
       progressColor = u.assignedTask === 'chop' ? '#e5b869' : '#f27272';
+    } else if (u.state === 'mining_gold') {
+      progressPct = Math.min(1, u.gatherTimer / SIM.GOLD_MINE_DURATION);
+      progressColor = '#facc15';
     } else if (u.state === 'training' && u.trainDuration > 0) {
       progressPct = Math.min(1, u.trainTimer / u.trainDuration);
       progressColor = '#63b3ed';
@@ -638,9 +658,9 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.fillText(pLabel, vx, pillY + 10.5);
     }
 
-    // 11. Idle Villager Exclamation Mark (!) — highlights own villagers with no task
+    // 11. Idle Villager / Miner Exclamation Mark (!) — highlights own idle workers with no task
     if (
-      u.type === 'villager' &&
+      (u.type === 'villager' || u.type === 'miner') &&
       u.ownerSlot === mySlot &&
       u.hp > 0 &&
       !u.paused &&
@@ -947,6 +967,21 @@ window.AOE_RENDER_WORLD = (function () {
       pushSortItem(0, b, b.y + b.radius * 0.35, sx, sy);
     }
 
+    // Collect visible 4-tile Gold Mountains (kind = 3)
+    const goldMines = world.goldMines || [];
+    for (let i = 0; i < goldMines.length; i++) {
+      const gm = goldMines[i];
+      if (!gm || gm.goldRemaining <= 0) continue;
+      const gx = Math.min(width - 1, Math.max(0, gm.tx));
+      const gy = Math.min(height - 1, Math.max(0, gm.ty));
+      if (fogEnabled && explored[gy * width + gx] === 0) continue;
+      const sx = originX + gm.x * tilePx;
+      const sy = originY + gm.y * tilePx;
+      const pad = tilePx * 2.2;
+      if (sx + pad < 0 || sx - pad > viewW || sy + pad < 0 || sy - pad > viewH) continue;
+      pushSortItem(3, gm, gm.y + 0.3, sx, sy);
+    }
+
     // Collect active death ghosts
     if (FX) {
       const deaths = FX.getActiveDeaths();
@@ -997,6 +1032,42 @@ window.AOE_RENDER_WORLD = (function () {
         drawUnitEntity(ctx, sim, u, it.sx, it.sy, tilePx, playerBySlot.get(u.ownerSlot), isSel, mySlot, SPR);
       } else if (it.kind === 2 && FX) {
         FX.drawDeathGhost(ctx, it.ref, it.sx, it.sy, tilePx, SPR);
+      } else if (it.kind === 3) {
+        const gm = it.ref;
+        const pct = gm.maxGold > 0 ? gm.goldRemaining / gm.maxGold : 0;
+        const tier = pct > 0.66 ? 2 : pct > 0.33 ? 1 : 0;
+        const gSpr = SPR.getGoldMountainSprite(tier);
+        const dw = gSpr.canvas.width * sprScale;
+        const dh = gSpr.canvas.height * sprScale;
+        ctx.drawImage(gSpr.canvas, it.sx - gSpr.anchorX * sprScale, it.sy - gSpr.anchorY * sprScale, dw, dh);
+        // Subtle animated golden shimmer sparkle
+        const spark = Math.sin(sim.elapsed * 3.8 + gm.index * 2.1);
+        if (spark > 0.55) {
+          const spA = (spark - 0.55) / 0.45;
+          const spX = it.sx + Math.cos(gm.index * 3.1) * tilePx * 0.28;
+          const spY = it.sy - tilePx * 0.38;
+          const spR = Math.max(2, tilePx * 0.14);
+          ctx.save();
+          ctx.globalAlpha = spA * 0.9;
+          ctx.strokeStyle = '#fef9c3';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(spX - spR, spY);
+          ctx.lineTo(spX + spR, spY);
+          ctx.moveTo(spX, spY - spR);
+          ctx.lineTo(spX, spY + spR);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Remaining gold bar when partially mined
+        if (gm.goldRemaining < gm.maxGold) {
+          const bw = Math.max(30, tilePx * 1.45);
+          const barY = it.sy - tilePx * 1.18;
+          ctx.fillStyle = 'rgba(14, 12, 9, 0.88)';
+          ctx.fillRect(it.sx - bw / 2 - 1, barY - 1, bw + 2, 6);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(it.sx - bw / 2, barY, bw * Math.max(0, Math.min(1, pct)), 4);
+        }
       }
     }
 

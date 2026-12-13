@@ -248,6 +248,8 @@ window.AOE_WORLD_GEN = (function () {
       trees: new Uint8Array(total),
       bushes: new Uint8Array(total),
       explored: new Uint8Array(total),
+      goldMines: [],
+      goldTileIndex: new Int16Array(total).fill(-1),
       circles: [],
       spawnOrigin: { tx: Math.floor(width * 0.5), ty: Math.floor(height * 0.5) },
       playerSpawns: [],
@@ -462,6 +464,9 @@ window.AOE_WORLD_GEN = (function () {
     world.playerSpawns = generatePlayerSpawns(world, rng, playerCount);
     const localIdx = Math.max(0, Math.min(playerCount - 1, (localSlot || 1) - 1));
     world.spawnOrigin = world.playerSpawns[localIdx] || world.playerSpawns[0];
+
+    // 4b. Scatter 4-tile (2x2) Gold Mountains (500 Gold each) — 1 near each spawn + contested deposits map-wide
+    scatterGoldMountains(world, rng, world.playerSpawns);
 
     // 5. Mark initial explored spawning area around the local player's Base
     const initialVisionRadius = 26;
@@ -749,6 +754,112 @@ window.AOE_WORLD_GEN = (function () {
     return { tx: Math.floor(width * 0.5), ty: Math.floor(height * 0.5) };
   }
 
+  const GOLD_MOUNTAIN_MAX_GOLD = 500;
+
+  function canStampGoldFootprint(world, tx, ty, forceLand) {
+    const { width, height, terrain, goldTileIndex } = world;
+    if (tx < 4 || ty < 4 || tx + 1 >= width - 4 || ty + 1 >= height - 4) return false;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const idx = (ty + dy) * width + (tx + dx);
+        if (goldTileIndex[idx] >= 0) return false;
+        if (!forceLand) {
+          const t = terrain[idx];
+          if (t === TERRAIN.MOUNTAIN || t === TERRAIN.RIVER || t === TERRAIN.SWAMP_WATER) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  function stampGoldMountain(world, tx, ty) {
+    const { width, terrain, elevation, trees, bushes, goldMines, goldTileIndex } = world;
+    const gmIdx = goldMines.length;
+    const gm = {
+      id: `gm${gmIdx + 1}`,
+      index: gmIdx,
+      tx,
+      ty,
+      x: tx + 1.0,
+      y: ty + 1.0,
+      radius: 1.0,
+      goldRemaining: GOLD_MOUNTAIN_MAX_GOLD,
+      maxGold: GOLD_MOUNTAIN_MAX_GOLD,
+    };
+    goldMines.push(gm);
+
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const idx = (ty + dy) * width + (tx + dx);
+        goldTileIndex[idx] = gmIdx;
+        trees[idx] = 0;
+        bushes[idx] = 0;
+        const t = terrain[idx];
+        if (t === TERRAIN.MOUNTAIN || t === TERRAIN.RIVER || t === TERRAIN.SWAMP_WATER || t === TERRAIN.FOREST) {
+          terrain[idx] = TERRAIN.LAND;
+          elevation[idx] = Math.max(1, Math.min(2, elevation[idx] || 1));
+        }
+      }
+    }
+    return gm;
+  }
+
+  function scatterGoldMountains(world, rng, spawns) {
+    const { width, height, goldMines } = world;
+
+    // 1. Guarantee 1 nearby 4-tile (2x2) Gold Mountain for every player's starting Base (11..18 tiles away)
+    for (const sp of spawns) {
+      let placed = false;
+      for (let attempt = 0; attempt < 90 && !placed; attempt++) {
+        const a = rng() * Math.PI * 2;
+        const dist = 11.5 + rng() * 6.5;
+        const tx = clamp(Math.round(sp.tx + Math.cos(a) * dist) - 1, 5, width - 7);
+        const ty = clamp(Math.round(sp.ty + Math.sin(a) * dist) - 1, 5, height - 7);
+        const cx = tx + 1;
+        const cy = ty + 1;
+        const tooCloseToAnySpawn = spawns.some((s) => Math.hypot(s.tx - cx, s.ty - cy) < 9.5);
+        if (tooCloseToAnySpawn) continue;
+        const tooCloseToGold = goldMines.some((g) => Math.hypot(g.x - cx, g.y - cy) < 10);
+        if (tooCloseToGold) continue;
+        if (!canStampGoldFootprint(world, tx, ty, attempt > 60)) continue;
+        stampGoldMountain(world, tx, ty);
+        placed = true;
+      }
+      if (!placed) {
+        const fx = clamp(sp.tx + 11, 5, width - 7);
+        const fy = clamp(sp.ty + 2, 5, height - 7);
+        stampGoldMountain(world, fx, fy);
+      }
+    }
+
+    // 2. Scatter additional contested 4-tile Gold Mountains randomly across the entire map
+    const extraCount = width >= 400 ? 16 : width >= 300 ? 10 : 6;
+    const minSpacing = width >= 400 ? 18 : 14;
+    let added = 0;
+    for (let attempt = 0; attempt < extraCount * 60 && added < extraCount; attempt++) {
+      const tx = 8 + Math.floor(rng() * (width - 18));
+      const ty = 8 + Math.floor(rng() * (height - 18));
+      const cx = tx + 1;
+      const cy = ty + 1;
+      if (!canStampGoldFootprint(world, tx, ty, false)) continue;
+      if (spawns.some((s) => Math.hypot(s.tx - cx, s.ty - cy) < 12)) continue;
+      if (goldMines.some((g) => Math.hypot(g.x - cx, g.y - cy) < minSpacing)) continue;
+      stampGoldMountain(world, tx, ty);
+      added++;
+    }
+  }
+
+  function getGoldMineAtTile(world, tx, ty) {
+    if (!world || !world.goldTileIndex || !world.goldMines) return null;
+    if (tx < 0 || ty < 0 || tx >= world.width || ty >= world.height) return null;
+    const gmIdx = world.goldTileIndex[ty * world.width + tx];
+    if (gmIdx < 0) return null;
+    const gm = world.goldMines[gmIdx];
+    return gm && gm.goldRemaining > 0 ? gm : null;
+  }
+
   /**
    * Descriptive terrain properties for hover inspection & future gameplay mechanics.
    */
@@ -760,6 +871,25 @@ window.AOE_WORLD_GEN = (function () {
     const hasTree = world.trees[idx] > 0;
     const hasBush = world.bushes[idx] > 0;
     const explored = world.explored[idx] === 1;
+
+    const goldMine = getGoldMineAtTile(world, tx, ty);
+    if (goldMine) {
+      return {
+        label: 'Gold Mountain',
+        detail: `${goldMine.goldRemaining} / ${goldMine.maxGold} Gold · 4 tiles · +5 Gold / trip`,
+        elevation: elev,
+        passable: true,
+        moveSpeedMultiplier: 1.0,
+        rangeBonus: 0,
+        drownRisk: false,
+        hasTree: false,
+        hasBush: false,
+        hasGold: true,
+        goldRemaining: goldMine.goldRemaining,
+        maxGold: goldMine.maxGold,
+        explored,
+      };
+    }
 
     if (hasBush) {
       return {
@@ -910,6 +1040,7 @@ window.AOE_WORLD_GEN = (function () {
         const t = terrain[idx];
         if (t !== TERRAIN.LAND && t !== TERRAIN.SWAMP_MARSH && t !== TERRAIN.FOREST) continue;
         if (trees[idx] > 0 || bushes[idx] > 0) continue;
+        if (world.goldTileIndex && world.goldTileIndex[idx] >= 0) continue;
         if (mapType !== 'forest' && hasTreeNear(world, tx, ty, 4.8)) continue;
 
         let nearBuilding = false;
@@ -939,6 +1070,7 @@ window.AOE_WORLD_GEN = (function () {
         const ty = clamp(Math.round(cy + Math.sin(a) * r), 3, height - 4);
         const idx = ty * width + tx;
         if (trees[idx] > 0 || bushes[idx] > 0) continue;
+        if (world.goldTileIndex && world.goldTileIndex[idx] >= 0) continue;
         const t = terrain[idx];
         if (t !== TERRAIN.LAND && t !== TERRAIN.SWAMP_MARSH && t !== TERRAIN.FOREST) continue;
 
@@ -965,9 +1097,11 @@ window.AOE_WORLD_GEN = (function () {
 
   return {
     TERRAIN,
+    GOLD_MOUNTAIN_MAX_GOLD,
     generateWorld,
     revealCircle,
     regenerateTrees,
+    getGoldMineAtTile,
     getTerrainInfo,
   };
 })();

@@ -17,6 +17,8 @@ window.AOE_GAME_SIM = (function () {
 
   const GATHER_DURATION = 3.0;
   const YIELD_PER_HARVEST = 5;
+  const GOLD_MINE_DURATION = 3.0;
+  const GOLD_PER_TRIP = 5;
   const BASE_VILLAGER_SPAWN_TIME = 5.0;
   const BUILDING_CONSTRUCTION_TIME = 10.0;
   const BUILDING_RELOCATE_TIME = 5.0;
@@ -42,10 +44,19 @@ window.AOE_GAME_SIM = (function () {
   const MAX_SQUAD_SIZE = 10;
 
   const TRAIN_TASK_MAP = {
+    train_miner: {
+      buildingType: 'gold_mine',
+      unitType: 'miner',
+      ironCost: UNIT_TYPES.miner.ironCost,
+      goldCost: UNIT_TYPES.miner.goldCost || 0,
+      trainTime: UNIT_TYPES.miner.trainTime,
+      popCost: UNIT_TYPES.miner.popCost,
+    },
     train_melee: {
       buildingType: 'training_grounds',
       unitType: 'melee',
       ironCost: UNIT_TYPES.melee.ironCost,
+      goldCost: UNIT_TYPES.melee.goldCost || 0,
       trainTime: UNIT_TYPES.melee.trainTime,
       popCost: UNIT_TYPES.melee.popCost,
       forbiddenSocieties: ['mongolia'],
@@ -54,6 +65,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'archery_academy',
       unitType: 'archer',
       ironCost: UNIT_TYPES.archer.ironCost,
+      goldCost: UNIT_TYPES.archer.goldCost || 0,
       trainTime: UNIT_TYPES.archer.trainTime,
       popCost: UNIT_TYPES.archer.popCost,
     },
@@ -61,6 +73,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'horse_field',
       unitType: 'cavalry',
       ironCost: UNIT_TYPES.cavalry.ironCost,
+      goldCost: UNIT_TYPES.cavalry.goldCost || 0,
       trainTime: UNIT_TYPES.cavalry.trainTime,
       popCost: UNIT_TYPES.cavalry.popCost,
     },
@@ -68,6 +81,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'horse_field',
       unitType: 'knight',
       ironCost: UNIT_TYPES.knight.ironCost,
+      goldCost: UNIT_TYPES.knight.goldCost || 0,
       trainTime: UNIT_TYPES.knight.trainTime,
       popCost: UNIT_TYPES.knight.popCost,
       societyId: 'france',
@@ -76,6 +90,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'cart_grounds',
       unitType: 'chariot',
       ironCost: UNIT_TYPES.chariot.ironCost,
+      goldCost: UNIT_TYPES.chariot.goldCost || 0,
       trainTime: UNIT_TYPES.chariot.trainTime,
       popCost: UNIT_TYPES.chariot.popCost,
       societyId: 'rome',
@@ -84,6 +99,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'agoge',
       unitType: 'spartan',
       ironCost: UNIT_TYPES.spartan.ironCost,
+      goldCost: UNIT_TYPES.spartan.goldCost || 0,
       trainTime: UNIT_TYPES.spartan.trainTime,
       popCost: UNIT_TYPES.spartan.popCost,
       societyId: 'greece',
@@ -92,6 +108,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'elephant_training',
       unitType: 'elephant_rider',
       ironCost: UNIT_TYPES.elephant_rider.ironCost,
+      goldCost: UNIT_TYPES.elephant_rider.goldCost || 0,
       trainTime: UNIT_TYPES.elephant_rider.trainTime,
       popCost: UNIT_TYPES.elephant_rider.popCost,
       societyId: 'mali',
@@ -100,6 +117,7 @@ window.AOE_GAME_SIM = (function () {
       buildingType: 'mosque',
       unitType: 'priest',
       ironCost: UNIT_TYPES.priest.ironCost,
+      goldCost: UNIT_TYPES.priest.goldCost || 0,
       trainTime: UNIT_TYPES.priest.trainTime,
       popCost: UNIT_TYPES.priest.popCost,
       societyId: 'persia',
@@ -127,6 +145,7 @@ window.AOE_GAME_SIM = (function () {
       resources: {
         wood: 0,
         iron: 0,
+        gold: 0,
         food: 50,
       },
     }));
@@ -221,11 +240,13 @@ window.AOE_GAME_SIM = (function () {
       state: 'idle', // 'idle' | 'moving_to_resource' | 'gathering' | 'returning' | 'moving_to_building' | 'working_farm' | 'working_mine' | 'training' | 'moving' | 'attacking'
       targetTile: null,
       targetBuildingId: null,
+      targetGoldMineId: null,
       workTimer: 0,
       gatherTimer: 0,
       trainTimer: 0,
       trainDuration: 0,
       trainIronPaid: 0,
+      trainGoldPaid: 0,
       carrying: null,
       paused: false,
       // Military combat & society perk state
@@ -296,8 +317,12 @@ window.AOE_GAME_SIM = (function () {
     return getPlayerSocietyId(sim, slot) === 'india' ? INDIA_MAX_POP_CAP : MAX_POP_CAP;
   }
 
+  function isWorkerType(type) {
+    return type === 'villager' || type === 'miner';
+  }
+
   function getUnitIronUpkeep(sim, u) {
-    if (u.type === 'villager') return 0;
+    if (isWorkerType(u.type)) return 0;
     const def = UNIT_TYPES[u.type];
     let upkeep = def && typeof def.ironUpkeep === 'number' ? def.ironUpkeep : TROOP_IRON_UPKEEP;
     // Mongolia: each Cavalry costs 5 less Iron per minute (10 -> 5)
@@ -688,6 +713,12 @@ window.AOE_GAME_SIM = (function () {
         if (t === TERRAIN.MOUNTAIN || t === TERRAIN.RIVER || t === TERRAIN.SWAMP_WATER) {
           return { ok: false, reason: tr('err_blocked_terrain') };
         }
+        if (world.goldTileIndex && world.goldTileIndex[y * world.width + x] >= 0) {
+          const gm = world.goldMines[world.goldTileIndex[y * world.width + x]];
+          if (gm && gm.goldRemaining > 0) {
+            return { ok: false, reason: tr('err_blocked_gold') };
+          }
+        }
       }
     }
 
@@ -1001,10 +1032,76 @@ window.AOE_GAME_SIM = (function () {
     return false;
   }
 
+  function getGoldMineById(sim, id) {
+    if (!sim || !sim.world || !sim.world.goldMines || !id) return null;
+    for (let i = 0; i < sim.world.goldMines.length; i++) {
+      if (sim.world.goldMines[i].id === id) return sim.world.goldMines[i];
+    }
+    return null;
+  }
+
+  function findNearestGoldMine(sim, fromX, fromY) {
+    const mines = sim && sim.world && sim.world.goldMines;
+    if (!mines || mines.length === 0) return null;
+    let best = null;
+    let bestD2 = Infinity;
+    for (let i = 0; i < mines.length; i++) {
+      const gm = mines[i];
+      if (!gm || gm.goldRemaining <= 0) continue;
+      const d2 = (gm.x - fromX) ** 2 + (gm.y - fromY) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = gm;
+      }
+    }
+    return best;
+  }
+
+  function hasActiveGoldMine(sim) {
+    const mines = sim && sim.world && sim.world.goldMines;
+    if (!mines) return false;
+    for (let i = 0; i < mines.length; i++) {
+      if (mines[i] && mines[i].goldRemaining > 0) return true;
+    }
+    return false;
+  }
+
+  function findNearestGoldDropoff(sim, slot, fromX, fromY) {
+    let best = null;
+    let bestD2 = Infinity;
+    for (const b of sim.buildings) {
+      if (b.ownerSlot !== slot || b.underConstruction || b.relocating) continue;
+      if (b.type !== 'base' && b.type !== 'gold_mine') continue;
+      const d2 = (b.x - fromX) ** 2 + (b.y - fromY) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  function clearGoldMineTiles(sim, gm) {
+    if (!sim || !sim.world || !gm) return;
+    const { width, goldTileIndex } = sim.world;
+    if (!goldTileIndex) return;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const tx = gm.tx + dx;
+        const ty = gm.ty + dy;
+        const idx = ty * width + tx;
+        if (goldTileIndex[idx] === gm.index) {
+          goldTileIndex[idx] = -1;
+          markTileDirty(sim, tx, ty);
+        }
+      }
+    }
+  }
+
   function selectUnit(sim, unitId) {
     if (sim.selectedUnitId && sim.selectedUnitId !== unitId) {
       const prev = getUnitById(sim, sim.selectedUnitId);
-      if (prev && prev.type === 'villager') prev.paused = false;
+      if (prev && isWorkerType(prev.type)) prev.paused = false;
     }
     sim.selectedBuildingId = null;
     sim.selectedSquadUnitIds = [];
@@ -1016,8 +1113,8 @@ window.AOE_GAME_SIM = (function () {
       return null;
     }
     sim.selectedUnitId = u.id;
-    // Local player's villagers pause what they are doing until the player clicks off
-    if (u.type === 'villager' && u.ownerSlot === sim.localSlot) {
+    // Local player's villagers & miners pause what they are doing until the player clicks off
+    if (isWorkerType(u.type) && u.ownerSlot === sim.localSlot) {
       u.paused = true;
     }
     return u;
@@ -1034,7 +1131,7 @@ window.AOE_GAME_SIM = (function () {
   function deselectAll(sim) {
     if (sim.selectedUnitId) {
       const u = getUnitById(sim, sim.selectedUnitId);
-      if (u && u.type === 'villager') {
+      if (u && isWorkerType(u.type)) {
         u.paused = false;
       }
     }
@@ -1096,7 +1193,7 @@ window.AOE_GAME_SIM = (function () {
     if (ids.length === 0 && sim.selectedUnitId) {
       const u = getUnitById(sim, sim.selectedUnitId);
       if (u && u.ownerSlot === localSlot) {
-        if (u.type === 'villager') u.paused = false;
+        if (isWorkerType(u.type)) u.paused = false;
         ids = [u.id];
         sim.selectedUnitId = null;
       }
@@ -1161,6 +1258,8 @@ window.AOE_GAME_SIM = (function () {
 
       if (u.type === 'villager') {
         if (commandVillagerMove(sim, u.id, destX, destY)) movedAny = true;
+      } else if (u.type === 'miner') {
+        if (commandMinerMove(sim, u.id, destX, destY)) movedAny = true;
       } else {
         if (commandUnitMove(sim, u.id, destX, destY, mode)) movedAny = true;
       }
@@ -1182,6 +1281,8 @@ window.AOE_GAME_SIM = (function () {
       if (!u || u.ownerSlot !== localSlot) continue;
       if (u.type === 'villager') {
         assignVillagerTask(sim, u.id, 'stop');
+      } else if (u.type === 'miner') {
+        assignMinerTask(sim, u.id, 'stop');
       } else {
         stopMilitaryUnit(sim, u.id);
       }
@@ -1189,10 +1290,14 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function refundPendingTraining(sim, unit) {
+    const p = getPlayerBySlot(sim, unit.ownerSlot);
     if (unit.trainIronPaid > 0) {
-      const p = getPlayerBySlot(sim, unit.ownerSlot);
       if (p) p.resources.iron += unit.trainIronPaid;
       unit.trainIronPaid = 0;
+    }
+    if (unit.trainGoldPaid > 0) {
+      if (p) p.resources.gold += unit.trainGoldPaid;
+      unit.trainGoldPaid = 0;
     }
   }
 
@@ -1302,15 +1407,22 @@ window.AOE_GAME_SIM = (function () {
         }
       }
 
-      // Refund any previously queued training iron before checking/deducting new cost
+      // Refund any previously queued training iron/gold before checking/deducting new cost
       refundPendingTraining(sim, v);
-      if (player.resources.iron < targetDef.ironCost) {
-        return { ok: false, reason: `Need ${targetDef.ironCost} Iron` };
+      const reqIron = targetDef.ironCost || 0;
+      const reqGold = targetDef.goldCost || 0;
+      if (player.resources.iron < reqIron) {
+        return { ok: false, reason: tr('err_need_iron', { n: reqIron }) };
+      }
+      if (player.resources.gold < reqGold) {
+        return { ok: false, reason: tr('err_need_gold', { n: reqGold }) };
       }
 
-      player.resources.iron -= targetDef.ironCost;
+      player.resources.iron -= reqIron;
+      player.resources.gold -= reqGold;
       clearVillagerBuilderRole(sim, v);
-      v.trainIronPaid = targetDef.ironCost;
+      v.trainIronPaid = reqIron;
+      v.trainGoldPaid = reqGold;
       v.assignedTask = task;
       v.targetTile = null;
       v.targetBuildingId = building.id;
@@ -1353,12 +1465,62 @@ window.AOE_GAME_SIM = (function () {
     return true;
   }
 
+  // Miner task & explicit Go-to-location commands
+  function assignMinerTask(sim, unitId, task) {
+    const m = getUnitById(sim, unitId);
+    if (!m || m.type !== 'miner') return { ok: false, reason: 'Invalid miner' };
+
+    if (task === 'stop') {
+      m.assignedTask = null;
+      m.targetGoldMineId = null;
+      m.moveDest = null;
+      m.gatherTimer = 0;
+      m.state = m.carrying ? 'returning_gold' : 'idle';
+      m.paused = false;
+      if (sim.selectedUnitId === m.id) sim.selectedUnitId = null;
+      return { ok: true };
+    }
+
+    if (task === 'mine_gold') {
+      const gm = findNearestGoldMine(sim, m.x, m.y);
+      if (!gm) return { ok: false, reason: tr('no_gold_left') };
+      m.assignedTask = 'mine_gold';
+      m.targetGoldMineId = gm.id;
+      m.moveDest = null;
+      m.gatherTimer = 0;
+      m.paused = false;
+      m.state = m.carrying ? 'returning_gold' : 'moving_to_gold';
+      if (sim.selectedUnitId === m.id) sim.selectedUnitId = null;
+      return { ok: true };
+    }
+
+    return { ok: false, reason: 'Unknown task' };
+  }
+
+  function commandMinerMove(sim, unitId, wx, wy) {
+    const m = getUnitById(sim, unitId);
+    if (!m || m.type !== 'miner') return false;
+    if (isImpassable(sim.world, wx, wy)) return false;
+
+    m.assignedTask = null;
+    m.targetGoldMineId = null;
+    m.gatherTimer = 0;
+    m.moveDest = {
+      x: Math.max(0.5, Math.min(sim.world.width - 0.5, wx)),
+      y: Math.max(0.5, Math.min(sim.world.height - 0.5, wy)),
+    };
+    m.state = 'moving';
+    m.paused = false;
+    if (sim.selectedUnitId === m.id) sim.selectedUnitId = null;
+    return true;
+  }
+
   // Military unit orders
   // mode === 'go': Move toward destination, attacking any enemy troop, villager, or building seen along the way
   // mode === 'attack': Ignore all enemies along the way until reaching the destination
   function commandUnitMove(sim, unitId, wx, wy, mode = 'go') {
     const u = getUnitById(sim, unitId);
-    if (!u || u.type === 'villager') return false;
+    if (!u || isWorkerType(u.type)) return false;
     if (isImpassable(sim.world, wx, wy)) return false;
     u.moveDest = {
       x: Math.max(0.5, Math.min(sim.world.width - 0.5, wx)),
@@ -1374,7 +1536,7 @@ window.AOE_GAME_SIM = (function () {
   function commandUnitAttackUnit(sim, unitId, targetUnitId) {
     const u = getUnitById(sim, unitId);
     const t = getUnitById(sim, targetUnitId);
-    if (!u || !t || u.type === 'villager' || arePlayersAllied(sim, u.ownerSlot, t.ownerSlot)) return false;
+    if (!u || !t || isWorkerType(u.type) || arePlayersAllied(sim, u.ownerSlot, t.ownerSlot)) return false;
     u.attackTargetUnitId = t.id;
     u.attackTargetBuildingId = null;
     u.moveDest = null;
@@ -1385,7 +1547,7 @@ window.AOE_GAME_SIM = (function () {
   function commandUnitAttackBuilding(sim, unitId, targetBuildingId) {
     const u = getUnitById(sim, unitId);
     const b = getBuildingById(sim, targetBuildingId);
-    if (!u || !b || u.type === 'villager' || arePlayersAllied(sim, u.ownerSlot, b.ownerSlot)) return false;
+    if (!u || !b || isWorkerType(u.type) || arePlayersAllied(sim, u.ownerSlot, b.ownerSlot)) return false;
     u.attackTargetBuildingId = b.id;
     u.attackTargetUnitId = null;
     u.moveDest = null;
@@ -1395,7 +1557,7 @@ window.AOE_GAME_SIM = (function () {
 
   function commandUnitAttackNearestEnemy(sim, unitId) {
     const u = getUnitById(sim, unitId);
-    if (!u || u.type === 'villager') return false;
+    if (!u || isWorkerType(u.type)) return false;
     const nearest = findNearestEnemyTarget(sim, u.ownerSlot, u.x, u.y, Infinity);
     if (!nearest) return false;
     if (nearest.kind === 'unit') {
@@ -1406,7 +1568,7 @@ window.AOE_GAME_SIM = (function () {
 
   function stopMilitaryUnit(sim, unitId) {
     const u = getUnitById(sim, unitId);
-    if (!u || u.type === 'villager') return false;
+    if (!u || isWorkerType(u.type)) return false;
     u.moveDest = null;
     u.attackTargetUnitId = null;
     u.attackTargetBuildingId = null;
@@ -1630,11 +1792,11 @@ window.AOE_GAME_SIM = (function () {
   function getCounterBonusDamage(attackerType, targetUnitType) {
     if (attackerType === 'chariot') {
       if (targetUnitType === 'melee' || targetUnitType === 'spartan') return 12;
-      if (targetUnitType === 'villager') return 5;
+      if (isWorkerType(targetUnitType)) return 5;
     }
     if (
       (attackerType === 'cavalry' || attackerType === 'knight' || attackerType === 'elephant_rider') &&
-      (targetUnitType === 'melee' || targetUnitType === 'spartan' || targetUnitType === 'villager')
+      (targetUnitType === 'melee' || targetUnitType === 'spartan' || isWorkerType(targetUnitType))
     ) {
       return 5;
     }
@@ -1680,7 +1842,7 @@ window.AOE_GAME_SIM = (function () {
       atkType === 'priest' &&
       atkSlot &&
       arePlayersEnemies(sim, atkSlot, targetUnit.ownerSlot) &&
-      targetUnit.type !== 'villager' &&
+      !isWorkerType(targetUnit.type) &&
       getPlayerSocietyId(sim, atkSlot) === 'persia'
     ) {
       if (!targetUnit.priestMarks) targetUnit.priestMarks = {};
@@ -1690,7 +1852,7 @@ window.AOE_GAME_SIM = (function () {
     // Idle military units retaliate when struck by an enemy
     if (
       targetUnit.hp > 0 &&
-      targetUnit.type !== 'villager' &&
+      !isWorkerType(targetUnit.type) &&
       targetUnit.state === 'idle' &&
       attacker &&
       arePlayersEnemies(sim, attacker.ownerSlot, targetUnit.ownerSlot)
@@ -1761,7 +1923,7 @@ window.AOE_GAME_SIM = (function () {
       }
 
       // 2. Military Troop Iron Upkeep (per-unit upkeep including society bonuses/special troops)
-      const troops = sim.units.filter((u) => u.ownerSlot === p.slot && u.type !== 'villager' && u.hp > 0);
+      const troops = sim.units.filter((u) => u.ownerSlot === p.slot && !isWorkerType(u.type) && u.hp > 0);
       if (troops.length > 0) {
         const ironNeeded = troops.reduce((sum, u) => sum + getUnitIronUpkeep(sim, u), 0);
         if (p.resources.iron >= ironNeeded) {
@@ -1836,7 +1998,7 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function tryConvertSlainTroop(sim, u) {
-    if (u.type === 'villager' || !u.priestMarks) return false;
+    if (isWorkerType(u.type) || !u.priestMarks) return false;
     let bestSlot = null;
     let bestTime = -1;
     for (const [slotStr, markTime] of Object.entries(u.priestMarks)) {
@@ -1897,7 +2059,7 @@ window.AOE_GAME_SIM = (function () {
       if (u.hp <= 0) {
         // Egypt perk: slain troops stay alive 2 extra seconds as Mummies
         if (
-          u.type !== 'villager' &&
+          !isWorkerType(u.type) &&
           !u.undead &&
           !u.undeadExpired &&
           getPlayerSocietyId(sim, u.ownerSlot) === 'egypt'
@@ -2214,14 +2376,18 @@ window.AOE_GAME_SIM = (function () {
       if (u.attackAnimTimer > 0) u.attackAnimTimer = Math.max(0, u.attackAnimTimer - clampedDt);
       if (u.hitFlashTimer > 0) u.hitFlashTimer = Math.max(0, u.hitFlashTimer - clampedDt);
 
-      // Selected villagers stay paused in place until the player clicks off
-      if (u.type === 'villager' && u.paused) continue;
+      // Selected villagers & miners stay paused in place until the player clicks off
+      if (isWorkerType(u.type) && u.paused) continue;
 
       const player = getPlayerBySlot(sim, u.ownerSlot);
       if (!player) continue;
 
       if (u.type === 'villager') {
         const res = updateVillager(sim, u, player, clampedDt);
+        if (res.worldDirty) worldDirty = true;
+        if (res.hudDirty) hudDirty = true;
+      } else if (u.type === 'miner') {
+        const res = updateMiner(sim, u, player, clampedDt);
         if (res.worldDirty) worldDirty = true;
         if (res.hudDirty) hudDirty = true;
       } else {
@@ -2658,7 +2824,7 @@ window.AOE_GAME_SIM = (function () {
         const def = UNIT_TYPES[newType];
         const soc = getPlayerSocietyId(sim, v.ownerSlot);
 
-        // Transform villager into trained military troop!
+        // Transform villager into trained troop or Miner!
         v.type = newType;
         v.isMountedArcher = newType === 'archer' && soc === 'mongolia';
         v.label = v.isMountedArcher ? 'Mounted Archer' : def.name;
@@ -2667,11 +2833,23 @@ window.AOE_GAME_SIM = (function () {
         v.popCost = def.popCost;
         v.assignedTask = null;
         v.targetBuildingId = null;
+        v.targetGoldMineId = null;
         v.trainTimer = 0;
         v.trainDuration = 0;
         v.trainIronPaid = 0;
+        v.trainGoldPaid = 0;
         v.state = 'idle';
         v.paused = false;
+
+        // Newly trained Miners immediately seek the nearest active Gold Mountain!
+        if (newType === 'miner') {
+          const gm = findNearestGoldMine(sim, v.x, v.y);
+          if (gm) {
+            v.assignedTask = 'mine_gold';
+            v.targetGoldMineId = gm.id;
+            v.state = 'moving_to_gold';
+          }
+        }
 
         sim.floatingTexts.push({
           x: b.x,
@@ -2686,6 +2864,129 @@ window.AOE_GAME_SIM = (function () {
         }
         hudDirty = true;
       }
+    }
+
+    return { worldDirty, hudDirty };
+  }
+
+  function updateMiner(sim, m, player, dt) {
+    const world = sim.world;
+    let worldDirty = false;
+    let hudDirty = false;
+
+    if (m.state === 'moving' && m.moveDest) {
+      const arrived = moveUnitToward(sim, world, m, m.moveDest.x, m.moveDest.y, dt);
+      if (arrived) {
+        m.moveDest = null;
+        m.state = 'idle';
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (m.state === 'moving_to_gold') {
+      let gm = getGoldMineById(sim, m.targetGoldMineId);
+      if (!gm || gm.goldRemaining <= 0) {
+        gm = findNearestGoldMine(sim, m.x, m.y);
+        if (!gm) {
+          m.assignedTask = null;
+          m.targetGoldMineId = null;
+          m.state = 'idle';
+          return { worldDirty, hudDirty };
+        }
+        m.targetGoldMineId = gm.id;
+      }
+
+      if (Math.hypot(gm.x - m.x, gm.y - m.y) <= gm.radius + 0.85) {
+        m.state = 'mining_gold';
+        m.gatherTimer = 0;
+        m.workTimer = 0;
+        m.facing = gm.x >= m.x ? 1 : -1;
+      } else {
+        moveUnitToward(sim, world, m, gm.x, gm.y, dt);
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (m.state === 'mining_gold') {
+      const gm = getGoldMineById(sim, m.targetGoldMineId);
+      if (!gm || gm.goldRemaining <= 0) {
+        m.gatherTimer = 0;
+        m.targetGoldMineId = null;
+        m.state = m.assignedTask === 'mine_gold' ? 'moving_to_gold' : 'idle';
+        return { worldDirty, hudDirty };
+      }
+
+      m.facing = gm.x >= m.x ? 1 : -1;
+      m.gatherTimer += dt;
+      m.workTimer = (m.workTimer || 0) + dt;
+      if (m.workTimer >= 0.85) {
+        m.workTimer = 0;
+        pushVisualEvent(sim, { kind: 'chips', x: gm.x, y: gm.y, color: '#f6e05e' });
+      }
+      if (m.gatherTimer >= GOLD_MINE_DURATION) {
+        const extracted = Math.min(GOLD_PER_TRIP, gm.goldRemaining);
+        gm.goldRemaining = Math.max(0, gm.goldRemaining - extracted);
+        m.gatherTimer = 0;
+        m.carrying = { type: 'gold', amount: extracted };
+        pushVisualEvent(sim, { kind: 'chips', x: gm.x, y: gm.y, color: '#fde047' });
+        if (gm.goldRemaining <= 0) {
+          clearGoldMineTiles(sim, gm);
+          sim.floatingTexts.push({
+            x: gm.x,
+            y: gm.y - 1.2,
+            text: tr('ft_gold_depleted'),
+            color: '#f6e05e',
+            age: 0,
+            duration: 1.8,
+          });
+          worldDirty = true;
+        }
+        m.state = 'returning_gold';
+        hudDirty = true;
+      }
+      return { worldDirty, hudDirty };
+    }
+
+    if (m.state === 'returning_gold') {
+      const dropoff = findNearestGoldDropoff(sim, m.ownerSlot, m.x, m.y);
+      if (!dropoff) {
+        m.state = 'idle';
+        return { worldDirty, hudDirty };
+      }
+      if (Math.hypot(dropoff.x - m.x, dropoff.y - m.y) <= dropoff.radius + 0.95) {
+        if (m.carrying && m.carrying.amount > 0) {
+          player.resources.gold += m.carrying.amount;
+          sim.floatingTexts.push({
+            x: dropoff.x,
+            y: dropoff.y - dropoff.radius - 0.5,
+            text: tr('ft_plus_gold', { n: m.carrying.amount }),
+            color: '#f6e05e',
+            age: 0,
+            duration: 1.5,
+          });
+          m.carrying = null;
+          hudDirty = true;
+        }
+        if (m.assignedTask === 'mine_gold') {
+          let gm = getGoldMineById(sim, m.targetGoldMineId);
+          if (!gm || gm.goldRemaining <= 0) {
+            gm = findNearestGoldMine(sim, m.x, m.y);
+          }
+          if (gm) {
+            m.targetGoldMineId = gm.id;
+            m.state = 'moving_to_gold';
+          } else {
+            m.assignedTask = null;
+            m.targetGoldMineId = null;
+            m.state = 'idle';
+          }
+        } else {
+          m.state = 'idle';
+        }
+      } else {
+        moveUnitToward(sim, world, m, dropoff.x, dropoff.y, dt);
+      }
+      return { worldDirty, hudDirty };
     }
 
     return { worldDirty, hudDirty };
@@ -2823,6 +3124,18 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function getUnitStatusText(u, sim) {
+    if (u.type === 'miner') {
+      const prefix = u.paused ? tr('st_paused_prefix') : '';
+      if (u.state === 'moving') return `${prefix}${tr('st_walking')}`;
+      if (u.state === 'moving_to_gold') return `${prefix}${tr('st_to_gold')}`;
+      if (u.state === 'mining_gold') {
+        const pct = Math.round((u.gatherTimer / GOLD_MINE_DURATION) * 100);
+        return `${prefix}${tr('st_mining_gold', { pct })}`;
+      }
+      if (u.state === 'returning_gold') return `${prefix}${tr('st_returning_gold')}`;
+      return `${prefix}${tr('idle')}`;
+    }
+
     if (u.type !== 'villager') {
       if (u.undead) return tr('st_mummy', { sec: Math.max(0, u.undeadTimer).toFixed(1) });
       if (u.state === 'attacking') return tr('st_combat');
@@ -2915,9 +3228,15 @@ window.AOE_GAME_SIM = (function () {
         return assignVillagerTask(sim, v.id, data.task);
       }
 
+      case 'assign_miner': {
+        const m = getUnitById(sim, data.unitId);
+        if (!m || m.ownerSlot !== senderSlot || m.type !== 'miner') return { ok: false };
+        return assignMinerTask(sim, m.id, data.task);
+      }
+
       case 'pause_villager': {
         const v = getUnitById(sim, data.unitId);
-        if (!v || v.ownerSlot !== senderSlot || v.type !== 'villager') return { ok: false };
+        if (!v || v.ownerSlot !== senderSlot || !isWorkerType(v.type)) return { ok: false };
         v.paused = Boolean(data.paused);
         return { ok: true };
       }
@@ -2928,27 +3247,33 @@ window.AOE_GAME_SIM = (function () {
         return { ok: commandVillagerMove(sim, v.id, Number(data.x), Number(data.y)) };
       }
 
+      case 'move_miner': {
+        const m = getUnitById(sim, data.unitId);
+        if (!m || m.ownerSlot !== senderSlot || m.type !== 'miner') return { ok: false };
+        return { ok: commandMinerMove(sim, m.id, Number(data.x), Number(data.y)) };
+      }
+
       case 'move_unit': {
         const u = getUnitById(sim, data.unitId);
-        if (!u || u.ownerSlot !== senderSlot || u.type === 'villager') return { ok: false };
+        if (!u || u.ownerSlot !== senderSlot || isWorkerType(u.type)) return { ok: false };
         return { ok: commandUnitMove(sim, u.id, Number(data.x), Number(data.y), data.mode || 'go') };
       }
 
       case 'attack_unit': {
         const u = getUnitById(sim, data.unitId);
-        if (!u || u.ownerSlot !== senderSlot || u.type === 'villager') return { ok: false };
+        if (!u || u.ownerSlot !== senderSlot || isWorkerType(u.type)) return { ok: false };
         return { ok: commandUnitAttackUnit(sim, u.id, data.targetUnitId) };
       }
 
       case 'attack_building': {
         const u = getUnitById(sim, data.unitId);
-        if (!u || u.ownerSlot !== senderSlot || u.type === 'villager') return { ok: false };
+        if (!u || u.ownerSlot !== senderSlot || isWorkerType(u.type)) return { ok: false };
         return { ok: commandUnitAttackBuilding(sim, u.id, data.targetBuildingId) };
       }
 
       case 'stop_unit': {
         const u = getUnitById(sim, data.unitId);
-        if (!u || u.ownerSlot !== senderSlot || u.type === 'villager') return { ok: false };
+        if (!u || u.ownerSlot !== senderSlot || isWorkerType(u.type)) return { ok: false };
         return { ok: stopMilitaryUnit(sim, u.id) };
       }
 
@@ -2965,6 +3290,7 @@ window.AOE_GAME_SIM = (function () {
           const u = getUnitById(sim, id);
           if (!u || u.ownerSlot !== senderSlot) continue;
           if (u.type === 'villager') assignVillagerTask(sim, u.id, 'stop');
+          else if (u.type === 'miner') assignMinerTask(sim, u.id, 'stop');
           else stopMilitaryUnit(sim, u.id);
         }
         return { ok: true };
@@ -3041,6 +3367,21 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
+    const goldMines = world.goldMines || [];
+    if (!sim._lastSentGold || sim._lastSentGold.length !== goldMines.length) {
+      sim._lastSentGold = goldMines.map((g) => g.goldRemaining);
+    }
+    const goldDiffs = [];
+    for (let i = 0; i < goldMines.length; i++) {
+      const cur = goldMines[i].goldRemaining;
+      if (fullWorld) {
+        if (cur !== goldMines[i].maxGold) goldDiffs.push(i, cur);
+      } else if (cur !== sim._lastSentGold[i]) {
+        sim._lastSentGold[i] = cur;
+        goldDiffs.push(i, cur);
+      }
+    }
+
     sim._snapshotSeq = (sim._snapshotSeq || 0) + 1;
     const r2 = (n) => Math.round(n * 100) / 100;
     const snap = {
@@ -3054,6 +3395,7 @@ window.AOE_GAME_SIM = (function () {
         s: pl.slot,
         w: pl.resources.wood,
         i: pl.resources.iron,
+        g: pl.resources.gold || 0,
         f: pl.resources.food,
         el: pl.eliminated ? 1 : 0,
       })),
@@ -3098,7 +3440,7 @@ window.AOE_GAME_SIM = (function () {
         if (u.assignedTask) o.at = u.assignedTask;
         if (u.targetBuildingId) o.tb = u.targetBuildingId;
         if (u.carrying) o.c = u.carrying.type;
-        if (u.state === 'gathering' && u.gatherTimer) o.gt = r2(u.gatherTimer);
+        if ((u.state === 'gathering' || u.state === 'mining_gold') && u.gatherTimer) o.gt = r2(u.gatherTimer);
         if (u.state === 'working_farm' && u.workTimer) o.wt = r2(u.workTimer);
         if (u.state === 'training' && u.trainTimer) {
           o.tt = r2(u.trainTimer);
@@ -3125,6 +3467,7 @@ window.AOE_GAME_SIM = (function () {
     };
     if (treeDiffs.length > 0) snap.td = treeDiffs;
     if (bushDiffs.length > 0) snap.bd = bushDiffs;
+    if (goldDiffs.length > 0) snap.gm = goldDiffs;
     return snap;
   }
 
@@ -3147,6 +3490,7 @@ window.AOE_GAME_SIM = (function () {
         if (!pl) continue;
         pl.resources.wood = ps.w;
         pl.resources.iron = ps.i;
+        pl.resources.gold = ps.g || 0;
         pl.resources.food = ps.f;
         pl.eliminated = Boolean(ps.el);
       }
@@ -3168,6 +3512,18 @@ window.AOE_GAME_SIM = (function () {
         const idx = snap.bd[i];
         world.bushes[idx] = snap.bd[i + 1];
         markTileDirty(sim, idx % world.width, Math.floor(idx / world.width));
+      }
+      worldDirty = true;
+    }
+    if (Array.isArray(snap.gm) && snap.gm.length > 0 && world.goldMines) {
+      for (let i = 0; i < snap.gm.length; i += 2) {
+        const gmIdx = snap.gm[i];
+        const rem = snap.gm[i + 1];
+        const gm = world.goldMines[gmIdx];
+        if (gm) {
+          gm.goldRemaining = rem;
+          if (rem <= 0) clearGoldMineTiles(sim, gm);
+        }
       }
       worldDirty = true;
     }
@@ -3283,6 +3639,8 @@ window.AOE_GAME_SIM = (function () {
   return {
     GATHER_DURATION,
     YIELD_PER_HARVEST,
+    GOLD_MINE_DURATION,
+    GOLD_PER_TRIP,
     BASE_VILLAGER_SPAWN_TIME,
     BUILDING_CONSTRUCTION_TIME,
     BUILDING_RELOCATE_TIME,
@@ -3323,6 +3681,9 @@ window.AOE_GAME_SIM = (function () {
     countAvailableBuilderVillagers,
     queueVillagerAtBase,
     hasNearbyResource,
+    findNearestGoldMine,
+    hasActiveGoldMine,
+    isWorkerType,
     selectUnit,
     selectBuilding,
     deselectAll,
@@ -3337,6 +3698,8 @@ window.AOE_GAME_SIM = (function () {
     getTowerEffectiveRange,
     assignVillagerTask,
     commandVillagerMove,
+    assignMinerTask,
+    commandMinerMove,
     commandUnitMove,
     commandUnitAttackUnit,
     commandUnitAttackBuilding,

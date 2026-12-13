@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=39" />
+  <link rel="stylesheet" href="css/styles.css?v=41" />
 </head>
 <body>
   <div class="bg-backdrop" aria-hidden="true"></div>
@@ -359,12 +359,19 @@
         </svg>
         <span class="res-value" id="res-wood">0</span>
       </div>
-      <div class="res-item" title="Iron (Mines · Troops cost 10 Iron / min)">
+      <div class="res-item" title="Iron (Iron Mines · Troops cost 10+ Iron / min)">
         <svg class="res-icon" viewBox="0 0 20 20" aria-hidden="true">
           <polygon points="4,14 6.5,6.5 13.5,6.5 16,14" fill="#94a3b8" stroke="#e2e8f0" stroke-width="1.2" stroke-linejoin="round"/>
           <polygon points="6.5,6.5 13.5,6.5 12,10 8,10" fill="#cbd5e1"/>
         </svg>
         <span class="res-value" id="res-iron">0</span>
+      </div>
+      <div class="res-item" title="Gold (Mined from Gold Mountains · 20 Gold for advanced troops)">
+        <svg class="res-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <polygon points="3.5,14.5 6.5,6 13.5,6 16.5,14.5" fill="#eab308" stroke="#fef08a" stroke-width="1.2" stroke-linejoin="round"/>
+          <polygon points="6.5,6 13.5,6 12,9.8 8,9.8" fill="#fef08a"/>
+        </svg>
+        <span class="res-value" id="res-gold">0</span>
       </div>
       <div class="res-item" title="Food (Berries & Farms · Upkeep every 60s)">
         <svg class="res-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -540,6 +547,10 @@
           <span data-i18n="go">Go</span>
           <small data-i18n="move_to_loc">Move to location</small>
         </button>
+        <button type="button" class="vpop-btn hidden" id="vpop-mine-gold">
+          <span data-i18n="mine_gold">Mine Gold</span>
+          <small>+5 Gold · 3s</small>
+        </button>
         <button type="button" class="vpop-btn" id="vpop-chop">
           <span data-i18n="chop_trees">Chop Trees</span>
           <small>+5 Wood · 3s</small>
@@ -553,10 +564,14 @@
           <small>+5 Food / 20s</small>
         </button>
         <button type="button" class="vpop-btn" id="vpop-mine">
-          <span data-i18n="work_mine">Work Mine</span>
+          <span data-i18n="work_mine">Work Iron Mine</span>
           <small>+1 Iron / sec</small>
         </button>
-        <div class="vpop-divider" data-i18n="train_military">Train Military</div>
+        <div class="vpop-divider" id="vpop-train-divider" data-i18n="train_military">Train Units</div>
+        <button type="button" class="vpop-btn" id="vpop-train-miner">
+          <span data-i18n="train_miner">Train Miner</span>
+          <small>10s · Mines Gold</small>
+        </button>
         <button type="button" class="vpop-btn" id="vpop-train-melee">
           <span data-i18n="train_melee">Train Melee</span>
           <small>10 Iron · 10s</small>
@@ -567,27 +582,27 @@
         </button>
         <button type="button" class="vpop-btn" id="vpop-train-cavalry">
           <span data-i18n="train_cavalry">Train Cavalry</span>
-          <small>15 Iron · 2 Pop</small>
+          <small>15 Iron · 20 Gold · 2 Pop</small>
         </button>
         <button type="button" class="vpop-btn hidden" id="vpop-train-knight">
           <span data-i18n="train_knight">Train Knight</span>
-          <small>20 Iron · 20s · 2 Pop</small>
+          <small>20 Iron · 20 Gold · 20s</small>
         </button>
         <button type="button" class="vpop-btn hidden" id="vpop-train-chariot">
           <span data-i18n="train_chariot">Train Chariot</span>
-          <small>25 Iron · 30s · 3 Pop</small>
+          <small>25 Iron · 20 Gold · 30s</small>
         </button>
         <button type="button" class="vpop-btn hidden" id="vpop-train-spartan">
           <span data-i18n="train_spartan">Train Spartan</span>
-          <small>20 Iron · 30s · 2 Pop</small>
+          <small>20 Iron · 20 Gold · 30s</small>
         </button>
         <button type="button" class="vpop-btn hidden" id="vpop-train-elephant">
           <span data-i18n="train_elephant">Train Elephant</span>
-          <small>35 Iron · 40s · 5 Pop</small>
+          <small>35 Iron · 20 Gold · 40s</small>
         </button>
         <button type="button" class="vpop-btn hidden" id="vpop-train-priest">
           <span data-i18n="train_priest">Train Priest</span>
-          <small>25 Iron · 60s · 1 Pop</small>
+          <small>25 Iron · 20 Gold · 60s</small>
         </button>
         <button type="button" class="vpop-btn stop" id="vpop-stop">
           <span data-i18n="stop_task">Stop Task</span>
@@ -811,21 +826,21 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=40"></script>
-  <script src="js/audio.js?v=40"></script>
-  <script src="js/fullscreen.js?v=40"></script>
-  <script src="js/data.js?v=40"></script>
-  <script src="js/state.js?v=40"></script>
-  <script src="js/worldGen.js?v=40"></script>
-  <script src="js/aiController.js?v=40"></script>
-  <script src="js/gameSim.js?v=40"></script>
-  <script src="js/vendor/peerjs.min.js?v=40"></script>
-  <script src="js/multiplayer.js?v=40"></script>
-  <script src="js/renderSprites.js?v=40"></script>
-  <script src="js/renderFx.js?v=40"></script>
-  <script src="js/renderWorld.js?v=40"></script>
-  <script src="js/mapView.js?v=40"></script>
-  <script src="js/menu.js?v=40"></script>
-  <script src="js/auditHarness.js?v=40"></script>
+  <script src="js/i18n.js?v=41"></script>
+  <script src="js/audio.js?v=41"></script>
+  <script src="js/fullscreen.js?v=41"></script>
+  <script src="js/data.js?v=41"></script>
+  <script src="js/state.js?v=41"></script>
+  <script src="js/worldGen.js?v=41"></script>
+  <script src="js/aiController.js?v=41"></script>
+  <script src="js/gameSim.js?v=41"></script>
+  <script src="js/vendor/peerjs.min.js?v=41"></script>
+  <script src="js/multiplayer.js?v=41"></script>
+  <script src="js/renderSprites.js?v=41"></script>
+  <script src="js/renderFx.js?v=41"></script>
+  <script src="js/renderWorld.js?v=41"></script>
+  <script src="js/mapView.js?v=41"></script>
+  <script src="js/menu.js?v=41"></script>
+  <script src="js/auditHarness.js?v=41"></script>
 </body>
 </html>
