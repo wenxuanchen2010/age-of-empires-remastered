@@ -1309,6 +1309,30 @@ window.AOE_GAME_SIM = (function () {
     return inside;
   }
 
+  function selectSameTypeSquad(sim, anchorUnitId, ownerSlot) {
+    const anchor = getUnitById(sim, anchorUnitId);
+    if (!anchor || anchor.hp <= 0 || anchor.ownerSlot !== ownerSlot) return [];
+    const targetType = anchor.type;
+    const ax = anchor.x;
+    const ay = anchor.y;
+
+    deselectAll(sim);
+
+    const sameType = sim.units
+      .filter((u) => u.hp > 0 && u.ownerSlot === ownerSlot && u.type === targetType)
+      .sort((a, b) => {
+        if (a.id === anchorUnitId) return -1;
+        if (b.id === anchorUnitId) return 1;
+        return Math.hypot(a.x - ax, a.y - ay) - Math.hypot(b.x - ax, b.y - ay);
+      })
+      .slice(0, MAX_SQUAD_SIZE);
+
+    if (sameType.length === 0) return [];
+    sim.selectedSquadUnitIds = sameType.map((u) => u.id);
+    sim.activeSquadSlot = null;
+    return sameType;
+  }
+
   function assignSquad(sim, slotNumber) {
     if (slotNumber < 1 || slotNumber > 10) return false;
     pruneSquads(sim);
@@ -3891,6 +3915,7 @@ window.AOE_GAME_SIM = (function () {
     selectBuilding,
     deselectAll,
     selectUnitsInBox,
+    selectSameTypeSquad,
     assignSquad,
     recallSquad,
     disbandSquad,

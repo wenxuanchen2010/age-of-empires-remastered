@@ -306,6 +306,7 @@ window.AOE_I18N = (function () {
       // Floating Texts & Errors
       ft_squad_atk: 'Squad attacking dest.',
       ft_squad_go: 'Squad Go (fighting)',
+      ft_same_type_grouped: 'Grouped {n} {unit}',
       ft_unit_atk: 'Attacking dest.',
       ft_unit_go: 'Go (fighting)',
       ft_moving_here: 'Moving here',
@@ -689,6 +690,7 @@ window.AOE_I18N = (function () {
 
       ft_squad_atk: '编队直冲目标点',
       ft_squad_go: '编队警戒前进',
+      ft_same_type_grouped: '已同型编组 {n} 名{unit}',
       ft_unit_atk: '直冲目标点',
       ft_unit_go: '警戒前进',
       ft_moving_here: '正在前往此处',
@@ -1071,6 +1073,7 @@ window.AOE_I18N = (function () {
 
       ft_squad_atk: 'Escuadrón al destino',
       ft_squad_go: 'Escuadrón avanzando',
+      ft_same_type_grouped: 'Agrupados {n} {unit}',
       ft_unit_atk: 'Directo al destino',
       ft_unit_go: 'Avanzando (combate)',
       ft_moving_here: 'Moviéndose aquí',
@@ -1881,7 +1884,7 @@ window.AOE_I18N = (function () {
           <section class="rules-card">
             <h3>Squads (1–10) &amp; Hotkeys</h3>
             <ul class="rules-list">
-              <li><strong>Box Select:</strong> Hold <strong>Right-Click &amp; Drag</strong> to box up to <strong>10 units</strong>.</li>
+              <li><strong>Box Select &amp; Double-Click:</strong> Hold <strong>Right-Click &amp; Drag</strong> to box up to <strong>10 units</strong>, or <strong>Double-Click / Double-Tap</strong> any owned unit to instantly group up to <strong>10 nearby units of the same type</strong>.</li>
               <li><strong>Assign &amp; Recall:</strong> Press <span class="rules-kbd">1</span>–<span class="rules-kbd">9</span> or <span class="rules-kbd">0</span> (Squad 10) to save/recall, then move as 1 unit or click <strong>Disband</strong>.</li>
             </ul>
           </section>
@@ -2153,9 +2156,31 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.9.0',
+        version: 'v2.9.1',
         date: '2026-12-13',
         latest: true,
+        tag: { en: 'Unit Control QoL', zh: '编队操控升级', es: 'Control de Unidades' },
+        title: {
+          en: 'Double-Click Same-Type Auto-Squadding (Up to 10 Units)',
+          zh: '双击单位自动同兵种编组（最多 10 人）',
+          es: 'Doble Clic para Agrupar Hasta 10 Unidades del Mismo Tipo',
+        },
+        items: {
+          en: [
+            '<strong>Double-Click / Double-Tap Auto-Group</strong>: Double-clicking (or double-tapping on tablet) any owned unit instantly selects and groups up to <strong>10 nearest living units of the same type</strong> into an active Squad ready for <strong>Go / Attack / Stop / Disband</strong> or hotkey binding (<code>1–9, 0</code>).',
+          ],
+          zh: [
+            '<strong>双击自动同类型编组</strong>：左键双击（或平板双击）任意己方单位（村民、矿工或各类兵种），自动选取最近的最多 <strong>10 名同类型单位</strong>编成一队，立即弹出编队面板支持一键行军、强攻、停止、解散或绑定快捷键（<code>1–9, 0</code>）。',
+          ],
+          es: [
+            '<strong>Doble Clic / Doble Toque para Agrupar</strong>: Haz doble clic o doble toque en cualquier unidad propia para agrupar automáticamente hasta <strong>10 unidades cercanas del mismo tipo</strong> en un escuadrón listo para dar órdenes o asignar a teclas (<code>1–9, 0</code>).',
+          ],
+        },
+      },
+      {
+        version: 'v2.9.0',
+        date: '2026-12-13',
+        latest: false,
         tag: { en: 'Team Tribute & Balance', zh: '队友互助与战斗平衡', es: 'Tributo y Balance' },
         title: {
           en: 'Direct Allied Resource Tribute (0% Tax) & Global 50% Damage Balance',

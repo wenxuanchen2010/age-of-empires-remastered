@@ -345,6 +345,7 @@ window.AOE_MAP_VIEW = (function () {
   let boxSelectMode = false; // tablet toggle equivalent of right-click box-drag
   let movingVillagerId = null; // null | unit id waiting for a click-to-go/attack destination
   let movingSquadMode = false; // true when Squad Go/Attack button is awaiting map click destination
+  let lastOwnUnitClick = null; // { time, unitId, unitType, x, y } for double-click same-type squading
   let movingCommandMode = 'go'; // 'go' (attack anything seen on way) | 'attack' (ignore all until dest)
   let hoverWorld = { x: 0, y: 0, valid: false };
   let lastPointerType =
@@ -2260,6 +2261,50 @@ window.AOE_MAP_VIEW = (function () {
 
     const clickedOwnUnit = SIM.findUnitAtWorldPos(sim, tx, ty, mySlot, hitRadius);
     if (clickedOwnUnit) {
+      const nowMs = performance.now();
+      const isDoubleClick =
+        lastOwnUnitClick &&
+        nowMs - lastOwnUnitClick.time <= 420 &&
+        (lastOwnUnitClick.unitId === clickedOwnUnit.id ||
+          (lastOwnUnitClick.unitType === clickedOwnUnit.type &&
+            Math.hypot(e.clientX - lastOwnUnitClick.x, e.clientY - lastOwnUnitClick.y) <= 44));
+
+      if (isDoubleClick) {
+        lastOwnUnitClick = null;
+        unpausePrevIfGuest(null);
+        if (netMode === 'guest' && SIM.isWorkerType(clickedOwnUnit.type)) {
+          window.AOE_NET.sendCommand('pause_villager', { unitId: clickedOwnUnit.id, paused: false });
+        }
+        const grouped = SIM.selectSameTypeSquad(sim, clickedOwnUnit.id, mySlot);
+        hideAllPopups();
+        refreshSquadUI();
+        if (grouped.length > 0) {
+          if (window.AOE_AUDIO && window.AOE_AUDIO.play) {
+            window.AOE_AUDIO.play('click');
+          }
+          const mySocId = SIM.getPlayerSocietyId(sim, mySlot);
+          const uLabel = I18N
+            ? I18N.unitName(clickedOwnUnit.type, clickedOwnUnit.type === 'archer' && mySocId === 'mongolia')
+            : clickedOwnUnit.label;
+          sim.floatingTexts.push({
+            x: clickedOwnUnit.x,
+            y: clickedOwnUnit.y - 0.9,
+            text: t('ft_same_type_grouped', { n: grouped.length, unit: uLabel }),
+            color: '#f2d586',
+            age: 0,
+            duration: 1.5,
+          });
+        }
+        return;
+      }
+
+      lastOwnUnitClick = {
+        time: nowMs,
+        unitId: clickedOwnUnit.id,
+        unitType: clickedOwnUnit.type,
+        x: e.clientX,
+        y: e.clientY,
+      };
       unpausePrevIfGuest(clickedOwnUnit.id);
       SIM.selectUnit(sim, clickedOwnUnit.id);
       if (netMode === 'guest' && SIM.isWorkerType(clickedOwnUnit.type)) {
@@ -2274,6 +2319,8 @@ window.AOE_MAP_VIEW = (function () {
       }
       return;
     }
+
+    lastOwnUnitClick = null;
 
     const clickedAnyUnit = SIM.findUnitAtWorldPos(sim, tx, ty, null, hitRadius);
     if (clickedAnyUnit) {

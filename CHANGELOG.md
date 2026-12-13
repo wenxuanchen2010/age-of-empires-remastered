@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.9.1] - 2026-12-13
+### Added
+- **Double-Click / Double-Tap Same-Type Auto-Squadding (`js/gameSim.js`, `js/mapView.js`, `js/i18n.js`)**: Double-clicking (or double-tapping on touchscreens) any owned unit automatically groups up to **10 nearest living units of the exact same type** into an active Squad (`SIM.selectSameTypeSquad`), opening the Squad Command Panel immediately for `Go` / `Attack` / `Stop` / `Disband` or key binding (`1–9, 0`).
+
 ## [v2.9.0] - 2026-12-13
 ### Added
 - **Direct Allied Resource Tribute (`js/gameSim.js`, `js/mapView.js`, `index.html`, `css/styles.css`, `js/i18n.js`)**: In Team Mode (Singleplayer & 10-Player Multiplayer), players with living teammates get a left-side **Tribute (`送资源`)** button opening a scrollable drawer showing each ally's live resources and letting you send Wood, Iron, Gold, or Food directly (`10 / 25 / 50 / 100 / Half`, 0% tax) with floating base text, `send_tribute` P2P remote command sync, and live recipient toast notifications.
