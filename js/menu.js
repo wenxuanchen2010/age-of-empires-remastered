@@ -68,7 +68,10 @@
   const elLobbyMapType = document.getElementById('lobby-map-type');
   const elLobbyLaunchMeta = document.getElementById('lobby-launch-meta');
   const btnLobbyStart = document.getElementById('btn-lobby-start');
+  const btnLobbyReady = document.getElementById('btn-lobby-ready');
   const elLobbyWaitingPill = document.getElementById('lobby-waiting-pill');
+  const btnScanHosts = document.getElementById('btn-scan-hosts');
+  const elHostDiscoveryList = document.getElementById('host-discovery-list');
   const btnCopyCode = document.getElementById('btn-copy-code');
   const btnCopyLink = document.getElementById('btn-copy-link');
   const btnLeaveLobby = document.getElementById('btn-leave-lobby');
@@ -841,10 +844,53 @@
     }
     showJoinError('');
     elJoinModal.classList.remove('hidden');
+    scanForActiveHosts();
     if (elJoinCodeInput.value.trim()) {
       elJoinPlayerName.focus();
     } else {
       elJoinCodeInput.focus();
+    }
+  }
+
+  async function scanForActiveHosts() {
+    if (!NET || !elHostDiscoveryList || typeof NET.discoverLobbies !== 'function') return;
+    if (btnScanHosts) btnScanHosts.disabled = true;
+    elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(t('scanning_hosts'))}</div>`;
+    try {
+      const rooms = await NET.discoverLobbies();
+      if (!rooms || rooms.length === 0) {
+        elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(t('no_hosts_found'))}</div>`;
+        return;
+      }
+      elHostDiscoveryList.innerHTML = '';
+      rooms.forEach((room) => {
+        const item = document.createElement('div');
+        item.className = 'host-discovery-item';
+        const mapLabel = I18N ? I18N.mapTypeLabel(room.mapType) : room.mapType;
+        const statusTag = room.inGame ? t('host_status_ingame') : t('host_status_lobby');
+        const trTag = room.transport === 'ws' ? 'LAN/WS' : 'P2P';
+        item.innerHTML = `
+          <div class="host-item-info">
+            <div class="host-item-top">
+              <strong>${escapeHtml(room.hostName || 'Host')}</strong>
+              <span class="host-code-pill">${escapeHtml(room.code)}</span>
+              <span class="host-tag ${room.inGame ? 'ingame' : 'open'}">${escapeHtml(statusTag)}</span>
+            </div>
+            <div class="host-item-sub">${escapeHtml(mapLabel)} · ${room.humanCount || 1}/${room.playerCount || 4} · ${trTag}</div>
+          </div>
+          <button type="button" class="btn-ghost btn-join-host" data-code="${escapeHtml(room.code)}">${escapeHtml(t('join_now'))}</button>
+        `;
+        const btn = item.querySelector('.btn-join-host');
+        btn.addEventListener('click', () => {
+          elJoinCodeInput.value = room.code;
+          handleSubmitJoinCode();
+        });
+        elHostDiscoveryList.appendChild(item);
+      });
+    } catch (_) {
+      elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(t('no_hosts_found'))}</div>`;
+    } finally {
+      if (btnScanHosts) btnScanHosts.disabled = false;
     }
   }
 
@@ -1062,11 +1108,21 @@
 
       const roleBadge = row.querySelector('.role-badge');
       if (p.slot === mySlot) {
-        roleBadge.className = 'role-badge human';
-        roleBadge.textContent = p.isHost ? t('host') : t('you');
+        if (p.isHost) {
+          roleBadge.className = 'role-badge human';
+          roleBadge.textContent = t('host');
+        } else {
+          roleBadge.className = p.ready ? 'role-badge human ready-ok' : 'role-badge human ready-wait';
+          roleBadge.textContent = p.ready ? `${t('you')} · ✓` : `${t('you')} · …`;
+        }
       } else if (p.isHuman) {
-        roleBadge.className = p.isHost ? 'role-badge host' : 'role-badge guest';
-        roleBadge.textContent = p.isHost ? t('host') : t('human');
+        if (p.isHost) {
+          roleBadge.className = 'role-badge host';
+          roleBadge.textContent = t('host');
+        } else {
+          roleBadge.className = p.ready ? 'role-badge guest ready-ok' : 'role-badge guest ready-wait';
+          roleBadge.textContent = p.ready ? `${t('ready_short')}` : `${t('not_ready_short')}`;
+        }
       } else {
         roleBadge.className = 'role-badge ai';
         roleBadge.textContent = t('ai');
@@ -1231,11 +1287,38 @@
       mode: teamBadgeText,
     });
 
+    const allReady = lobby.allReady !== undefined ? Boolean(lobby.allReady) : true;
+    const readyCount = lobby.readyCount !== undefined ? lobby.readyCount : lobby.humanCount || 1;
+    const humanTotal = lobby.humanTotal !== undefined ? lobby.humanTotal : lobby.humanCount || 1;
+    const myPlayer = players.find((p) => p.slot === mySlot);
+    const myReady = Boolean(myPlayer && myPlayer.ready);
+
     btnLobbyStart.classList.toggle('hidden', !isHost);
+    if (btnLobbyReady) {
+      btnLobbyReady.classList.toggle('hidden', isHost);
+      btnLobbyReady.classList.toggle('is-ready', myReady);
+      btnLobbyReady.setAttribute('aria-pressed', String(myReady));
+      const iconEl = btnLobbyReady.querySelector('.ready-check-icon');
+      const labelEl = btnLobbyReady.querySelector('.ready-label');
+      if (iconEl) iconEl.textContent = myReady ? '☑' : '☐';
+      if (labelEl) labelEl.textContent = myReady ? t('ready_confirmed') : t('im_ready');
+    }
     elLobbyWaitingPill.classList.toggle('hidden', isHost);
-    btnLobbyStart.disabled = !isHost || totalEmpires < 2;
+    if (!isHost) {
+      elLobbyWaitingPill.textContent = myReady
+        ? allReady
+          ? t('waiting_for_host')
+          : t('waiting_other_ready', { r: readyCount, total: humanTotal })
+        : t('click_ready_hint');
+    }
+
+    btnLobbyStart.disabled = !isHost || totalEmpires < 2 || !allReady;
     if (isHost && totalEmpires < 2) {
       elLobbyLaunchMeta.innerHTML += t('lobby_need_second');
+    } else if (isHost && !allReady) {
+      elLobbyLaunchMeta.innerHTML += ` · <strong class="ready-gate-warn">${escapeHtml(
+        t('waiting_players_ready', { r: readyCount, total: humanTotal })
+      )}</strong>`;
     }
   }
 
@@ -1314,6 +1397,19 @@
         seed,
         roomCode: code,
       });
+    });
+  }
+
+  if (btnScanHosts) {
+    btnScanHosts.addEventListener('click', () => scanForActiveHosts());
+  }
+
+  if (btnLobbyReady) {
+    btnLobbyReady.addEventListener('click', () => {
+      if (!NET || !currentLobbyState || NET.isHost()) return;
+      const me = (currentLobbyState.players || []).find((p) => p.slot === NET.getMySlot());
+      const nextReady = !(me && me.ready);
+      NET.setReady(nextReady);
     });
   }
 

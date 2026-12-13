@@ -2761,16 +2761,18 @@ body.immersive-fs .app-shell {
   right: calc(14px + env(safe-area-inset-right, 0px));
 }
 
-@media (pointer: coarse), (max-width: 1220px) {
+@media (pointer: coarse), (max-width: 1280px) {
   .hud-meta-pills {
     display: none;
   }
 
-  .hud-top-left .audio-label {
+  .hud-top-left .audio-label,
+  .hud-top-left .fs-label {
     display: none;
   }
 
-  .hud-top-left .btn-audio {
+  .hud-top-left .btn-audio,
+  .hud-top-left .btn-fullscreen {
     min-width: 44px;
     padding: 0 10px;
   }
@@ -2994,4 +2996,274 @@ body.immersive-fs .app-shell {
   .villager-popup {
     width: min(258px, calc(100vw - 20px));
   }
+}
+
+/* Match Clock, Network Diagnostics Pill & Flight Recorder Modal */
+.res-clock {
+  padding-left: 8px;
+  border-left: 1px solid rgba(201, 162, 75, 0.32);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-net-diag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 162, 75, 0.42);
+  background: rgba(20, 17, 13, 0.85);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.btn-net-diag:hover {
+  border-color: var(--gold-bright);
+  background: rgba(42, 34, 24, 0.92);
+}
+
+.net-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.net-dot.ok {
+  background: #48bb78;
+  box-shadow: 0 0 6px rgba(72, 187, 120, 0.8);
+}
+
+.net-dot.warn {
+  background: #ecc94b;
+  box-shadow: 0 0 6px rgba(236, 201, 75, 0.8);
+}
+
+.net-dot.bad {
+  background: #f56565;
+  box-shadow: 0 0 6px rgba(245, 101, 101, 0.9);
+}
+
+.net-diag-card {
+  max-width: 680px;
+}
+
+#net-diag-modal,
+#exit-modal {
+  z-index: 80;
+}
+
+.net-diag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.net-diag-cell {
+  background: rgba(18, 15, 11, 0.9);
+  border: 1px solid var(--gold-border);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.net-diag-cell span {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.net-diag-cell strong {
+  font-size: 0.8rem;
+  color: var(--gold-bright);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.net-diag-log {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gold-border);
+  background: #0d0b08;
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  max-height: 240px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.net-diag-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Active Host Discovery Panel inside Join Modal */
+.host-discovery-box {
+  width: 100%;
+  margin: 8px 0 6px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gold-border);
+  background: rgba(16, 13, 10, 0.85);
+  text-align: left;
+}
+
+.host-discovery-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+.host-discovery-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+
+.btn-scan-hosts {
+  padding: 3px 9px;
+  font-size: 0.72rem;
+}
+
+.host-discovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.host-discovery-empty {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 8px 4px;
+}
+
+.host-discovery-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(201, 162, 75, 0.28);
+  background: rgba(31, 26, 20, 0.9);
+}
+
+.host-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.host-code-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(242, 213, 134, 0.16);
+  color: var(--gold-bright);
+}
+
+.host-tag {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.host-tag.open {
+  background: rgba(47, 133, 90, 0.3);
+  color: #9ae6b4;
+  border: 1px solid rgba(104, 211, 145, 0.45);
+}
+
+.host-tag.ingame {
+  background: rgba(43, 108, 176, 0.3);
+  color: #90cdf4;
+  border: 1px solid rgba(99, 179, 237, 0.45);
+}
+
+.host-item-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.btn-join-host {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  font-size: 0.74rem;
+  border-color: rgba(104, 211, 145, 0.5);
+  color: #9ae6b4;
+}
+
+/* Client "I'm Ready" Toggle Button & Ready Badges */
+.btn-ready {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(242, 213, 134, 0.65);
+  background: linear-gradient(180deg, rgba(201, 162, 75, 0.25) 0%, rgba(145, 112, 42, 0.3) 100%);
+  color: var(--gold-bright);
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-ready:hover {
+  border-color: var(--gold-bright);
+  transform: translateY(-1px);
+}
+
+.btn-ready.is-ready {
+  border-color: #68d391;
+  background: linear-gradient(180deg, rgba(47, 133, 90, 0.55) 0%, rgba(30, 88, 58, 0.7) 100%);
+  color: #e6ffef;
+  box-shadow: 0 0 14px rgba(72, 187, 120, 0.3);
+}
+
+.role-badge.ready-ok {
+  background: rgba(47, 133, 90, 0.35);
+  border-color: rgba(104, 211, 145, 0.6);
+  color: #9ae6b4;
+}
+
+.role-badge.ready-wait {
+  background: rgba(214, 158, 46, 0.2);
+  border-color: rgba(246, 224, 94, 0.5);
+  color: #fbd38d;
+}
+
+.ready-gate-warn {
+  color: #fbd38d;
 }

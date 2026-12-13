@@ -146,6 +146,7 @@ class Room:
                 "reservedName": None,
                 "customName": False,
                 "isHuman": False,
+                "ready": False,
                 "disconnectedInGame": False,
                 "societyId": soc,
                 "colorId": COLOR_IDS[idx % len(COLOR_IDS)],
@@ -164,7 +165,9 @@ class Room:
         self._swap_color_to_slot(1, host_color)
         s1 = self.slots[0]
         s1["isHuman"] = True
+        s1["ready"] = True
         s1["name"] = (host_name or "Player 1").strip()[:24] or "Player 1"
+        s1["reservedName"] = s1["name"]
         s1["customName"] = True
         s1["societyId"] = host_soc
         s1["client"] = host_client
@@ -270,6 +273,7 @@ class Room:
         slot_num = free["slot"]
         clean_name = (name or f"Player {slot_num}").strip()[:24] or f"Player {slot_num}"
         free["isHuman"] = True
+        free["ready"] = False
         free["disconnectedInGame"] = False
         free["name"] = clean_name
         free["reservedName"] = clean_name
@@ -313,22 +317,39 @@ class Room:
             next_host = next((x for x in self.slots if x["isHuman"] and x["client"] is not None), None)
             if next_host:
                 self.host_slot = next_host["slot"]
+                next_host["ready"] = True
                 host_left = False
 
         return {"empty": False, "hostLeft": host_left, "slot": slot_num}
+
+    def all_humans_ready(self) -> bool:
+        for s in self.slots:
+            if s["isHuman"] and s["slot"] != self.host_slot and not s.get("ready"):
+                return False
+        return True
 
     def serialize(self) -> dict:
         active_limit = self.player_count if self.fill_ai else max(self.max_human_slot(), 2)
         active_limit = max(self.max_human_slot(), min(MAX_PLAYERS, active_limit))
         players_out = []
+        ready_count = 0
+        human_total = 0
         for s in self.slots[:active_limit]:
             if not self.fill_ai and not s["isHuman"]:
                 continue
+            is_h = bool(s["isHuman"])
+            is_host_slot = s["slot"] == self.host_slot
+            is_rdy = True if (not is_h or is_host_slot) else bool(s.get("ready"))
+            if is_h:
+                human_total += 1
+                if is_rdy:
+                    ready_count += 1
             players_out.append({
                 "slot": s["slot"],
                 "name": s["name"],
-                "isHuman": s["isHuman"],
-                "isHost": s["slot"] == self.host_slot,
+                "isHuman": is_h,
+                "isHost": is_host_slot,
+                "ready": is_rdy,
                 "societyId": s["societyId"],
                 "colorId": s["colorId"],
                 "team": s["team"],
@@ -340,6 +361,9 @@ class Room:
             "inGame": self.in_game,
             "playerCount": self.player_count,
             "humanCount": self.human_count(),
+            "readyCount": ready_count,
+            "humanTotal": human_total,
+            "allReady": self.all_humans_ready(),
             "maxPlayers": MAX_PLAYERS,
             "worldSize": self.world_size,
             "mapType": self.map_type,
@@ -347,6 +371,21 @@ class Room:
             "fillAi": self.fill_ai,
             "teamMode": self.team_mode,
             "players": players_out,
+        }
+
+    def summary(self) -> dict:
+        host_slot_obj = self.slots[self.host_slot - 1]
+        return {
+            "code": self.code,
+            "hostName": host_slot_obj["name"],
+            "worldSize": self.world_size,
+            "mapType": self.map_type,
+            "humanCount": self.human_count(),
+            "playerCount": self.player_count,
+            "maxPlayers": MAX_PLAYERS,
+            "inGame": self.in_game,
+            "teamMode": self.team_mode,
+            "transport": "ws",
         }
 
     async def broadcast(self, msg: dict, exclude: Client | None = None, droppable: bool = False):
@@ -426,7 +465,14 @@ async def handle_ws_message(client: Client, msg: dict):
     mtype = msg.get("type")
 
     if mtype == "ping":
-        await client.send_json({"type": "pong"})
+        await client.send_json({"type": "pong", "t": msg.get("t")})
+        return
+
+    if mtype == "list_lobbies":
+        await client.send_json({
+            "type": "lobby_list",
+            "lobbies": [r.summary() for r in ROOMS.values()],
+        })
         return
 
     if mtype == "create_lobby":
@@ -572,8 +618,25 @@ async def handle_ws_message(client: Client, msg: dict):
         await room.broadcast({"type": "lobby_state", "lobby": room.serialize()})
         return
 
+    if mtype == "set_ready":
+        if room.in_game or not client.slot:
+            return
+        s = room.slots[client.slot - 1]
+        if s["slot"] == room.host_slot:
+            s["ready"] = True
+        else:
+            s["ready"] = bool(msg.get("ready"))
+        await room.broadcast({"type": "lobby_state", "lobby": room.serialize()})
+        return
+
     if mtype == "start_match":
         if client.slot != room.host_slot or room.in_game:
+            return
+        if not room.all_humans_ready():
+            await client.send_json({
+                "type": "error",
+                "message": "Waiting for all players to click I'm Ready.",
+            })
             return
         seed = msg.get("seed")
         config = msg.get("config")
@@ -759,6 +822,16 @@ async def handle_connection(reader: asyncio.StreamReader, writer: asyncio.Stream
                 "ok": True,
                 "rooms": len(ROOMS),
                 "maxPlayers": MAX_PLAYERS,
+            }).encode("utf-8")
+            await send_http_response(writer, "200 OK", payload, "application/json; charset=utf-8")
+            writer.close()
+            return
+
+        # Active Host / Lobby Discovery endpoint (LAN & WebSocket Server)
+        if path == "/api/lobbies":
+            payload = json.dumps({
+                "ok": True,
+                "lobbies": [r.summary() for r in ROOMS.values()],
             }).encode("utf-8")
             await send_http_response(writer, "200 OK", payload, "application/json; charset=utf-8")
             writer.close()

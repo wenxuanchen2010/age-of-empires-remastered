@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.6.0] - 2026-12-12
+### Added & Fixed
+- **WebRTC ≤12 KB Application-Layer Auto-Chunking (`js/multiplayer.js`)**: Automatically splits snapshots larger than 12 KB into numbered chunks (`__chunk`) and reassembles them with stale-entry eviction, preventing WebRTC `sctp.maxMessageSize` (16–64 KB) DataChannel closures during 150–400 unit battles or full-world rejoins.
+- **Web Worker Background Heartbeats & `connEpoch` Anti-Race Guard (`js/multiplayer.js`, `js/mapView.js`)**: Moves Host background sim/snapshot ticks and P2P keepalives onto inline Blob Web Workers so backgrounded tabs no longer trigger false timeouts, and tags every connection lifecycle with a monotonic `connEpoch`.
+- **In-Game Match Clock (`MM:SS`) & Persistent Flight Recorder (`index.html`, `js/mapView.js`, `js/multiplayer.js`)**: Displays authoritative match elapsed time in the top HUD bar plus a clickable multiplayer telemetry pill opening a live diagnostics modal (`RTCPeerConnection.getStats()` RTT, ICE state, LAN vs Direct Internet STUN vs TURN path, snapshot/chunk sizes, 400-event `localStorage` flight log with Copy/Download JSON).
+- **Active Host Discovery (`GET /api/lobbies` + `BroadcastChannel` + Serverless P2P Directory Hub)**: Clients opening Join automatically scan and list live open Hosts for 1-click Join without manually typing room codes.
+- **Client `"I'm Ready"` Check & All-Ready Start Gate (`server.py`, `js/multiplayer.js`, `js/menu.js`)**: Non-host players toggle `"I'm Ready"` in the lobby; Host's Start Match button and server/host start validation strictly wait until every connected human player is Ready.
+
 ## [v2.5.1] - 2026-12-12
 ### Fixed & Improved
 - **Multiplayer Anti-Lag & Anti-Freeze (`js/multiplayer.js`, `js/gameSim.js`, `js/mapView.js`, `server.py`)**:

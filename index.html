@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=35" />
+  <link rel="stylesheet" href="css/styles.css?v=38" />
 </head>
 <body>
   <div class="bg-backdrop" aria-hidden="true"></div>
@@ -312,6 +312,10 @@
                 <polygon points="5 3 19 12 5 21 5 3"></polygon>
               </svg>
             </button>
+            <button type="button" class="btn-ready hidden" id="btn-lobby-ready" aria-pressed="false">
+              <span class="ready-check-icon">☐</span>
+              <span class="ready-label" data-i18n="im_ready">I'm Ready</span>
+            </button>
             <div class="lobby-waiting-pill hidden" id="lobby-waiting-pill" data-i18n="waiting_for_host">
               Waiting for the Host to start the match...
             </div>
@@ -381,6 +385,18 @@
         </svg>
         <span class="res-value" id="res-pop">2/5</span>
       </div>
+      <div class="res-item res-clock" id="hud-match-clock-wrap" title="Match Elapsed Time">
+        <svg class="res-icon" viewBox="0 0 20 20" fill="none" stroke="#f2d586" stroke-width="1.6" aria-hidden="true">
+          <circle cx="10" cy="10.5" r="6.8"/>
+          <polyline points="10 6.8 10 10.6 12.8 12.2"/>
+          <line x1="8" y1="2.2" x2="12" y2="2.2"/>
+        </svg>
+        <span class="res-value" id="hud-match-clock">00:00</span>
+      </div>
+      <button type="button" class="btn-net-diag hidden" id="btn-net-diag" title="Network Diagnostics &amp; Flight Log">
+        <span class="net-dot ok" id="net-diag-dot"></span>
+        <span id="net-diag-label">P2P</span>
+      </button>
     </div>
 
     <!-- Left-Hand Side Build & Tablet Box-Select Buttons + Compact Build Menu -->
@@ -689,6 +705,17 @@
         <div class="join-error hidden" id="join-error"></div>
       </div>
 
+      <!-- Active Host Discovery (LAN / Server + Serverless P2P Directory) -->
+      <div class="host-discovery-box" id="host-discovery-box">
+        <div class="host-discovery-header">
+          <span class="host-discovery-title" data-i18n="active_hosts">Active Hosts</span>
+          <button type="button" class="btn-ghost btn-scan-hosts" id="btn-scan-hosts" data-i18n="scan_hosts">Scan</button>
+        </div>
+        <div class="host-discovery-list" id="host-discovery-list">
+          <div class="host-discovery-empty" data-i18n="scanning_hosts">Scanning for hosts...</div>
+        </div>
+      </div>
+
       <div class="exit-modal-actions">
         <button type="button" class="btn-secondary" id="btn-join-cancel" data-i18n="cancel">Cancel</button>
         <button type="button" class="btn-primary" id="btn-join-submit" data-i18n="join_lobby">Join Lobby</button>
@@ -748,6 +775,29 @@
     </div>
   </div>
 
+  <!-- Network Diagnostics & Persistent Flight Recorder Modal -->
+  <div class="modal-backdrop hidden" id="net-diag-modal" role="dialog" aria-modal="true" aria-labelledby="net-diag-title">
+    <div class="modal-card rules-modal-card net-diag-card">
+      <div class="rules-modal-header">
+        <div>
+          <div class="eyebrow" data-i18n="net_diag_eyebrow">Network Telemetry</div>
+          <h2 id="net-diag-title" class="section-title rules-heading" data-i18n="net_diag_title">Multiplayer Diagnostics &amp; Flight Log</h2>
+        </div>
+        <button type="button" class="btn-rules-close" id="btn-close-net-diag" aria-label="Close Diagnostics">✕</button>
+      </div>
+      <div class="net-diag-grid" id="net-diag-grid"></div>
+      <pre class="net-diag-log" id="net-diag-log"></pre>
+      <div class="modal-footer rules-modal-footer">
+        <div class="net-diag-actions">
+          <button type="button" class="btn-ghost" id="btn-copy-net-log" data-i18n="copy_log">Copy Log</button>
+          <button type="button" class="btn-ghost" id="btn-download-net-log" data-i18n="download_log">Download JSON</button>
+          <button type="button" class="btn-ghost" id="btn-clear-net-log" data-i18n="clear_log">Clear</button>
+        </div>
+        <button type="button" class="btn-primary rules-done-btn" id="btn-close-net-diag-footer" data-i18n="got_it">Got It</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Exit Game Confirmation Modal -->
   <div class="modal-backdrop hidden" id="exit-modal" role="dialog" aria-modal="true" aria-labelledby="exit-modal-title">
     <div class="modal-card exit-modal-card">
@@ -761,21 +811,21 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=36"></script>
-  <script src="js/audio.js?v=36"></script>
-  <script src="js/fullscreen.js?v=36"></script>
-  <script src="js/data.js?v=36"></script>
-  <script src="js/state.js?v=36"></script>
-  <script src="js/worldGen.js?v=36"></script>
-  <script src="js/aiController.js?v=36"></script>
-  <script src="js/gameSim.js?v=36"></script>
-  <script src="js/vendor/peerjs.min.js?v=36"></script>
-  <script src="js/multiplayer.js?v=36"></script>
-  <script src="js/renderSprites.js?v=36"></script>
-  <script src="js/renderFx.js?v=36"></script>
-  <script src="js/renderWorld.js?v=36"></script>
-  <script src="js/mapView.js?v=36"></script>
-  <script src="js/menu.js?v=36"></script>
-  <script src="js/auditHarness.js?v=36"></script>
+  <script src="js/i18n.js?v=37"></script>
+  <script src="js/audio.js?v=37"></script>
+  <script src="js/fullscreen.js?v=37"></script>
+  <script src="js/data.js?v=37"></script>
+  <script src="js/state.js?v=37"></script>
+  <script src="js/worldGen.js?v=37"></script>
+  <script src="js/aiController.js?v=37"></script>
+  <script src="js/gameSim.js?v=37"></script>
+  <script src="js/vendor/peerjs.min.js?v=37"></script>
+  <script src="js/multiplayer.js?v=37"></script>
+  <script src="js/renderSprites.js?v=37"></script>
+  <script src="js/renderFx.js?v=37"></script>
+  <script src="js/renderWorld.js?v=37"></script>
+  <script src="js/mapView.js?v=37"></script>
+  <script src="js/menu.js?v=38"></script>
+  <script src="js/auditHarness.js?v=37"></script>
 </body>
 </html>

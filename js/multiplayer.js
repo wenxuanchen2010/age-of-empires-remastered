@@ -1,21 +1,23 @@
 /**
- * Resilient Dual-Transport Multiplayer Client for Age of Empires 2.5D Remastered.
- * - Uses native WebSocket (/ws) when served by server.py (localhost, LAN, Tunnel, Render).
- * - Automatically switches to Serverless WebRTC P2P (PeerJS DataChannel) on static hosts
- *   such as GitHub Pages (*.github.io) or whenever /ws is unavailable.
- * - Anti-lag & anti-freeze protections:
- *   1. Per-guest WebRTC DataChannel backpressure gate (skips replaceable state frames when bufferedAmount > 64KB).
- *   2. Host PeerJS signaling auto-reconnect so the room code never expires mid-match.
- *   3. 3s P2P ping/pong keepalive + 7.5s silent-freeze detector.
- *   4. Seamless in-game rejoin (automatic background reconnect AND manual re-enter room code).
+ * Resilient Dual-Transport Multiplayer Engine (v2.6.0) for Age of Empires 2.5D Remastered.
+ * - Native WebSocket (/ws) on server.py (LAN, Tunnel, Render) + automatic WebRTC P2P (PeerJS) on static hosts (GitHub Pages).
+ * - Application-Layer Auto-Chunking (<= 12 KB per frame) so large snapshots NEVER exceed WebRTC sctp.maxMessageSize (16–64 KB).
+ * - Inline Blob Web Worker heartbeat (immune to browser background-tab setInterval throttling).
+ * - Monotonic connEpoch anti-race guard + visibility grace + seamless automatic & manual mid-match rejoin.
+ * - Persistent 400-event Flight Recorder (localStorage) capturing RTCPeerConnection.getStats(), ICE/DC states, RTT, snapBytes & candidateType.
+ * - Active Host Discovery (GET /api/lobbies + BroadcastChannel + Serverless P2P Directory Hub) + Client "I'm Ready" Start Gate.
  */
 window.AOE_NET = (function () {
   const MAX_PLAYERS = 10;
   const PEER_PREFIX = 'aoe25d-room-';
+  const DIR_HUB_ID = 'aoe25d-directory-hub-v1';
   const SESSION_KEY = 'aoe_mp_session_v1';
-  const MAX_DC_BUFFERED_BYTES = 65536; // 64 KB backpressure threshold per guest
-  const P2P_HEARTBEAT_MS = 3000;
-  const FREEZE_TIMEOUT_MS = 7500;
+  const FLIGHT_LOG_KEY = 'aoe_net_flight_log_v1';
+  const MAX_FLIGHT_EVENTS = 400;
+  const MAX_DC_BUFFERED_BYTES = 65536; // 64 KB backpressure gate per guest
+  const MAX_CHUNK_CHARS = 12000; // <= 12 KB per WebRTC frame (safely below 16 KB SCTP floor)
+  const HEARTBEAT_MS = 2500;
+  const FREEZE_TIMEOUT_MS = 10000;
 
   const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const SOCIETY_IDS = [
@@ -49,14 +51,26 @@ window.AOE_NET = (function () {
   let transport = null; // 'ws' | 'p2p'
   let ws = null;
   let connectPromise = null;
-  let pingTimer = null;
+  let workerTicker = null;
+  let statsTimer = null;
   let signalingGuardTimer = null;
   let lastHostRxAt = 0;
+  let lastVisibleAt = Date.now();
+  let connEpoch = 0; // Monotonic generation counter to prevent stale close/error races
+  let chunkSeq = 1;
+  let matchTimeProvider = () => '00:00';
 
   // P2P (PeerJS) state
   let peer = null;
-  let p2pHostRoom = null; // Host-side authoritative room state
-  let p2pHostConn = null; // Guest-side DataConnection to host
+  let p2pHostRoom = null;
+  let p2pHostConn = null;
+  let guestChunkAsm = new Map(); // chunkId -> { parts, received, total, ts }
+
+  // Serverless P2P Directory Hub state
+  let dirHubPeer = null;
+  let dirRegistry = new Map(); // code -> { summary, updatedAt }
+  let dirAnnounceTimer = null;
+  let broadcastChan = null;
 
   let roomCode = null;
   let mySlot = 1;
@@ -75,6 +89,36 @@ window.AOE_NET = (function () {
   let pendingJoinResolve = null;
   let pendingJoinReject = null;
 
+  // Live Telemetry & Persistent Flight Recorder
+  const metrics = {
+    rttMs: null,
+    iceState: 'idle',
+    connState: 'idle',
+    sigState: 'idle',
+    candidateType: 'unknown', // host (LAN) | srflx (Direct Internet) | relay (TURN) | ws
+    maxMessageSize: null,
+    bufferedAmount: 0,
+    lastSnapBytes: 0,
+    maxSnapBytes: 0,
+    maxChunkBytes: 0,
+    chunksSent: 0,
+    chunksRecv: 0,
+    droppedStateFrames: 0,
+    reconnectCount: 0,
+    bytesSentPerSec: 0,
+    bytesRecvPerSec: 0,
+    _prevBytesSent: 0,
+    _prevBytesRecv: 0,
+    _prevStatsTs: 0,
+  };
+
+  let flightLog = [];
+  let logSaveTimer = null;
+  try {
+    const savedLog = JSON.parse(localStorage.getItem(FLIGHT_LOG_KEY) || '[]');
+    if (Array.isArray(savedLog)) flightLog = savedLog.slice(-MAX_FLIGHT_EVENTS);
+  } catch (_) {}
+
   const handlers = {
     lobbyState: new Set(),
     gameStart: new Set(),
@@ -85,9 +129,96 @@ window.AOE_NET = (function () {
     playerRejoined: new Set(),
     reconnecting: new Set(),
     reconnected: new Set(),
+    diagnostics: new Set(),
     error: new Set(),
     lobbyLeft: new Set(),
   };
+
+  function getMatchTimeStr() {
+    try {
+      return String(matchTimeProvider() || '00:00');
+    } catch (_) {
+      return '00:00';
+    }
+  }
+
+  function schedulePersistLog() {
+    if (logSaveTimer) return;
+    logSaveTimer = setTimeout(() => {
+      logSaveTimer = null;
+      try {
+        localStorage.setItem(FLIGHT_LOG_KEY, JSON.stringify(flightLog.slice(-MAX_FLIGHT_EVENTS)));
+      } catch (_) {}
+    }, 600);
+  }
+
+  function recordEvent(cat, msg, data) {
+    const entry = {
+      ts: new Date().toISOString(),
+      mt: getMatchTimeStr(),
+      role: isHost ? 'host' : roomCode ? 'guest' : 'idle',
+      code: roomCode || null,
+      tr: transport || 'none',
+      cat,
+      msg,
+    };
+    if (data && typeof data === 'object') entry.d = data;
+    flightLog.push(entry);
+    if (flightLog.length > MAX_FLIGHT_EVENTS) {
+      flightLog.splice(0, flightLog.length - MAX_FLIGHT_EVENTS);
+    }
+    schedulePersistLog();
+    emitDiagnostics();
+  }
+
+  function emitDiagnostics() {
+    const snap = getDiagnostics();
+    handlers.diagnostics.forEach((fn) => {
+      try {
+        fn(snap);
+      } catch (_) {}
+    });
+  }
+
+  // Inline Blob Web Worker timer (not throttled when browser tab is backgrounded!)
+  function createWorkerInterval(ms, fn) {
+    let worker = null;
+    let fallbackId = null;
+    try {
+      const blob = new Blob([`setInterval(() => postMessage(1), ${ms});`], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      worker.onmessage = () => {
+        try {
+          fn();
+        } catch (_) {}
+      };
+      worker.onerror = () => {
+        try {
+          worker.terminate();
+        } catch (_) {}
+        worker = null;
+        if (!fallbackId) fallbackId = setInterval(fn, ms);
+      };
+    } catch (_) {
+      fallbackId = setInterval(fn, ms);
+    }
+    return {
+      stop() {
+        if (worker) {
+          try {
+            worker.terminate();
+          } catch (_) {}
+          worker = null;
+        }
+        if (fallbackId) {
+          clearInterval(fallbackId);
+          fallbackId = null;
+        }
+      },
+    };
+  }
 
   function getQueryParam(key) {
     try {
@@ -162,6 +293,7 @@ window.AOE_NET = (function () {
     isHost = false;
     lobby = null;
     inGame = false;
+    guestChunkAsm.clear();
     cancelReconnectLoop();
   }
 
@@ -173,10 +305,250 @@ window.AOE_NET = (function () {
     return out;
   }
 
+  // =========================================================================
+  // Application-Layer Auto-Chunking (<= 12 KB per WebRTC frame)
+  // =========================================================================
+
+  function ingestMaybeChunk(rawMsg, asmMap, onComplete) {
+    if (!rawMsg || typeof rawMsg !== 'object') return;
+    if (rawMsg.type !== '__chunk') {
+      onComplete(rawMsg);
+      return;
+    }
+    metrics.chunksRecv += 1;
+    const cid = rawMsg.id;
+    const idx = rawMsg.idx;
+    const total = rawMsg.total;
+    if (!cid || !total || idx < 0 || idx >= total) return;
+
+    const now = Date.now();
+    // Prune stale incomplete assemblies older than 4s
+    if (asmMap.size > 12) {
+      for (const [k, v] of asmMap.entries()) {
+        if (now - v.ts > 4000) asmMap.delete(k);
+      }
+    }
+
+    let entry = asmMap.get(cid);
+    if (!entry) {
+      entry = { parts: new Array(total), received: 0, total, ts: now };
+      asmMap.set(cid, entry);
+    }
+    if (entry.parts[idx] === undefined) {
+      entry.parts[idx] = rawMsg.data;
+      entry.received += 1;
+    }
+    if (entry.received === entry.total) {
+      asmMap.delete(cid);
+      try {
+        const joined = entry.parts.join('');
+        metrics.lastSnapBytes = Math.max(metrics.lastSnapBytes, joined.length);
+        const parsed = JSON.parse(joined);
+        onComplete(parsed);
+      } catch (err) {
+        recordEvent('err', 'chunk_parse_failed', { cid, err: String(err && err.message || err) });
+      }
+    }
+  }
+
+  /**
+   * Sends JSON over PeerJS DataChannel with:
+   * 1. 64 KB bufferedAmount backpressure gate for replaceable `state` snapshots.
+   * 2. Automatic <= 12 KB chunking so NO frame ever exceeds WebRTC sctp.maxMessageSize!
+   */
+  function p2pSendToConn(conn, obj, droppable) {
+    if (!conn || !conn.open) return false;
+    try {
+      const dc = conn.dataChannel || conn._dc;
+      if (dc && typeof dc.bufferedAmount === 'number') {
+        metrics.bufferedAmount = dc.bufferedAmount;
+        if (droppable && dc.bufferedAmount > MAX_DC_BUFFERED_BYTES) {
+          metrics.droppedStateFrames += 1;
+          return false;
+        }
+      }
+      const raw = JSON.stringify(obj);
+      const byteLen = raw.length;
+      if (obj.type === 'state') {
+        metrics.lastSnapBytes = byteLen;
+        if (byteLen > metrics.maxSnapBytes) metrics.maxSnapBytes = byteLen;
+      }
+
+      if (byteLen <= MAX_CHUNK_CHARS) {
+        if (byteLen > metrics.maxChunkBytes) metrics.maxChunkBytes = byteLen;
+        conn.send(obj);
+        return true;
+      }
+
+      // Split into <= 12 KB chunks
+      const total = Math.ceil(byteLen / MAX_CHUNK_CHARS);
+      const cid = chunkSeq++;
+      for (let i = 0; i < total; i++) {
+        const slice = raw.slice(i * MAX_CHUNK_CHARS, (i + 1) * MAX_CHUNK_CHARS);
+        const chunkObj = { type: '__chunk', id: cid, idx: i, total, data: slice };
+        const chunkEst = slice.length + 64;
+        if (chunkEst > metrics.maxChunkBytes) metrics.maxChunkBytes = chunkEst;
+        metrics.chunksSent += 1;
+        conn.send(chunkObj);
+      }
+      return true;
+    } catch (err) {
+      recordEvent('err', 'p2p_send_error', { type: obj && obj.type, err: String(err && err.message || err) });
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // RTCPeerConnection Low-Level Instrumentation (ICE / getStats / SCTP)
+  // =========================================================================
+
+  function attachPeerConnectionTelemetry(conn, label) {
+    const pc = conn && conn.peerConnection;
+    const dc = conn && (conn.dataChannel || conn._dc);
+    if (pc && pc.sctp && typeof pc.sctp.maxMessageSize === 'number') {
+      metrics.maxMessageSize = pc.sctp.maxMessageSize;
+    }
+    if (pc && !pc._aoeInstrumented) {
+      pc._aoeInstrumented = true;
+      metrics.iceState = pc.iceConnectionState || 'new';
+      metrics.connState = pc.connectionState || 'new';
+      metrics.sigState = pc.signalingState || 'stable';
+      recordEvent('webrtc', 'pc_attached', {
+        label,
+        ice: metrics.iceState,
+        conn: metrics.connState,
+        maxMsg: metrics.maxMessageSize,
+      });
+
+      pc.addEventListener('iceconnectionstatechange', () => {
+        metrics.iceState = pc.iceConnectionState;
+        recordEvent('ice', `ice_${pc.iceConnectionState}`, { label, conn: pc.connectionState });
+        if (pc.iceConnectionState === 'failed' && typeof pc.restartIce === 'function') {
+          try {
+            pc.restartIce();
+            recordEvent('ice', 'ice_restart_requested', { label });
+          } catch (_) {}
+        }
+      });
+
+      pc.addEventListener('connectionstatechange', () => {
+        metrics.connState = pc.connectionState;
+        recordEvent('ice', `conn_${pc.connectionState}`, { label, ice: pc.iceConnectionState });
+      });
+
+      pc.addEventListener('signalingstatechange', () => {
+        metrics.sigState = pc.signalingState;
+      });
+    }
+    if (dc && !dc._aoeInstrumented) {
+      dc._aoeInstrumented = true;
+      dc.addEventListener('error', (ev) => {
+        recordEvent('dc', 'dc_error', { label, err: String((ev && ev.error && ev.error.message) || 'dc_err') });
+      });
+      dc.addEventListener('close', () => {
+        recordEvent('dc', 'dc_close', { label, buf: dc.bufferedAmount });
+      });
+    }
+  }
+
+  async function sampleWebRtcStats() {
+    if (transport !== 'p2p') {
+      metrics.candidateType = ws && ws.readyState === WebSocket.OPEN ? 'ws' : 'offline';
+      metrics.iceState = ws && ws.readyState === WebSocket.OPEN ? 'connected' : 'closed';
+      emitDiagnostics();
+      return;
+    }
+
+    let sampleConn = null;
+    if (!isHost && p2pHostConn && p2pHostConn.open) {
+      sampleConn = p2pHostConn;
+    } else if (isHost && p2pHostRoom) {
+      const s = p2pHostRoom.slots.find((x) => x.conn && x.conn.open);
+      if (s) sampleConn = s.conn;
+    }
+    if (!sampleConn) {
+      emitDiagnostics();
+      return;
+    }
+
+    const pc = sampleConn.peerConnection;
+    const dc = sampleConn.dataChannel || sampleConn._dc;
+    if (dc && typeof dc.bufferedAmount === 'number') {
+      metrics.bufferedAmount = dc.bufferedAmount;
+    }
+    if (!pc || typeof pc.getStats !== 'function') {
+      emitDiagnostics();
+      return;
+    }
+    if (pc.sctp && typeof pc.sctp.maxMessageSize === 'number') {
+      metrics.maxMessageSize = pc.sctp.maxMessageSize;
+    }
+
+    try {
+      const report = await pc.getStats();
+      const candidates = new Map();
+      let selectedPair = null;
+      report.forEach((stat) => {
+        if (stat.type === 'local-candidate' || stat.type === 'remote-candidate') {
+          candidates.set(stat.id, stat);
+        } else if (stat.type === 'transport' && stat.selectedCandidatePairId) {
+          selectedPair = stat.selectedCandidatePairId;
+        }
+      });
+
+      let activePair = null;
+      report.forEach((stat) => {
+        if (stat.type === 'candidate-pair') {
+          if (stat.id === selectedPair || (stat.nominated && stat.state === 'succeeded')) {
+            activePair = stat;
+          }
+        }
+      });
+
+      if (activePair) {
+        if (typeof activePair.currentRoundTripTime === 'number') {
+          metrics.rttMs = Math.round(activePair.currentRoundTripTime * 1000);
+        }
+        const loc = candidates.get(activePair.localCandidateId);
+        const rem = candidates.get(activePair.remoteCandidateId);
+        const cType = (loc && loc.candidateType) || (rem && rem.candidateType) || 'unknown';
+        if (cType !== metrics.candidateType) {
+          metrics.candidateType = cType;
+          recordEvent('stats', 'candidate_pair_selected', {
+            local: loc ? loc.candidateType : null,
+            remote: rem ? rem.candidateType : null,
+            rttMs: metrics.rttMs,
+          });
+        }
+
+        const now = Date.now();
+        const bSent = activePair.bytesSent || 0;
+        const bRecv = activePair.bytesReceived || 0;
+        if (metrics._prevStatsTs > 0 && now > metrics._prevStatsTs) {
+          const dtSec = (now - metrics._prevStatsTs) / 1000;
+          metrics.bytesSentPerSec = Math.max(0, Math.round((bSent - metrics._prevBytesSent) / dtSec));
+          metrics.bytesRecvPerSec = Math.max(0, Math.round((bRecv - metrics._prevBytesRecv) / dtSec));
+        }
+        metrics._prevBytesSent = bSent;
+        metrics._prevBytesRecv = bRecv;
+        metrics._prevStatsTs = now;
+      }
+    } catch (_) {}
+    emitDiagnostics();
+  }
+
+  // =========================================================================
+  // Worker-Backed Heartbeat & Signaling Watchdog
+  // =========================================================================
+
   function stopHeartbeat() {
-    if (pingTimer) {
-      clearInterval(pingTimer);
-      pingTimer = null;
+    if (workerTicker) {
+      workerTicker.stop();
+      workerTicker = null;
+    }
+    if (statsTimer) {
+      clearInterval(statsTimer);
+      statsTimer = null;
     }
     if (signalingGuardTimer) {
       clearInterval(signalingGuardTimer);
@@ -188,13 +560,16 @@ window.AOE_NET = (function () {
     stopHeartbeat();
     lastHostRxAt = Date.now();
 
-    pingTimer = setInterval(() => {
+    workerTicker = createWorkerInterval(HEARTBEAT_MS, () => {
+      const now = Date.now();
       if (transport === 'ws') {
         if (ws && ws.readyState === WebSocket.OPEN) {
-          sendRaw({ type: 'ping', t: Date.now() });
+          sendRaw({ type: 'ping', t: now });
         }
         if (inGame && !isHost && !reconnecting && !intentionalLeave && lastHostRxAt > 0) {
-          if (Date.now() - lastHostRxAt > FREEZE_TIMEOUT_MS + 3000) {
+          const sinceVisible = now - lastVisibleAt;
+          if (!document.hidden && sinceVisible > 3000 && now - lastHostRxAt > FREEZE_TIMEOUT_MS + 2500) {
+            recordEvent('warn', 'ws_freeze_timeout', { silentMs: now - lastHostRxAt });
             triggerGuestAutoReconnect('Connection stalled');
           }
         }
@@ -203,12 +578,10 @@ window.AOE_NET = (function () {
 
       if (transport === 'p2p') {
         if (isHost && p2pHostRoom) {
-          // Ping guests so NAT bindings & DataChannels stay warm
-          const now = Date.now();
           for (const s of p2pHostRoom.slots) {
             if (s.conn && s.conn.open) {
-              if (s.lastRxAt && now - s.lastRxAt > 18000) {
-                // Reap zombie dead guest channel so they can cleanly reconnect
+              if (s.lastRxAt && now - s.lastRxAt > 22000) {
+                recordEvent('warn', 'host_reap_stale_guest', { slot: s.slot, silentMs: now - s.lastRxAt });
                 try {
                   s.conn.close();
                 } catch (_) {}
@@ -220,31 +593,40 @@ window.AOE_NET = (function () {
           }
         } else if (!isHost && roomCode && !reconnecting && !intentionalLeave) {
           if (p2pHostConn && p2pHostConn.open) {
-            p2pSendToConn(p2pHostConn, { type: 'ping', t: Date.now() }, false);
-            // Detect silent WebRTC freeze when Host stops arriving for > 7.5s
-            if (inGame && lastHostRxAt > 0 && Date.now() - lastHostRxAt > FREEZE_TIMEOUT_MS) {
+            p2pSendToConn(p2pHostConn, { type: 'ping', t: now }, false);
+            const sinceVisible = now - lastVisibleAt;
+            if (inGame && !document.hidden && sinceVisible > 3000 && lastHostRxAt > 0 && now - lastHostRxAt > FREEZE_TIMEOUT_MS) {
+              recordEvent('warn', 'p2p_freeze_timeout', {
+                silentMs: now - lastHostRxAt,
+                ice: metrics.iceState,
+                buf: metrics.bufferedAmount,
+              });
               triggerGuestAutoReconnect('Connection timed out');
             }
           } else if (inGame) {
+            recordEvent('warn', 'p2p_channel_not_open', { ice: metrics.iceState });
             triggerGuestAutoReconnect('Connection lost');
           }
         }
       }
-    }, P2P_HEARTBEAT_MS);
+    });
 
-    // Host signaling watchdog: ensures the Host room code stays reachable on PeerJS server for rejoins!
+    statsTimer = setInterval(sampleWebRtcStats, 2000);
+
     if (transport === 'p2p' && isHost) {
       signalingGuardTimer = setInterval(() => {
         if (peer && !peer.destroyed && peer.disconnected) {
+          recordEvent('sig', 'host_signaling_reconnect');
           try {
             peer.reconnect();
           } catch (_) {}
         }
-      }, 15000);
+      }, 12000);
     }
   }
 
   function destroyP2P() {
+    stopDirectoryAnnounce();
     if (p2pHostRoom) {
       p2pHostRoom.slots.forEach((s) => {
         if (s.conn) {
@@ -274,7 +656,7 @@ window.AOE_NET = (function () {
     if (typeof window.Peer === 'function') return Promise.resolve();
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'js/vendor/peerjs.min.js?v=36';
+      s.src = 'js/vendor/peerjs.min.js?v=37';
       s.onload = () => {
         if (typeof window.Peer === 'function') resolve();
         else reject(new Error('Multiplayer P2P library failed to initialize.'));
@@ -285,7 +667,299 @@ window.AOE_NET = (function () {
   }
 
   // =========================================================================
-  // Guest Automatic In-Game Reconnect Loop
+  // Active Host Discovery (LAN /api/lobbies + BroadcastChannel + Serverless P2P Directory Hub)
+  // =========================================================================
+
+  function getMyRoomSummary() {
+    if (isHost && p2pHostRoom) {
+      const hostSlotObj = p2pHostRoom.slots[p2pHostRoom.hostSlot - 1];
+      return {
+        code: p2pHostRoom.code,
+        hostName: hostSlotObj ? hostSlotObj.name : myPlayerName || 'Host',
+        worldSize: p2pHostRoom.worldSize,
+        mapType: p2pHostRoom.mapType,
+        humanCount: p2pHumanCount(p2pHostRoom),
+        playerCount: p2pHostRoom.playerCount,
+        maxPlayers: MAX_PLAYERS,
+        inGame: p2pHostRoom.inGame,
+        teamMode: p2pHostRoom.teamMode,
+        transport: 'p2p',
+      };
+    }
+    if (isHost && lobby && roomCode) {
+      const hostP = (lobby.players || []).find((p) => p.isHost);
+      return {
+        code: roomCode,
+        hostName: hostP ? hostP.name : myPlayerName || 'Host',
+        worldSize: lobby.worldSize,
+        mapType: lobby.mapType,
+        humanCount: lobby.humanCount || 1,
+        playerCount: lobby.playerCount || 4,
+        maxPlayers: lobby.maxPlayers || MAX_PLAYERS,
+        inGame: Boolean(lobby.inGame),
+        teamMode: Boolean(lobby.teamMode),
+        transport: transport || 'ws',
+      };
+    }
+    return null;
+  }
+
+  function initBroadcastChannel() {
+    if (broadcastChan || typeof window.BroadcastChannel !== 'function') return;
+    try {
+      broadcastChan = new BroadcastChannel('aoe25d_lobby_discovery');
+      broadcastChan.onmessage = (ev) => {
+        const msg = ev && ev.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'discover_req') {
+          const sum = getMyRoomSummary();
+          if (sum) {
+            try {
+              broadcastChan.postMessage({ type: 'discover_res', room: sum });
+            } catch (_) {}
+          }
+        }
+      };
+    } catch (_) {}
+  }
+  initBroadcastChannel();
+
+  function stopDirectoryAnnounce() {
+    if (dirAnnounceTimer) {
+      clearInterval(dirAnnounceTimer);
+      dirAnnounceTimer = null;
+    }
+    if (dirHubPeer) {
+      try {
+        dirHubPeer.destroy();
+      } catch (_) {}
+      dirHubPeer = null;
+    }
+    dirRegistry.clear();
+  }
+
+  function startDirectoryAnnounce() {
+    stopDirectoryAnnounce();
+    if (transport !== 'p2p' || !isHost || !p2pHostRoom) return;
+
+    const announceOnce = () => {
+      const sum = getMyRoomSummary();
+      if (!sum || !peer || peer.destroyed) return;
+
+      // If this host IS currently serving as the serverless directory hub, update locally
+      if (dirHubPeer && !dirHubPeer.destroyed && dirHubPeer.open) {
+        dirRegistry.set(sum.code, { summary: sum, updatedAt: Date.now() });
+        const cutoff = Date.now() - 28000;
+        for (const [k, v] of dirRegistry.entries()) {
+          if (v.updatedAt < cutoff) dirRegistry.delete(k);
+        }
+        return;
+      }
+
+      // Otherwise try registering with existing directory hub, or self-elect if none exists
+      try {
+        const conn = peer.connect(DIR_HUB_ID, { reliable: true, serialization: 'json' });
+        let opened = false;
+        const failTimer = setTimeout(() => {
+          if (!opened) {
+            try {
+              conn.close();
+            } catch (_) {}
+            tryBecomeDirectoryHub(sum);
+          }
+        }, 3000);
+
+        conn.on('open', () => {
+          opened = true;
+          clearTimeout(failTimer);
+          try {
+            conn.send({ type: 'dir_register', room: sum });
+          } catch (_) {}
+          setTimeout(() => {
+            try {
+              conn.close();
+            } catch (_) {}
+          }, 350);
+        });
+        conn.on('error', () => {
+          clearTimeout(failTimer);
+          if (!opened) tryBecomeDirectoryHub(sum);
+        });
+      } catch (_) {}
+    };
+
+    announceOnce();
+    dirAnnounceTimer = setInterval(announceOnce, 12000);
+  }
+
+  function tryBecomeDirectoryHub(initialSummary) {
+    if (dirHubPeer || !isHost || !p2pHostRoom || typeof window.Peer !== 'function') return;
+    try {
+      const hp = new window.Peer(DIR_HUB_ID, {
+        debug: 0,
+        config: { iceServers: ICE_SERVERS },
+      });
+      dirHubPeer = hp;
+
+      hp.on('open', () => {
+        if (initialSummary) {
+          dirRegistry.set(initialSummary.code, { summary: initialSummary, updatedAt: Date.now() });
+        }
+        recordEvent('dir', 'became_p2p_directory_hub');
+      });
+
+      hp.on('connection', (c) => {
+        c.on('data', (msg) => {
+          if (!msg || typeof msg !== 'object') return;
+          const cutoff = Date.now() - 28000;
+          for (const [k, v] of dirRegistry.entries()) {
+            if (v.updatedAt < cutoff) dirRegistry.delete(k);
+          }
+          if (msg.type === 'dir_register' && msg.room && msg.room.code) {
+            dirRegistry.set(msg.room.code, { summary: msg.room, updatedAt: Date.now() });
+          } else if (msg.type === 'dir_unregister' && msg.code) {
+            dirRegistry.delete(msg.code);
+          } else if (msg.type === 'dir_list') {
+            const mySum = getMyRoomSummary();
+            if (mySum) dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
+            const list = Array.from(dirRegistry.values()).map((x) => x.summary);
+            try {
+              c.send({ type: 'dir_rooms', lobbies: list });
+            } catch (_) {}
+          }
+        });
+      });
+
+      hp.on('error', () => {
+        // Another host already owns the hub ID — clean up silently
+        if (dirHubPeer === hp) {
+          try {
+            hp.destroy();
+          } catch (_) {}
+          dirHubPeer = null;
+        }
+      });
+    } catch (_) {
+      dirHubPeer = null;
+    }
+  }
+
+  async function discoverLobbies() {
+    const found = new Map();
+    const addRoom = (r) => {
+      if (!r || !r.code) return;
+      const prev = found.get(r.code);
+      if (!prev || r.transport === 'ws') found.set(r.code, r);
+    };
+
+    const tasks = [];
+
+    // 1. Query LAN / WebSocket server /api/lobbies (when not on static host)
+    if (!isStaticHost()) {
+      tasks.push(
+        fetch('/api/lobbies', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && Array.isArray(data.lobbies)) {
+              data.lobbies.forEach(addRoom);
+            }
+          })
+          .catch(() => {})
+      );
+    }
+
+    // 2. Query same-device / same-origin tabs via BroadcastChannel
+    if (typeof window.BroadcastChannel === 'function') {
+      tasks.push(
+        new Promise((resolve) => {
+          try {
+            const ch = new BroadcastChannel('aoe25d_lobby_discovery');
+            ch.onmessage = (ev) => {
+              if (ev.data && ev.data.type === 'discover_res' && ev.data.room) {
+                addRoom(ev.data.room);
+              }
+            };
+            ch.postMessage({ type: 'discover_req' });
+            setTimeout(() => {
+              try {
+                ch.close();
+              } catch (_) {}
+              resolve();
+            }, 350);
+          } catch (_) {
+            resolve();
+          }
+        })
+      );
+    }
+
+    // 3. Query Serverless P2P Directory Hub (works on GitHub Pages across devices/networks!)
+    tasks.push(
+      ensurePeerLib()
+        .then(
+          () =>
+            new Promise((resolve) => {
+              let done = false;
+              let tempPeer = null;
+              const finish = () => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                if (tempPeer) {
+                  try {
+                    tempPeer.destroy();
+                  } catch (_) {}
+                }
+                resolve();
+              };
+              const timer = setTimeout(finish, 3800);
+
+              const usePeer = peer && !peer.destroyed && peer.open ? peer : null;
+              const queryWithPeer = (pObj) => {
+                const c = pObj.connect(DIR_HUB_ID, { reliable: true, serialization: 'json' });
+                c.on('open', () => {
+                  try {
+                    c.send({ type: 'dir_list' });
+                  } catch (_) {}
+                });
+                c.on('data', (msg) => {
+                  if (msg && msg.type === 'dir_rooms' && Array.isArray(msg.lobbies)) {
+                    msg.lobbies.forEach(addRoom);
+                  }
+                  try {
+                    c.close();
+                  } catch (_) {}
+                  finish();
+                });
+                c.on('error', finish);
+                c.on('close', finish);
+              };
+
+              if (usePeer) {
+                queryWithPeer(usePeer);
+              } else {
+                tempPeer = new window.Peer(undefined, {
+                  debug: 0,
+                  config: { iceServers: ICE_SERVERS },
+                });
+                tempPeer.on('open', () => queryWithPeer(tempPeer));
+                tempPeer.on('error', finish);
+              }
+            })
+        )
+        .catch(() => {})
+    );
+
+    await Promise.all(tasks);
+
+    return Array.from(found.values()).sort((a, b) => {
+      if (Boolean(a.inGame) !== Boolean(b.inGame)) return a.inGame ? 1 : -1;
+      return (b.humanCount || 0) - (a.humanCount || 0);
+    });
+  }
+
+  // =========================================================================
+  // Guest Automatic In-Game Reconnect Loop (with connEpoch protection)
   // =========================================================================
 
   function triggerGuestAutoReconnect(reason) {
@@ -297,8 +971,10 @@ window.AOE_NET = (function () {
     const targetName = myPlayerName || `Player ${targetSlot}`;
     reconnecting = true;
     reconnectAttempt = 0;
+    metrics.reconnectCount += 1;
+    connEpoch += 1;
+    recordEvent('recon', 'auto_reconnect_start', { reason, targetCode, targetSlot });
 
-    // Tear down stalled transport without clearing roomCode / inGame
     stopHeartbeat();
     if (transport === 'p2p') {
       if (p2pHostConn) {
@@ -323,6 +999,7 @@ window.AOE_NET = (function () {
     const attemptNext = () => {
       if (!reconnecting || intentionalLeave || !inGame) return;
       if (reconnectAttempt >= RECONNECT_DELAYS_MS.length) {
+        recordEvent('err', 'auto_reconnect_exhausted', { targetCode, attempts: reconnectAttempt });
         cancelReconnectLoop();
         clearRoomState();
         handlers.hostDisconnected.forEach((fn) =>
@@ -343,8 +1020,13 @@ window.AOE_NET = (function () {
           cancelReconnectLoop();
           lastHostRxAt = Date.now();
           startHeartbeat();
+          recordEvent('recon', 'auto_reconnect_success', { targetCode, targetSlot, attempt: reconnectAttempt });
           handlers.reconnected.forEach((fn) => fn({ code: targetCode, mySlot: targetSlot }));
-        } catch (_) {
+        } catch (err) {
+          recordEvent('recon', 'auto_reconnect_retry_fail', {
+            attempt: reconnectAttempt,
+            err: String((err && err.message) || err),
+          });
           attemptNext();
         }
       }, delay);
@@ -364,6 +1046,7 @@ window.AOE_NET = (function () {
     }
     if (connectPromise) return connectPromise;
 
+    const myEpoch = ++connEpoch;
     connectPromise = new Promise((resolve, reject) => {
       let settled = false;
       let timer = null;
@@ -399,22 +1082,29 @@ window.AOE_NET = (function () {
         clearTimeout(timer);
         connectPromise = null;
         transport = 'ws';
+        metrics.candidateType = 'ws';
+        metrics.iceState = 'connected';
+        metrics.connState = 'connected';
+        recordEvent('ws', 'ws_connected', { url: getWsUrl() });
         startHeartbeat();
         resolve();
       });
 
       ws.addEventListener('error', () => {
+        if (myEpoch !== connEpoch) return;
         fail('Multiplayer server unreachable.');
       });
 
-      ws.addEventListener('close', () => {
+      ws.addEventListener('close', (ev) => {
         const wasConnected = settled;
+        if (myEpoch !== connEpoch) return;
         ws = null;
         connectPromise = null;
         if (!wasConnected) {
           fail('Multiplayer server closed.');
           return;
         }
+        recordEvent('ws', 'ws_closed', { code: ev && ev.code, reason: ev && ev.reason });
         if (pendingJoinReject) {
           const rej = pendingJoinReject;
           pendingJoinResolve = null;
@@ -433,6 +1123,7 @@ window.AOE_NET = (function () {
       });
 
       ws.addEventListener('message', (ev) => {
+        if (myEpoch !== connEpoch) return;
         lastHostRxAt = Date.now();
         let msg = null;
         try {
@@ -441,6 +1132,11 @@ window.AOE_NET = (function () {
           return;
         }
         if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'pong' && typeof msg.t === 'number') {
+          metrics.rttMs = Math.max(1, Date.now() - msg.t);
+          emitDiagnostics();
+          return;
+        }
         handleMessage(msg);
       });
     });
@@ -449,7 +1145,7 @@ window.AOE_NET = (function () {
   }
 
   // =========================================================================
-  // Serverless P2P WebRTC Transport (PeerJS) — Backpressure + Auto-Rejoin
+  // Serverless P2P WebRTC Room Engine (1-to-1 parity with server.py)
   // =========================================================================
 
   function createP2PRoomObject(code, hostName, settings) {
@@ -480,6 +1176,7 @@ window.AOE_NET = (function () {
         reservedName: null,
         customName: false,
         isHuman: false,
+        ready: false,
         disconnectedInGame: false,
         societyId: soc,
         colorId: COLOR_IDS[idx % COLOR_IDS.length],
@@ -495,6 +1192,7 @@ window.AOE_NET = (function () {
 
     const s1 = room.slots[0];
     s1.isHuman = true;
+    s1.ready = true;
     s1.name = String(hostName || 'Player 1').trim().slice(0, 24) || 'Player 1';
     s1.reservedName = s1.name;
     s1.customName = true;
@@ -531,18 +1229,35 @@ window.AOE_NET = (function () {
     return n;
   }
 
+  function p2pAllHumansReady(room) {
+    for (const s of room.slots) {
+      if (s.isHuman && s.slot !== room.hostSlot && !s.ready) return false;
+    }
+    return true;
+  }
+
   function p2pSerializeRoom(room) {
     let activeLimit = room.fillAi ? room.playerCount : Math.max(p2pMaxHumanSlot(room), 2);
     activeLimit = Math.max(p2pMaxHumanSlot(room), Math.min(MAX_PLAYERS, activeLimit));
     const playersOut = [];
+    let readyCount = 0;
+    let humanTotal = 0;
     for (let i = 0; i < activeLimit; i++) {
       const s = room.slots[i];
       if (!room.fillAi && !s.isHuman && !s.disconnectedInGame) continue;
+      const isH = Boolean(s.isHuman);
+      const isHostSlot = s.slot === room.hostSlot;
+      const isRdy = !isH || isHostSlot ? true : Boolean(s.ready);
+      if (isH) {
+        humanTotal += 1;
+        if (isRdy) readyCount += 1;
+      }
       playersOut.push({
         slot: s.slot,
         name: s.name,
-        isHuman: s.isHuman,
-        isHost: s.slot === room.hostSlot,
+        isHuman: isH,
+        isHost: isHostSlot,
+        ready: isRdy,
         societyId: s.societyId,
         colorId: s.colorId,
         team: s.team,
@@ -554,6 +1269,9 @@ window.AOE_NET = (function () {
       inGame: room.inGame,
       playerCount: room.playerCount,
       humanCount: p2pHumanCount(room),
+      readyCount,
+      humanTotal,
+      allReady: p2pAllHumansReady(room),
       maxPlayers: MAX_PLAYERS,
       worldSize: room.worldSize,
       mapType: room.mapType,
@@ -562,27 +1280,6 @@ window.AOE_NET = (function () {
       teamMode: room.teamMode,
       players: playersOut,
     };
-  }
-
-  /**
-   * Sends JSON over PeerJS DataChannel.
-   * When droppable=true (e.g. replaceable `state` snapshots), skips sending if
-   * the underlying WebRTC SCTP buffer exceeds 64KB to prevent lag spirals & freezes!
-   */
-  function p2pSendToConn(conn, obj, droppable) {
-    if (!conn || !conn.open) return false;
-    try {
-      if (droppable) {
-        const dc = conn.dataChannel || conn._dc;
-        if (dc && typeof dc.bufferedAmount === 'number' && dc.bufferedAmount > MAX_DC_BUFFERED_BYTES) {
-          return false;
-        }
-      }
-      conn.send(obj);
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 
   function p2pBroadcastGuests(room, obj, excludeConn, droppable) {
@@ -678,34 +1375,35 @@ window.AOE_NET = (function () {
     slotObj.lastRxAt = 0;
 
     if (room.inGame) {
-      // Keep slot & name reserved so the player can seamlessly rejoin mid-match!
       slotObj.isHuman = false;
       slotObj.disconnectedInGame = true;
       slotObj.reservedName = slotObj.reservedName || slotObj.name;
+      recordEvent('p2p', 'guest_disconnected_ingame', { slot: leftSlot, name: slotObj.name });
       p2pBroadcastGuests(room, { type: 'player_left', slot: leftSlot }, null, false);
       handlers.playerLeft.forEach((fn) => fn(leftSlot));
     } else {
       slotObj.isHuman = false;
+      slotObj.ready = false;
       slotObj.customName = false;
       slotObj.reservedName = null;
       slotObj.name = SOCIETY_NAMES[slotObj.societyId] || 'Empire';
+      recordEvent('p2p', 'guest_left_lobby', { slot: leftSlot });
       p2pBroadcastLobbyState(room);
     }
   }
 
   function p2pFindRejoinSlot(room, requestedSlot, cleanName) {
-    const activeSlots = room.matchConfig && Array.isArray(room.matchConfig.players)
-      ? room.matchConfig.players.map((p) => p.slot)
-      : room.slots.slice(0, room.playerCount).map((s) => s.slot);
+    const activeSlots =
+      room.matchConfig && Array.isArray(room.matchConfig.players)
+        ? room.matchConfig.players.map((p) => p.slot)
+        : room.slots.slice(0, room.playerCount).map((s) => s.slot);
     const activeSet = new Set(activeSlots);
     const lowerName = (cleanName || '').trim().toLowerCase();
 
-    // 1. Exact requested slot (from automatic reconnect or sessionStorage)
     if (requestedSlot && requestedSlot !== room.hostSlot && activeSet.has(requestedSlot)) {
       const s = room.slots[requestedSlot - 1];
       if (s) return s;
     }
-    // 2. Match a disconnected human slot by name
     if (lowerName) {
       const byName = room.slots.find(
         (s) =>
@@ -716,13 +1414,11 @@ window.AOE_NET = (function () {
       );
       if (byName) return byName;
     }
-    // 3. Any disconnected human slot in this match
     const anyDisc = room.slots.find(
       (s) => s.slot !== room.hostSlot && activeSet.has(s.slot) && s.disconnectedInGame
     );
     if (anyDisc) return anyDisc;
 
-    // 4. Take over an open AI slot in the active match so friends aren't locked out
     const aiSlot = room.slots.find(
       (s) => s.slot !== room.hostSlot && activeSet.has(s.slot) && !s.isHuman && !s.conn
     );
@@ -731,8 +1427,11 @@ window.AOE_NET = (function () {
 
   function p2pBindGuestConnection(room, conn) {
     let assignedSlot = null;
+    const localAsm = new Map();
 
-    conn.on('data', (msg) => {
+    attachPeerConnectionTelemetry(conn, `guest_${conn.peer ? conn.peer.slice(-6) : 'in'}`);
+
+    const processGuestMsg = (msg) => {
       if (!msg || typeof msg !== 'object' || !p2pHostRoom || p2pHostRoom !== room) return;
 
       if (assignedSlot !== null) {
@@ -745,13 +1444,16 @@ window.AOE_NET = (function () {
         return;
       }
       if (msg.type === 'pong') {
+        if (typeof msg.t === 'number') {
+          metrics.rttMs = Math.max(1, Date.now() - msg.t);
+        }
         return;
       }
 
       if (msg.type === 'join_lobby') {
         if (assignedSlot !== null) return;
 
-        // In-Game Rejoin Path!
+        // In-Game Rejoin Path
         if (room.inGame) {
           const reqSlot = parseInt(msg.rejoinSlot || 0, 10) || null;
           const cleanName = String(msg.name || '').trim().slice(0, 24);
@@ -766,7 +1468,6 @@ window.AOE_NET = (function () {
             return;
           }
 
-          // Replace any stale zombie connection on this slot cleanly
           if (target.conn && target.conn !== conn) {
             try {
               target.conn.close();
@@ -774,6 +1475,7 @@ window.AOE_NET = (function () {
           }
           assignedSlot = target.slot;
           target.isHuman = true;
+          target.ready = true;
           target.disconnectedInGame = false;
           target.conn = conn;
           target.lastRxAt = Date.now();
@@ -781,6 +1483,7 @@ window.AOE_NET = (function () {
             target.name = cleanName;
             target.reservedName = cleanName;
           }
+          recordEvent('p2p', 'guest_rejoined_ingame', { slot: assignedSlot, name: target.name });
 
           const serialized = p2pSerializeRoom(room);
           p2pSendToConn(
@@ -832,6 +1535,7 @@ window.AOE_NET = (function () {
         }
         assignedSlot = free.slot;
         free.isHuman = true;
+        free.ready = false;
         free.disconnectedInGame = false;
         free.name = String(msg.name || `Player ${assignedSlot}`).trim().slice(0, 24) || `Player ${assignedSlot}`;
         free.reservedName = free.name;
@@ -841,6 +1545,7 @@ window.AOE_NET = (function () {
         if (room.playerCount < assignedSlot) {
           room.playerCount = assignedSlot;
         }
+        recordEvent('p2p', 'guest_joined_lobby', { slot: assignedSlot, name: free.name });
         const serialized = p2pSerializeRoom(room);
         p2pSendToConn(
           conn,
@@ -858,6 +1563,16 @@ window.AOE_NET = (function () {
       }
 
       if (assignedSlot === null) return;
+
+      if (msg.type === 'set_ready') {
+        if (room.inGame) return;
+        const sObj = room.slots[assignedSlot - 1];
+        if (sObj && sObj.slot !== room.hostSlot) {
+          sObj.ready = Boolean(msg.ready);
+          p2pBroadcastLobbyState(room);
+        }
+        return;
+      }
 
       if (msg.type === 'leave_lobby') {
         p2pSendToConn(conn, { type: 'lobby_left' }, false);
@@ -878,12 +1593,14 @@ window.AOE_NET = (function () {
         handlers.command.forEach((fn) => fn(assignedSlot, msg.action, msg.payload || {}));
         return;
       }
-    });
+    };
 
+    conn.on('data', (raw) => ingestMaybeChunk(raw, localAsm, processGuestMsg));
     conn.on('close', () => {
       if (p2pHostRoom === room) p2pRemoveGuestConn(room, conn);
     });
-    conn.on('error', () => {
+    conn.on('error', (err) => {
+      recordEvent('err', 'guest_conn_error', { slot: assignedSlot, err: String((err && err.message) || err) });
       if (p2pHostRoom === room) p2pRemoveGuestConn(room, conn);
     });
   }
@@ -891,6 +1608,7 @@ window.AOE_NET = (function () {
   async function p2pCreateLobby(hostName, settings) {
     await ensurePeerLib();
     intentionalLeave = false;
+    connEpoch += 1;
     stopHeartbeat();
     destroyP2P();
     clearRoomState();
@@ -928,10 +1646,12 @@ window.AOE_NET = (function () {
           inGame = false;
           lobby = p2pSerializeRoom(p2pHostRoom);
           saveSession();
+          recordEvent('p2p', 'host_lobby_created', { code });
           startHeartbeat();
+          startDirectoryAnnounce();
 
-          // Auto-reconnect Host to signaling server if signaling drops during long matches
           p.on('disconnected', () => {
+            recordEvent('sig', 'host_peer_disconnected');
             if (peer === p && !p.destroyed && !intentionalLeave) {
               setTimeout(() => {
                 if (peer === p && !p.destroyed && p.disconnected) {
@@ -953,6 +1673,7 @@ window.AOE_NET = (function () {
         });
 
         p.on('error', (err) => {
+          recordEvent('err', 'host_peer_error', { type: err && err.type, msg: err && err.message });
           if (settled) return;
           settled = true;
           clearTimeout(timer);
@@ -974,6 +1695,9 @@ window.AOE_NET = (function () {
     await ensurePeerLib();
     intentionalLeave = false;
     const isAutoRejoin = Boolean(rejoinSlot && inGame);
+    const myEpoch = ++connEpoch;
+    guestChunkAsm.clear();
+
     if (!isAutoRejoin) {
       stopHeartbeat();
       destroyP2P();
@@ -994,6 +1718,7 @@ window.AOE_NET = (function () {
     }
     transport = 'p2p';
     myPlayerName = String(playerName || myPlayerName || '').trim().slice(0, 24);
+    recordEvent('p2p', isAutoRejoin ? 'guest_rejoin_dial' : 'guest_join_dial', { code: cleanCode, rejoinSlot });
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -1003,7 +1728,7 @@ window.AOE_NET = (function () {
         clearTimeout(timer);
         pendingJoinResolve = null;
         pendingJoinReject = null;
-        if (!isAutoRejoin) {
+        if (!isAutoRejoin && myEpoch === connEpoch) {
           destroyP2P();
           clearRoomState();
         }
@@ -1017,19 +1742,22 @@ window.AOE_NET = (function () {
       peer = p;
 
       const timer = setTimeout(() => {
+        recordEvent('err', 'guest_join_timeout', { code: cleanCode, ice: metrics.iceState });
         fail(`Lobby '${cleanCode}' not found or host is unreachable. Check the code and try again.`);
-      }, 10000);
+      }, 10500);
 
       p.on('open', () => {
-        if (settled) return;
+        if (settled || myEpoch !== connEpoch) return;
         const conn = p.connect(PEER_PREFIX + cleanCode, {
           reliable: true,
           serialization: 'json',
         });
         p2pHostConn = conn;
+        attachPeerConnectionTelemetry(conn, `host_${cleanCode}`);
 
         conn.on('open', () => {
-          if (settled) return;
+          if (settled || myEpoch !== connEpoch) return;
+          attachPeerConnectionTelemetry(conn, `host_${cleanCode}`);
           lastHostRxAt = Date.now();
           pendingJoinResolve = (data) => {
             if (settled) return;
@@ -1054,18 +1782,29 @@ window.AOE_NET = (function () {
           );
         });
 
-        conn.on('data', (msg) => {
+        conn.on('data', (raw) => {
+          if (myEpoch !== connEpoch) return;
           lastHostRxAt = Date.now();
-          if (!msg || typeof msg !== 'object') return;
-          if (msg.type === 'ping') {
-            p2pSendToConn(conn, { type: 'pong', t: msg.t || Date.now() }, false);
-            return;
-          }
-          if (msg.type === 'pong') return;
-          handleMessage(msg);
+          ingestMaybeChunk(raw, guestChunkAsm, (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'ping') {
+              p2pSendToConn(conn, { type: 'pong', t: msg.t || Date.now() }, false);
+              return;
+            }
+            if (msg.type === 'pong') {
+              if (typeof msg.t === 'number') {
+                metrics.rttMs = Math.max(1, Date.now() - msg.t);
+                emitDiagnostics();
+              }
+              return;
+            }
+            handleMessage(msg);
+          });
         });
 
         conn.on('close', () => {
+          if (myEpoch !== connEpoch) return;
+          recordEvent('p2p', 'guest_host_conn_closed', { settled, inGame, ice: metrics.iceState });
           if (!settled) {
             fail(`Lobby '${cleanCode}' closed or rejected connection.`);
             return;
@@ -1081,7 +1820,9 @@ window.AOE_NET = (function () {
           }
         });
 
-        conn.on('error', () => {
+        conn.on('error', (err) => {
+          if (myEpoch !== connEpoch) return;
+          recordEvent('err', 'guest_host_conn_error', { err: String((err && err.message) || err) });
           if (!settled) {
             fail(`Could not connect to lobby '${cleanCode}'.`);
           } else if (!intentionalLeave && inGame && !isHost && conn === p2pHostConn) {
@@ -1091,6 +1832,8 @@ window.AOE_NET = (function () {
       });
 
       p.on('error', (err) => {
+        if (myEpoch !== connEpoch) return;
+        recordEvent('err', 'guest_peer_error', { type: err && err.type, msg: err && err.message });
         if (!settled) {
           if (err && err.type === 'peer-unavailable') {
             fail(`Lobby '${cleanCode}' not found. Check the code and try again.`);
@@ -1133,6 +1876,7 @@ window.AOE_NET = (function () {
         lobby = msg.lobby || null;
         inGame = Boolean(lobby && lobby.inGame);
         saveSession();
+        recordEvent('room', msg.rejoin ? 'rejoined_match' : 'joined_lobby', { slot: mySlot, isHost });
         if (pendingJoinResolve) {
           const res = pendingJoinResolve;
           pendingJoinResolve = null;
@@ -1168,6 +1912,7 @@ window.AOE_NET = (function () {
         inGame = true;
         if (lobby) lobby.inGame = true;
         saveSession();
+        recordEvent('room', msg.rejoin ? 'game_resumed' : 'game_started', { mySlot, isHost });
         handlers.gameStart.forEach((fn) =>
           fn({
             seed: msg.seed,
@@ -1202,6 +1947,7 @@ window.AOE_NET = (function () {
       }
 
       case 'host_disconnected': {
+        recordEvent('room', 'host_disconnected', { msg: msg.message });
         stopHeartbeat();
         if (transport === 'p2p') destroyP2P();
         clearRoomState();
@@ -1212,6 +1958,7 @@ window.AOE_NET = (function () {
 
       case 'error': {
         const message = msg.message || 'Multiplayer error.';
+        recordEvent('err', 'server_error', { message });
         if (pendingJoinReject) {
           const rej = pendingJoinReject;
           pendingJoinResolve = null;
@@ -1268,7 +2015,6 @@ window.AOE_NET = (function () {
     if (!cleanCode) {
       throw new Error('Please enter a lobby code.');
     }
-    // Auto-fill saved slot if rejoining the same room code after refresh
     let resolvedSlot = rejoinSlot || null;
     if (!resolvedSlot) {
       const saved = getSavedSession();
@@ -1300,6 +2046,8 @@ window.AOE_NET = (function () {
 
   function leaveLobby() {
     intentionalLeave = true;
+    connEpoch += 1;
+    recordEvent('room', 'intentional_leave');
     stopHeartbeat();
     cancelReconnectLoop();
     clearSavedSession();
@@ -1327,6 +2075,12 @@ window.AOE_NET = (function () {
     clearRoomState();
   }
 
+  function setReady(isReady) {
+    const val = Boolean(isReady);
+    if (transport === 'p2p' && isHost && p2pHostRoom) return;
+    sendRaw({ type: 'set_ready', ready: val });
+  }
+
   function updatePlayer(slot, patch) {
     const payload = Object.assign({ type: 'update_player', slot }, patch || {});
     if (slot === mySlot && patch && patch.name) {
@@ -1351,7 +2105,11 @@ window.AOE_NET = (function () {
 
   function startMatch(seed, config) {
     if (transport === 'p2p' && isHost && p2pHostRoom) {
-      if (p2pHostRoom.inGame) return;
+      if (p2pHostRoom.inGame) return false;
+      if (!p2pAllHumansReady(p2pHostRoom)) {
+        handlers.error.forEach((fn) => fn("Waiting for all players to click I'm Ready."));
+        return false;
+      }
       p2pHostRoom.inGame = true;
       p2pHostRoom.matchSeed = seed;
       p2pHostRoom.matchConfig = config;
@@ -1365,9 +2123,10 @@ window.AOE_NET = (function () {
       };
       p2pBroadcastGuests(p2pHostRoom, startMsg, null, false);
       handleMessage(startMsg);
-      return;
+      return true;
     }
     sendRaw({ type: 'start_match', seed, config });
+    return true;
   }
 
   function sendCommand(action, payload) {
@@ -1382,11 +2141,21 @@ window.AOE_NET = (function () {
   function sendState(snapshot) {
     if (transport === 'p2p' && isHost && p2pHostRoom) {
       if (!p2pHostRoom.inGame) return false;
-      // droppable=true enforces 64KB per-guest backpressure so slow guests never freeze or crash!
       p2pBroadcastGuests(p2pHostRoom, { type: 'state', snapshot }, null, true);
       return true;
     }
-    return sendRaw({ type: 'state', snapshot });
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const raw = JSON.stringify({ type: 'state', snapshot });
+      metrics.lastSnapBytes = raw.length;
+      if (raw.length > metrics.maxSnapBytes) metrics.maxSnapBytes = raw.length;
+      try {
+        ws.send(raw);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 
   function sendStateToSlot(targetSlot, snapshot) {
@@ -1400,7 +2169,68 @@ window.AOE_NET = (function () {
     return sendRaw({ type: 'state_target', targetSlot, snapshot });
   }
 
-  // Test helper: simulates an abrupt guest disconnect so we can verify auto-reconnect cleanly
+  function getDiagnostics() {
+    return {
+      matchTime: getMatchTimeStr(),
+      transport: transport || (isStaticHost() ? 'p2p' : 'ws'),
+      role: isHost ? 'host' : roomCode ? 'guest' : 'idle',
+      roomCode,
+      mySlot,
+      connected:
+        transport === 'p2p'
+          ? Boolean(peer && !peer.destroyed && (isHost || (p2pHostConn && p2pHostConn.open)))
+          : Boolean(ws && ws.readyState === WebSocket.OPEN),
+      reconnecting,
+      rttMs: metrics.rttMs,
+      iceState: metrics.iceState,
+      connState: metrics.connState,
+      sigState: metrics.sigState,
+      candidateType: metrics.candidateType,
+      maxMessageSize: metrics.maxMessageSize,
+      bufferedAmount: metrics.bufferedAmount,
+      lastSnapBytes: metrics.lastSnapBytes,
+      maxSnapBytes: metrics.maxSnapBytes,
+      maxChunkBytes: metrics.maxChunkBytes,
+      chunksSent: metrics.chunksSent,
+      chunksRecv: metrics.chunksRecv,
+      droppedStateFrames: metrics.droppedStateFrames,
+      reconnectCount: metrics.reconnectCount,
+      bytesSentPerSec: metrics.bytesSentPerSec,
+      bytesRecvPerSec: metrics.bytesRecvPerSec,
+      logCount: flightLog.length,
+    };
+  }
+
+  function exportLogJson() {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        userAgent: navigator.userAgent,
+        pageUrl: window.location.href,
+        diagnostics: getDiagnostics(),
+        events: flightLog.slice(-MAX_FLIGHT_EVENTS),
+      },
+      null,
+      2
+    );
+  }
+
+  function clearFlightLog() {
+    flightLog = [];
+    try {
+      localStorage.removeItem(FLIGHT_LOG_KEY);
+    } catch (_) {}
+    emitDiagnostics();
+  }
+
+  function getRecentLogs(limit) {
+    return flightLog.slice(-(limit || 80));
+  }
+
+  function setMatchTimeProvider(fn) {
+    if (typeof fn === 'function') matchTimeProvider = fn;
+  }
+
   function _debugDropGuestConn() {
     if (transport === 'p2p' && !isHost && p2pHostConn) {
       try {
@@ -1412,6 +2242,20 @@ window.AOE_NET = (function () {
       } catch (_) {}
     }
   }
+
+  // Record visibility & browser online/offline transitions in the flight recorder
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) lastVisibleAt = Date.now();
+    if (roomCode || inGame) {
+      recordEvent('env', document.hidden ? 'tab_hidden' : 'tab_visible');
+    }
+  });
+  window.addEventListener('online', () => {
+    if (roomCode || inGame) recordEvent('env', 'network_online');
+  });
+  window.addEventListener('offline', () => {
+    if (roomCode || inGame) recordEvent('env', 'network_offline');
+  });
 
   function on(eventName, fn) {
     if (handlers[eventName]) {
@@ -1427,6 +2271,8 @@ window.AOE_NET = (function () {
     joinLobby,
     rejoinMatch,
     leaveLobby,
+    discoverLobbies,
+    setReady,
     updatePlayer,
     updateSettings,
     startMatch,
@@ -1434,6 +2280,11 @@ window.AOE_NET = (function () {
     sendState,
     sendStateToSlot,
     getSavedSession,
+    getDiagnostics,
+    getRecentLogs,
+    exportLogJson,
+    clearFlightLog,
+    setMatchTimeProvider,
     on,
     _debugDropGuestConn,
     getTransport: () => transport || (isStaticHost() ? 'p2p' : 'ws'),

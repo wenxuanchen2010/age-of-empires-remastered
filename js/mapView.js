@@ -109,6 +109,14 @@ window.AOE_MAP_VIEW = (function () {
   let elResFood = null;
   let elResUpkeep = null;
   let elResPop = null;
+  let elHudMatchClock = null;
+  let btnNetDiag = null;
+  let elNetDiagDot = null;
+  let elNetDiagLabel = null;
+  let elNetDiagModal = null;
+  let elNetDiagGrid = null;
+  let elNetDiagLog = null;
+  let lastClockSec = -1;
   let elPopBoardList = null;
 
   // Build menu & tablet touch controls
@@ -281,6 +289,117 @@ window.AOE_MAP_VIEW = (function () {
     elResFood = document.getElementById('res-food');
     elResUpkeep = document.getElementById('res-upkeep');
     elResPop = document.getElementById('res-pop');
+    elHudMatchClock = document.getElementById('hud-match-clock');
+    btnNetDiag = document.getElementById('btn-net-diag');
+    elNetDiagDot = document.getElementById('net-diag-dot');
+    elNetDiagLabel = document.getElementById('net-diag-label');
+    elNetDiagModal = document.getElementById('net-diag-modal');
+    elNetDiagGrid = document.getElementById('net-diag-grid');
+    elNetDiagLog = document.getElementById('net-diag-log');
+
+    const closeNetDiag = () => {
+      if (elNetDiagModal) elNetDiagModal.classList.add('hidden');
+    };
+    const renderNetDiagModal = () => {
+      if (!window.AOE_NET || !elNetDiagGrid || !elNetDiagLog) return;
+      const d = window.AOE_NET.getDiagnostics();
+      const kb = (b) => `${(Number(b || 0) / 1024).toFixed(1)} KB`;
+      const pathMap = {
+        host: 'LAN (host)',
+        srflx: 'Internet Direct (STUN)',
+        prflx: 'Internet Direct (NAT)',
+        relay: 'Relay (TURN)',
+        ws: 'WebSocket (/ws)',
+      };
+      const items = [
+        [t('diag_match_time'), d.matchTime || '00:00'],
+        [t('diag_transport'), `${(d.transport || 'ws').toUpperCase()} · ${d.role || 'idle'}`],
+        [t('diag_path'), pathMap[d.candidateType] || d.candidateType || 'unknown'],
+        [t('diag_ice'), `${d.iceState} / ${d.connState}`],
+        [t('diag_rtt'), d.rttMs !== null ? `${d.rttMs} ms` : '—'],
+        [t('diag_snap_size'), `${kb(d.lastSnapBytes)} (max ${kb(d.maxSnapBytes)})`],
+        [t('diag_chunk_max'), `${kb(d.maxChunkBytes)} / sctp ${d.maxMessageSize ? kb(d.maxMessageSize) : 'auto'}`],
+        [t('diag_drops'), `${d.droppedStateFrames} drop · ${d.reconnectCount} recon`],
+      ];
+      elNetDiagGrid.innerHTML = items
+        .map(
+          ([k, v]) =>
+            `<div class="net-diag-cell"><span>${escapeHtml(k)}</span><strong>${escapeHtml(String(v))}</strong></div>`
+        )
+        .join('');
+      const logs = window.AOE_NET.getRecentLogs(60);
+      elNetDiagLog.textContent = logs.length
+        ? logs
+            .slice()
+            .reverse()
+            .map((e) => `[${e.mt}] ${e.cat.toUpperCase()} ${e.msg}${e.d ? ' ' + JSON.stringify(e.d) : ''}`)
+            .join('\n')
+        : t('diag_no_events');
+    };
+
+    if (btnNetDiag) {
+      btnNetDiag.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!elNetDiagModal) return;
+        renderNetDiagModal();
+        elNetDiagModal.classList.remove('hidden');
+      });
+    }
+    const btnCloseDiag1 = document.getElementById('btn-close-net-diag');
+    const btnCloseDiag2 = document.getElementById('btn-close-net-diag-footer');
+    const btnCopyDiag = document.getElementById('btn-copy-net-log');
+    const btnDlDiag = document.getElementById('btn-download-net-log');
+    const btnClrDiag = document.getElementById('btn-clear-net-log');
+    if (btnCloseDiag1) btnCloseDiag1.addEventListener('click', closeNetDiag);
+    if (btnCloseDiag2) btnCloseDiag2.addEventListener('click', closeNetDiag);
+    if (elNetDiagModal) {
+      elNetDiagModal.addEventListener('click', (e) => {
+        if (e.target === elNetDiagModal) closeNetDiag();
+      });
+    }
+    if (btnCopyDiag) {
+      btnCopyDiag.addEventListener('click', async () => {
+        if (!window.AOE_NET) return;
+        const json = window.AOE_NET.exportLogJson();
+        try {
+          await navigator.clipboard.writeText(json);
+        } catch (_) {
+          const ta = document.createElement('textarea');
+          ta.value = json;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        const orig = btnCopyDiag.textContent;
+        btnCopyDiag.textContent = t('copied');
+        setTimeout(() => {
+          btnCopyDiag.textContent = orig;
+        }, 1400);
+      });
+    }
+    if (btnDlDiag) {
+      btnDlDiag.addEventListener('click', () => {
+        if (!window.AOE_NET) return;
+        const json = window.AOE_NET.exportLogJson();
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `aoe-net-log-${Date.now()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+    }
+    if (btnClrDiag) {
+      btnClrDiag.addEventListener('click', () => {
+        if (window.AOE_NET) window.AOE_NET.clearFlightLog();
+        renderNetDiagModal();
+      });
+    }
+    window._aoeRenderNetDiag = renderNetDiagModal;
     elPopBoardList = document.getElementById('pop-board-list');
 
     btnOpenBuild = document.getElementById('btn-open-build');
@@ -2552,18 +2671,67 @@ window.AOE_MAP_VIEW = (function () {
     elGameOverModal.classList.remove('hidden');
   }
 
+  function formatMatchTime(sec) {
+    const total = Math.max(0, Math.floor(sec || 0));
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function updateMatchClockDisplay() {
+    if (!elHudMatchClock || !sim) return;
+    const sec = Math.max(0, Math.floor(sim.elapsed || 0));
+    if (sec !== lastClockSec) {
+      lastClockSec = sec;
+      elHudMatchClock.textContent = formatMatchTime(sec);
+    }
+  }
+
+  function updateNetDiagBadge(diag) {
+    if (!btnNetDiag || !elNetDiagDot || !elNetDiagLabel) return;
+    if (netMode === 'single') {
+      btnNetDiag.classList.add('hidden');
+      return;
+    }
+    btnNetDiag.classList.remove('hidden');
+    const d = diag || (window.AOE_NET ? window.AOE_NET.getDiagnostics() : null);
+    if (!d) return;
+    let status = 'ok';
+    if (!d.connected || d.reconnecting || d.iceState === 'failed' || d.iceState === 'disconnected') {
+      status = 'bad';
+    } else if ((d.rttMs !== null && d.rttMs > 180) || d.bufferedAmount > 32768) {
+      status = 'warn';
+    }
+    elNetDiagDot.className = `net-dot ${status}`;
+    const tr = (d.transport || 'p2p').toUpperCase();
+    elNetDiagLabel.textContent = d.reconnecting
+      ? t('reconnecting_short')
+      : d.rttMs !== null
+      ? `${d.rttMs}ms`
+      : tr;
+    if (elNetDiagModal && !elNetDiagModal.classList.contains('hidden') && window._aoeRenderNetDiag) {
+      window._aoeRenderNetDiag();
+    }
+  }
+
   function startLoop() {
     if (rafId) cancelAnimationFrame(rafId);
     if (hostBgInterval) {
-      clearInterval(hostBgInterval);
+      if (typeof hostBgInterval.stop === 'function') hostBgInterval.stop();
+      else clearInterval(hostBgInterval);
       hostBgInterval = null;
     }
     lastFrameTime = performance.now();
+    lastClockSec = -1;
+    updateMatchClockDisplay();
     rafId = requestAnimationFrame(tickFrame);
 
-    // Keep Host simulation & snapshot broadcasts ticking even if the Host tab is backgrounded
+    // Keep Host simulation & snapshot broadcasts ticking reliably via Web Worker even when Host tab is backgrounded
     if (netMode === 'host') {
-      hostBgInterval = setInterval(() => {
+      const hostBgTick = () => {
         if (!isActive || !world || !sim || netMode !== 'host') return;
         const now = performance.now();
         if (now - lastFrameTime >= 110) {
@@ -2579,7 +2747,24 @@ window.AOE_MAP_VIEW = (function () {
             window.AOE_NET.sendState(SIM.createSnapshot(sim));
           }
         }
-      }, 100);
+      };
+      try {
+        const blob = new Blob([`setInterval(() => postMessage(1), 100);`], { type: 'application/javascript' });
+        const url = URL.createObjectURL(blob);
+        const w = new Worker(url);
+        URL.revokeObjectURL(url);
+        w.onmessage = hostBgTick;
+        hostBgInterval = {
+          stop() {
+            try {
+              w.terminate();
+            } catch (_) {}
+          },
+        };
+      } catch (_) {
+        const id = setInterval(hostBgTick, 100);
+        hostBgInterval = { stop: () => clearInterval(id) };
+      }
     }
   }
 
@@ -2589,7 +2774,8 @@ window.AOE_MAP_VIEW = (function () {
       rafId = null;
     }
     if (hostBgInterval) {
-      clearInterval(hostBgInterval);
+      if (typeof hostBgInterval.stop === 'function') hostBgInterval.stop();
+      else clearInterval(hostBgInterval);
       hostBgInterval = null;
     }
   }
@@ -2605,7 +2791,17 @@ window.AOE_MAP_VIEW = (function () {
 
   function setupNetListeners() {
     clearNetListeners();
+    updateNetDiagBadge();
     if (netMode === 'single' || !window.AOE_NET) return;
+
+    if (typeof window.AOE_NET.setMatchTimeProvider === 'function') {
+      window.AOE_NET.setMatchTimeProvider(() => formatMatchTime(sim ? sim.elapsed : 0));
+    }
+    netUnsubscribers.push(
+      window.AOE_NET.on('diagnostics', (diag) => {
+        updateNetDiagBadge(diag);
+      })
+    );
 
     let elReconnectBanner = null;
     function setReconnectBanner(msg) {
@@ -2802,6 +2998,7 @@ window.AOE_MAP_VIEW = (function () {
       lastUpkeepDisplaySec = remUpkeep;
       elResUpkeep.textContent = `${remUpkeep}s`;
     }
+    updateMatchClockDisplay();
 
     // Keep open Base/Troop/Villager popups live
     if (!elBasePopup.classList.contains('hidden')) refreshBasePopup();
