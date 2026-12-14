@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.13.0] - 2026-12-13
+### Added — 1-Tile Stone Walls & Persistent Continuous Wall-Building Mode
+- **1-Tile Stone Walls (`js/data.js`, `js/gameSim.js`, `js/renderSprites.js`)**: Added the `wall` defensive structure available to all 10 civilizations (`1×1` tile footprint, `5 Wood · 5 Iron`, `100 HP`), rendered with a crisp 2.5D crenellated ashlar-stone sprite and exact `1×1` placement preview.
+- **1-Second Self-Construction & Tactical Collision (`js/gameSim.js`)**: Walls automatically construct over `1.0s` without requiring or interrupting any villager (`selfConstructing: true`, synced in multiplayer via `sc`), block unit movement across walled tiles (with escape-outward safety if built on top of a unit), and cause blocked enemy troops to attack enemy walls automatically.
+- **Persistent Wall-Building Mode (`js/mapView.js`, `js/i18n.js`)**: Selecting **Wall** keeps wall-building mode continuously active across placements without re-clicking the Build menu until the player explicitly clicks **Cancel** (or presses `Esc`). Updated EN / 中文 / ES localization, Rules & Perks Codex, and Release Notes.
+
 ## [v2.12.0] - 2026-12-13
 ### Added
 - **Game Mode Selection Button & Picker Modal (`index.html`, `css/styles.css`, `js/menu.js`, `js/i18n.js`)**: Added a dedicated **Game Mode** selection button in both the Main Menu and Multiplayer Lobby that opens an imperial Game Mode Picker modal comparing **Classic** and **Deathmatch** starting rules (localized in EN / 中文 / ES, with live Host sync in 10-player Multiplayer via WebRTC P2P and `server.py`).
