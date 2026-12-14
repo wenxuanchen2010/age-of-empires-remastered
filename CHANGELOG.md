@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.13.1] - 2026-12-13
+### Fixed — Automatic Wall Detour Pathfinding (Villagers & Troops)
+- **8-Directional Bounded Grid A* Around Walls (`js/gameSim.js`)**: Added zero-GC preallocated grid A* pathfinding (`findWallDetourPath`) with O(1) wall-tile hash indexing (`_wallTileMap`), strict no-corner-cutting on diagonals, line-of-sight string-pulling smoothing (`hasClearWallLOS`), and automatic cache invalidation on wall placement/destruction (`_wallRevision`). Villagers, Miners, and all Military Troops now smoothly route around long wall lines, L/U corners, and through 1-tile gate gaps instead of getting stuck, while enemy troops automatically breach completely sealed enemy walls.
+
 ## [v2.13.0] - 2026-12-13
 ### Added — 1-Tile Stone Walls & Persistent Continuous Wall-Building Mode
 - **1-Tile Stone Walls (`js/data.js`, `js/gameSim.js`, `js/renderSprites.js`)**: Added the `wall` defensive structure available to all 10 civilizations (`1×1` tile footprint, `5 Wood · 5 Iron`, `100 HP`), rendered with a crisp 2.5D crenellated ashlar-stone sprite and exact `1×1` placement preview.
