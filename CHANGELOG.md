@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.14.2] - 2026-12-14
+### Added — Building Tech-Tree Prerequisites
+- **Melee Training Grounds Prerequisite (`js/data.js`, `js/gameSim.js`, `js/aiController.js`, `js/mapView.js`)**: **Horse Field** and all society special unit training buildings (**Cart Grounds**, **Agoge**, **Elephant Training**, **Mosque**) now require a completed **Training Grounds** for both human players and AI (Mongolia is exempt for Horse Field since it cannot build Training Grounds).
+- **Archery Academy Prerequisite**: **Archer Towers** now require a completed **Archery Academy** for both human players and AI.
+- **Build Menu Lock Indicators & Codex (`js/mapView.js`, `css/styles.css`, `js/i18n.js`)**: Locked buildings display `🔒 Requires <Building>` in amber in the Build menu and unlock immediately once the prerequisite finishes constructing.
+
 ## [v2.14.1] - 2026-12-14
 ### Balanced — Revolution Mode (King Buffs & Rebel Base Takeover)
 - **Royal Starting Town (`js/gameSim.js`)**: The designated Revolution **King** (player or AI) now starts with **20 Villagers** and **5 completed Huts** around their Base (Rebels still start with 2 Villagers & 1 Base).

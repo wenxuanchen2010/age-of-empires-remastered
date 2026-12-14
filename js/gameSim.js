@@ -600,6 +600,29 @@ window.AOE_GAME_SIM = (function () {
     return BUILDINGS.filter((b) => canPlayerBuildType(sim, slot, b.id));
   }
 
+  function hasCompletedBuilding(sim, slot, typeId) {
+    if (!sim || !typeId) return false;
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (b.ownerSlot === slot && b.type === typeId && b.hp > 0 && !b.underConstruction && !b.relocating) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the prerequisite building ID still missing before `slot` may construct `typeId`, or null if unlocked.
+   * Societies that cannot build the prerequisite (e.g. Mongolia has no Training Grounds) are exempt to prevent soft-locks.
+   */
+  function getMissingBuildingPrerequisite(sim, slot, typeId) {
+    const def = getBuildingDef(typeId);
+    if (!def || !def.requiresBuilding) return null;
+    const reqId = def.requiresBuilding;
+    if (!canPlayerBuildType(sim, slot, reqId)) return null;
+    return hasCompletedBuilding(sim, slot, reqId) ? null : reqId;
+  }
+
   function isRevolutionBoss(sim, slot) {
     return Boolean(sim && sim.gameMode === 'revolution' && sim.revolutionBossSlot === slot);
   }
@@ -1101,6 +1124,14 @@ window.AOE_GAME_SIM = (function () {
       return { ok: false, reason: tr('err_not_avail_soc') };
     }
     if (!opts.skipCostCheck) {
+      const missingPrereq = getMissingBuildingPrerequisite(sim, slot, typeId);
+      if (missingPrereq) {
+        const reqDef = getBuildingDef(missingPrereq);
+        return {
+          ok: false,
+          reason: tr('err_need_prereq', { name: bName(missingPrereq, reqDef ? reqDef.name : missingPrereq) }),
+        };
+      }
       const woodCost = def.woodCost || 0;
       const ironCost = def.ironCost || 0;
       if (player.resources.wood < woodCost && player.resources.iron < ironCost) {
@@ -5013,6 +5044,8 @@ window.AOE_GAME_SIM = (function () {
     getPlayerSocietyId,
     canPlayerBuildType,
     getAvailableBuildingsForPlayer,
+    hasCompletedBuilding,
+    getMissingBuildingPrerequisite,
     isRevolutionBoss,
     getRevolutionResourceMultiplier,
     getRevolutionBuildTimeMultiplier,

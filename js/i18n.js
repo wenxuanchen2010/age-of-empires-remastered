@@ -444,6 +444,8 @@ window.AOE_I18N = (function () {
       err_full_hp: 'Building is already at full HP',
       err_out_bounds: 'Out of map bounds',
       err_not_avail_soc: 'Not available for your society',
+      err_need_prereq: 'Build {name} first',
+      req_building_lock: '🔒 Requires {name}',
       err_need_wood: 'Need {n} Wood',
       err_need_iron: 'Need {n} Iron',
       err_need_gold: 'Need {n} Gold',
@@ -882,6 +884,8 @@ window.AOE_I18N = (function () {
       err_full_hp: '建筑已是满血状态',
       err_out_bounds: '超出地图边界',
       err_not_avail_soc: '当前文明无法建造该建筑',
+      err_need_prereq: '需先建成{name}',
+      req_building_lock: '🔒 需先建造：{name}',
       err_need_wood: '需要 {n} 木材',
       err_need_iron: '需要 {n} 铁矿',
       err_need_gold: '需要 {n} 金子',
@@ -1319,6 +1323,8 @@ window.AOE_I18N = (function () {
       err_full_hp: 'El edificio ya tiene la salud al máximo',
       err_out_bounds: 'Fuera de los límites del mapa',
       err_not_avail_soc: 'No disponible para tu civilización',
+      err_need_prereq: 'Construye {name} primero',
+      req_building_lock: '🔒 Requiere {name}',
       err_need_wood: 'Necesitas {n} Madera',
       err_need_iron: 'Necesitas {n} Hierro',
       err_need_gold: 'Necesitas {n} Oro',
@@ -2232,10 +2238,10 @@ window.AOE_I18N = (function () {
           : ['Building', 'Availability', 'Cost', 'HP', 'Size', 'Function & Society Notes'];
       const intro =
         currentLang === 'zh'
-          ? '<strong>建筑规则：</strong>普通建筑占 <strong>4 格（2×2）</strong>且需 1 名村民耗时 10 秒建造；<strong>城墙</strong>仅占 <strong>1 格</strong>（5 木 · 5 铁 · 100 生命），<strong>1 秒自动建成无需村民</strong>，点击城墙后可连续建墙直至点击取消。每座农田/矿场或军事训练建筑同时仅允许 <strong>1 名村民</strong>工作或训练。'
+          ? '<strong>建筑规则：</strong>普通建筑占 <strong>4 格（2×2）</strong>且需 1 名村民耗时 10 秒建造；<strong>城墙</strong>仅占 <strong>1 格</strong>（5 木 · 5 铁 · 100 生命），<strong>1 秒自动建成无需村民</strong>，点击城墙后可连续建墙直至点击取消。<strong>科技前置：</strong>马场与所有文明专属训练建筑须先建成<strong>训练场</strong>（蒙古除外）；<strong>箭塔</strong>须先建成<strong>箭术学院</strong>。'
           : currentLang === 'es'
-          ? '<strong>Reglas de Edificios:</strong> Los edificios normales ocupan <strong>4 casillas (2×2)</strong> y requieren 1 aldeano (10s); los <strong>Muros</strong> ocupan <strong>1 casilla</strong> (5 Madera · 5 Hierro · 100 HP), se construyen solos en <strong>1s sin aldeano</strong> y permanecen activos para colocar en serie hasta pulsar Cancelar.'
-          : '<strong>Building Rules:</strong> Standard buildings occupy <strong>4 tiles (2×2)</strong> and take 1 villager (10s); <strong>Walls</strong> cover <strong>1 tile</strong> (5 Wood · 5 Iron · 100 HP), self-build in <strong>1s with no villager</strong>, and stay in continuous wall-building mode until you click Cancel. Only <strong>1 villager</strong> can work a Farm/Mine or train at any military station at a time.';
+          ? '<strong>Reglas de Edificios:</strong> Los edificios normales ocupan <strong>4 casillas (2×2)</strong> (10s); los <strong>Muros</strong> ocupan <strong>1 casilla</strong> (1s sin aldeano). <strong>Requisitos:</strong> el Establo y edificios especiales requieren <strong>Campo de Entrenamiento</strong> (excepto Mongolia); las <strong>Torres de Arqueros</strong> requieren <strong>Academia de Arquería</strong>.'
+          : '<strong>Building Rules:</strong> Standard buildings occupy <strong>4 tiles (2×2)</strong> and take 1 villager (10s); <strong>Walls</strong> cover <strong>1 tile</strong> (5 Wood · 5 Iron · 100 HP) and self-build in <strong>1s</strong>. <strong>Prerequisites:</strong> Horse Fields and all special unit buildings require a completed <strong>Training Grounds</strong> (Mongolia exempt); <strong>Archer Towers</strong> require a completed <strong>Archery Academy</strong>.';
 
       const rows = BUILDINGS.map((b) => {
         const cost = costText(b.woodCost, b.ironCost);
@@ -2468,9 +2474,36 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.14.1',
+        version: 'v2.14.2',
         date: '2026-12-14',
         latest: true,
+        tag: { en: 'Building Tech Tree', zh: '建筑前置科技树', es: 'Árbol Tecnológico' },
+        title: {
+          en: 'Building Prerequisites — Horse Field & Special Unit Buildings Require Training Grounds; Archer Towers Require Archery Academy',
+          zh: '新增建筑前置条件：马场与文明专属建筑须先建成训练场，箭塔须先建成箭术学院',
+          es: 'Requisitos de Edificios: Establo y Edificios Especiales Requieren Campo de Entrenamiento; Torres Requieren Academia de Arquería',
+        },
+        items: {
+          en: [
+            '<strong>Cavalry &amp; Special Unit Building Prerequisite</strong>: Every player and AI must now build a completed <strong>Training Grounds</strong> before unlocking <strong>Horse Field</strong>, <strong>Cart Grounds</strong>, <strong>Agoge</strong>, <strong>Elephant Training</strong>, and <strong>Mosque</strong> (Mongolia remains exempt for Horse Field since it cannot build Training Grounds).',
+            '<strong>Archer Tower Prerequisite</strong>: Every player and AI must now build a completed <strong>Archery Academy</strong> before constructing <strong>Archer Towers</strong>.',
+            '<strong>Live Build Menu Lock Indicators &amp; AI Compliance</strong>: Locked buildings clearly display <code>🔒 Requires ...</code> in the Build menu and unlock immediately upon completion; AI empires follow the exact same tech-tree order.',
+          ],
+          zh: [
+            '<strong>骑兵与特色兵种建筑前置</strong>：所有玩家与 AI 必须先建成<strong>训练场</strong>，方可建造<strong>马场</strong>、<strong>战车场</strong>、<strong>斯巴达演武场</strong>、<strong>象训场</strong>与<strong>清真寺</strong>（蒙古因无法建训练场，马场自动豁免）。',
+            '<strong>箭塔前置条件</strong>：所有玩家与 AI 必须先建成<strong>箭术学院</strong>，方可建造<strong>箭塔</strong>。',
+            '<strong>建造菜单锁定提示与 AI 同步遵守</strong>：未解锁建筑在建造菜单清晰标注 <code>🔒 需先建造：...</code>，前置建筑建成瞬间自动解锁；所有 AI 同样严格遵守该科技顺序。',
+          ],
+          es: [
+            '<strong>Requisito para Caballería y Edificios Especiales</strong>: Jugadores e IA deben completar un <strong>Campo de Entrenamiento</strong> antes de construir <strong>Establo</strong>, <strong>Taller de Carros</strong>, <strong>Agogé</strong>, <strong>Campo de Elefantes</strong> o <strong>Mezquita</strong> (Mongolia exenta para Establo).',
+            '<strong>Requisito para Torres de Arqueros</strong>: Requieren completar primero una <strong>Academia de Arquería</strong>.',
+          ],
+        },
+      },
+      {
+        version: 'v2.14.1',
+        date: '2026-12-14',
+        latest: false,
         tag: { en: 'Revolution Balance · King', zh: '革命模式平衡 · 国王强化', es: 'Balance Revolución · Rey' },
         title: {
           en: 'Revolution Mode Balance — King Starts with 20 Villagers & 5 Huts, 1s Build Time, Rebel Base Takeover & +100 Pop Cap per Defeated Rebel',

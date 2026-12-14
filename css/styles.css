@@ -3982,3 +3982,12 @@ body.immersive-fs .app-shell {
   color: #fef08a;
   font-weight: 800;
 }
+
+.build-item.locked {
+  border-color: rgba(246, 173, 85, 0.35);
+}
+
+.build-item.locked .build-item-desc {
+  color: #f6ad55;
+  font-weight: 600;
+}

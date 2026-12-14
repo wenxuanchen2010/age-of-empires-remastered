@@ -389,7 +389,7 @@ window.AOE_AI = (function () {
         builtThisTick = tryBuild(SIM, sim, player, mem, 'gold_mine', anchorX, anchorY, false);
       }
 
-      // Priority 4: Society Special Building (200 Wood, 50 Iron) once economy is rolling
+      // Priority 4: Society Special Building (200 Wood, 50 Iron) once economy & prerequisite (Training Grounds) are ready
       if (
         !builtThisTick &&
         specialBuildingType &&
@@ -397,12 +397,13 @@ window.AOE_AI = (function () {
         mines.length >= 1 &&
         villagers.length >= 5 &&
         player.resources.wood >= 200 &&
-        player.resources.iron >= 50
+        player.resources.iron >= 50 &&
+        (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, specialBuildingType))
       ) {
         builtThisTick = tryBuild(SIM, sim, player, mem, specialBuildingType, anchorX, anchorY, false);
       }
 
-      // Priority 5: Standard Military Stations (Mongolia skips Training Grounds)
+      // Priority 5: Standard Military Stations (Training Grounds unlocks Horse Field & special buildings; Archery Academy unlocks Archer Towers)
       if (!builtThisTick && mines.length >= 1 && villagers.length >= 4) {
         if (
           SIM.canPlayerBuildType(sim, slot, 'training_grounds') &&
@@ -412,7 +413,11 @@ window.AOE_AI = (function () {
           builtThisTick = tryBuild(SIM, sim, player, mem, 'training_grounds', anchorX, anchorY, false);
         } else if (aas.length < desiredEachMilitary && player.resources.wood >= 100) {
           builtThisTick = tryBuild(SIM, sim, player, mem, 'archery_academy', anchorX, anchorY, false);
-        } else if (hfs.length < desiredEachMilitary && player.resources.wood >= 100) {
+        } else if (
+          hfs.length < desiredEachMilitary &&
+          player.resources.wood >= 100 &&
+          (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'horse_field'))
+        ) {
           builtThisTick = tryBuild(SIM, sim, player, mem, 'horse_field', anchorX, anchorY, false);
         }
       }
@@ -427,13 +432,14 @@ window.AOE_AI = (function () {
         builtThisTick = tryBuild(SIM, sim, player, mem, 'mine', anchorX, anchorY, false);
       }
 
-      // Priority 7: Defensive Archer Towers facing map center
+      // Priority 7: Defensive Archer Towers facing map center (requires completed Archery Academy)
       if (
         !builtThisTick &&
         towers.length < desiredTowers &&
         mines.length >= 1 &&
         player.resources.wood >= 50 &&
-        player.resources.iron >= 40
+        player.resources.iron >= 40 &&
+        (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'archer_tower'))
       ) {
         builtThisTick = tryBuild(SIM, sim, player, mem, 'archer_tower', anchorX, anchorY, true);
       }

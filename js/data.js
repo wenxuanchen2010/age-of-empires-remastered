@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.14.1';
+  const APP_VERSION = 'v2.14.2';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -386,6 +386,7 @@ window.AOE_DATA = (function () {
       ironCost: 0,
       maxHp: 560,
       radius: 1.0,
+      requiresBuilding: 'training_grounds',
       summary: 'Trains Cavalry (15s · 15 Iron · 20 Gold · 2 Pop)',
     },
     {
@@ -398,6 +399,7 @@ window.AOE_DATA = (function () {
       attack: 4.5,
       range: 5.0,
       attackCooldown: 1.1,
+      requiresBuilding: 'archery_academy',
       summary: 'Defense tower (4.5 Dmg · 5-tile range)',
     },
     {
@@ -420,6 +422,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'rome',
+      requiresBuilding: 'training_grounds',
       summary: 'Rome · Trains Chariot (30s · 20 Gold · 3 Pop)',
     },
     {
@@ -430,6 +433,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'greece',
+      requiresBuilding: 'training_grounds',
       summary: 'Greece · Trains Spartan (30s · 20 Gold · 2 Pop)',
     },
     {
@@ -440,6 +444,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'mali',
+      requiresBuilding: 'training_grounds',
       summary: 'Mali · Trains Elephant Rider (40s · 20 Gold · 5 Pop)',
     },
     {
@@ -450,6 +455,7 @@ window.AOE_DATA = (function () {
       maxHp: 600,
       radius: 1.0,
       societyId: 'persia',
+      requiresBuilding: 'training_grounds',
       summary: 'Persia · Trains Priest (60s · 20 Gold · Converts slain)',
     },
   ];

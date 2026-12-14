@@ -1859,14 +1859,28 @@ window.AOE_MAP_VIEW = (function () {
       });
     }
 
-    // Patch affordability & active state cleanly in place
+    // Patch affordability, prerequisite lock & active state cleanly in place
     availBuildings.forEach((b, idx) => {
       const btn = elBuildList.children[idx];
       if (!btn) return;
       const woodCost = b.woodCost || 0;
       const ironCost = b.ironCost || 0;
       const canAfford = wood >= woodCost && iron >= ironCost;
-      btn.disabled = !canAfford;
+      const missingReq = SIM.getMissingBuildingPrerequisite
+        ? SIM.getMissingBuildingPrerequisite(sim, mySlot, b.id)
+        : null;
+      const descEl = btn.querySelector('.build-item-desc');
+      if (descEl) {
+        if (missingReq) {
+          const reqDef = SIM.getBuildingDef(missingReq);
+          const reqName = I18N ? I18N.buildingName(missingReq) : (reqDef ? reqDef.name : missingReq);
+          descEl.textContent = t('req_building_lock', { name: reqName });
+        } else {
+          descEl.textContent = getBuildingSummaryForSociety(b, mySocId);
+        }
+      }
+      btn.classList.toggle('locked', Boolean(missingReq));
+      btn.disabled = Boolean(missingReq) || !canAfford;
       btn.classList.toggle('active', placingBuildingType === b.id);
     });
   }
@@ -1874,6 +1888,9 @@ window.AOE_MAP_VIEW = (function () {
   function startPlacement(typeId) {
     const def = SIM.getBuildingDef(typeId);
     if (!def) return;
+    if (SIM.getMissingBuildingPrerequisite && SIM.getMissingBuildingPrerequisite(sim, mySlot, typeId)) {
+      return;
+    }
     cancelActiveMode();
     SIM.deselectAll(sim);
     hideAllPopups();
