@@ -3207,7 +3207,7 @@ window.AOE_MAP_VIEW = (function () {
         const cap = SIM.getPlayerPopCap(sim, p.slot);
         const isRevBoss = SIM.isRevolutionBoss && SIM.isRevolutionBoss(sim, p.slot);
         const teamBadge = isRevBoss
-          ? `<span class="pop-team-badge rev-boss" title="Revolution Boss (300 Pop · ${sim.revolutionEnemyCount}× Res · ½ Build · +20 Troop HP)">👑</span>`
+          ? `<span class="pop-team-badge rev-boss" title="Revolution King (${cap} Pop · ${sim.revolutionEnemyCount}× Res · 1s Build · +20 Troop HP)">👑</span>`
           : sim.gameMode === 'revolution'
           ? `<span class="pop-team-badge t2">⚔️</span>`
           : sim.teamMode && p.team

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.14.1] - 2026-12-14
+### Balanced — Revolution Mode (King Buffs & Rebel Base Takeover)
+- **Royal Starting Town (`js/gameSim.js`)**: The designated Revolution **King** (player or AI) now starts with **20 Villagers** and **5 completed Huts** around their Base (Rebels still start with 2 Villagers & 1 Base).
+- **1-Second Build Time (`js/gameSim.js`)**: The King now constructs and relocates any building in **1.0 second**.
+- **Rebel Base Takeover & +100 Pop Cap Snowball (`js/gameSim.js`, `js/i18n.js`)**: Whenever the King defeats a Rebel (destroying their Base or eliminating their population), the King immediately takes over that Rebel's Base at full HP (clearing enemy targets cleanly) and gains **+100 Population Cap** (`300 → 400 → 500...`, synced in Multiplayer via `rbc`). Renamed roster pill to `👑 King` (`👑 国王` / `👑 Rey`).
+
 ## [v2.14.0] - 2026-12-13
 ### Added — Revolution Game Mode (1 vs All Boss)
 - **Revolution 1-vs-All Mode & Roster Boss Picker (`js/data.js`, `js/state.js`, `js/menu.js`, `js/multiplayer.js`, `server.py`, `css/styles.css`, `js/i18n.js`)**: Added **Revolution** to the Game Mode selection modal across Singleplayer and 10-Player Multiplayer (WebRTC P2P + WebSocket LAN). Click the **👑 Boss / ⚔️ Rebel** button on any player or AI row to designate the one-man Boss team (`Team 1`) while all other players & AI automatically ally as Rebels (`Team 2`).

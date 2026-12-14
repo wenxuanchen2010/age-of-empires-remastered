@@ -36,7 +36,11 @@ window.AOE_GAME_SIM = (function () {
   const INDIA_MAX_POP_CAP = 170;
   const INDIA_HUT_POP_BONUS = 7;
   const REVOLUTION_BOSS_POP_CAP = 300;
+  const REVOLUTION_BOSS_POP_PER_REBEL = 100;
+  const REVOLUTION_BOSS_BUILD_TIME = 1.0;
   const REVOLUTION_BOSS_TROOP_HP_BONUS = 20;
+  const REVOLUTION_BOSS_START_HUTS = 5;
+  const REVOLUTION_BOSS_START_VILLAGERS = 20;
   const EGYPT_UNDEAD_DURATION = 2.0;
   const PRIEST_CONVERSION_WINDOW = 30.0;
   const SPARTAN_PHALANX_THRESHOLD = 8;
@@ -190,7 +194,8 @@ window.AOE_GAME_SIM = (function () {
     const revolutionEnemyCount = isRevolution ? Math.max(1, config.players.length - 1) : 1;
     const players = config.players.map((p) => {
       const st = createInitialPlayerStats();
-      st.peakPop = isDeathmatch ? 10 : 2;
+      const isKingPlayer = isRevolution && p.slot === revolutionBossSlot;
+      st.peakPop = isDeathmatch ? 10 : isKingPlayer ? REVOLUTION_BOSS_START_VILLAGERS : 2;
       return {
         slot: p.slot,
         name: p.name,
@@ -265,8 +270,10 @@ window.AOE_GAME_SIM = (function () {
         spawnOrders: [],
       });
 
-      // Deathmatch mode: spawn 10 completed Huts around each player's Base
-      if (isDeathmatch) {
+      // Deathmatch mode: 10 completed Huts for all; Revolution mode: 5 completed Huts for the King
+      const isKingPlayer = isRevolution && player.slot === revolutionBossSlot;
+      const startHutCount = isDeathmatch ? 10 : isKingPlayer ? REVOLUTION_BOSS_START_HUTS : 0;
+      if (startHutCount > 0) {
         const hutDef = getBuildingDef('hut');
         let hutsPlaced = 0;
         const candidateRings = [
@@ -275,8 +282,8 @@ window.AOE_GAME_SIM = (function () {
           { r: 10.0, count: 18 },
         ];
         for (const ring of candidateRings) {
-          for (let k = 0; k < ring.count && hutsPlaced < 10; k++) {
-            // Place nicely behind/around the Base (leaving southern front clearing open for 10 villagers)
+          for (let k = 0; k < ring.count && hutsPlaced < startHutCount; k++) {
+            // Place nicely behind/around the Base (leaving southern front clearing open for villagers)
             const ang = -Math.PI * 0.92 + (k / Math.max(1, ring.count - 1)) * Math.PI * 1.48;
             const hx = Math.round(bx + Math.cos(ang) * ring.r);
             const hy = Math.round(by + Math.sin(ang) * ring.r);
@@ -296,11 +303,11 @@ window.AOE_GAME_SIM = (function () {
             });
             hutsPlaced++;
           }
-          if (hutsPlaced >= 10) break;
+          if (hutsPlaced >= startHutCount) break;
         }
-        // Fallback guarantee so every empire always gets all 10 Huts even on extreme mountain/swamp seeds
+        // Fallback guarantee so the empire always gets all starting Huts even on extreme mountain/swamp seeds
         let tries = 0;
-        while (hutsPlaced < 10 && tries < 240) {
+        while (hutsPlaced < startHutCount && tries < 240) {
           tries++;
           const ang = (tries * 2.39996) % (Math.PI * 2);
           const dist = 4.6 + (tries % 16) * 0.65;
@@ -324,23 +331,40 @@ window.AOE_GAME_SIM = (function () {
         }
       }
 
-      const offsets = isDeathmatch
-        ? [
-            { dx: -3.6, dy: 2.7 },
-            { dx: -1.8, dy: 2.7 },
-            { dx: 0.0, dy: 2.7 },
-            { dx: 1.8, dy: 2.7 },
-            { dx: 3.6, dy: 2.7 },
-            { dx: -3.6, dy: 4.1 },
-            { dx: -1.8, dy: 4.1 },
-            { dx: 0.0, dy: 4.1 },
-            { dx: 1.8, dy: 4.1 },
-            { dx: 3.6, dy: 4.1 },
-          ]
-        : [
-            { dx: -2.5, dy: 2.9 },
-            { dx: 2.5, dy: 2.9 },
-          ];
+      let offsets;
+      if (isKingPlayer) {
+        // Revolution King starts with 20 Villagers arranged cleanly in 3 rows south of the Base
+        offsets = [];
+        const rows = [
+          { count: 7, dy: 2.6 },
+          { count: 7, dy: 3.9 },
+          { count: 6, dy: 5.2 },
+        ];
+        for (const r of rows) {
+          const halfSpan = (r.count - 1) * 0.5;
+          for (let c = 0; c < r.count; c++) {
+            offsets.push({ dx: (c - halfSpan) * 1.45, dy: r.dy });
+          }
+        }
+      } else if (isDeathmatch) {
+        offsets = [
+          { dx: -3.6, dy: 2.7 },
+          { dx: -1.8, dy: 2.7 },
+          { dx: 0.0, dy: 2.7 },
+          { dx: 1.8, dy: 2.7 },
+          { dx: 3.6, dy: 2.7 },
+          { dx: -3.6, dy: 4.1 },
+          { dx: -1.8, dy: 4.1 },
+          { dx: 0.0, dy: 4.1 },
+          { dx: 1.8, dy: 4.1 },
+          { dx: 3.6, dy: 4.1 },
+        ];
+      } else {
+        offsets = [
+          { dx: -2.5, dy: 2.9 },
+          { dx: 2.5, dy: 2.9 },
+        ];
+      }
       const vDef = UNIT_TYPES.villager;
       offsets.forEach((off, vIdx) => {
         const vx = Math.max(2, Math.min(world.width - 3, bx + off.dx));
@@ -354,6 +378,8 @@ window.AOE_GAME_SIM = (function () {
       gameMode,
       revolutionBossSlot,
       revolutionEnemyCount,
+      revolutionBonusPopCap: 0,
+      revolutionDefeatedRebels: [],
       players,
       buildings,
       units,
@@ -584,7 +610,7 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function getRevolutionBuildTimeMultiplier(sim, slot) {
-    return isRevolutionBoss(sim, slot) ? 0.5 : 1.0;
+    return isRevolutionBoss(sim, slot) ? 0.1 : 1.0;
   }
 
   function getRevolutionTroopHpBonus(sim, slot, unitType) {
@@ -593,7 +619,7 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function getPlayerMaxPopCap(sim, slot) {
-    if (isRevolutionBoss(sim, slot)) return REVOLUTION_BOSS_POP_CAP;
+    if (isRevolutionBoss(sim, slot)) return REVOLUTION_BOSS_POP_CAP + (sim.revolutionBonusPopCap || 0);
     return getPlayerSocietyId(sim, slot) === 'india' ? INDIA_MAX_POP_CAP : MAX_POP_CAP;
   }
 
@@ -738,7 +764,7 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function getPlayerPopCap(sim, slot) {
-    if (isRevolutionBoss(sim, slot)) return REVOLUTION_BOSS_POP_CAP;
+    if (isRevolutionBoss(sim, slot)) return REVOLUTION_BOSS_POP_CAP + (sim.revolutionBonusPopCap || 0);
     let huts = 0;
     for (let i = 0; i < sim.buildings.length; i++) {
       const b = sim.buildings[i];
@@ -1164,7 +1190,7 @@ window.AOE_GAME_SIM = (function () {
       ? Math.max(20, Math.round(def.maxHp * 0.2))
       : Math.max(20, Math.round(def.maxHp * 0.15));
     const baseBuildDur = def.buildDuration || (noVillager ? WALL_CONSTRUCTION_TIME : BUILDING_CONSTRUCTION_TIME);
-    const buildDur = baseBuildDur * getRevolutionBuildTimeMultiplier(sim, slot);
+    const buildDur = isRevolutionBoss(sim, slot) ? REVOLUTION_BOSS_BUILD_TIME : baseBuildDur;
     const building = {
       id: `b${sim.nextBuildingId++}`,
       type: def.id,
@@ -3066,6 +3092,68 @@ window.AOE_GAME_SIM = (function () {
     return true;
   }
 
+  function takeOverRebelBaseForKing(sim, b) {
+    if (!sim || sim.gameMode !== 'revolution' || !sim.revolutionBossSlot) return false;
+    if (!b || b.type !== 'base' || b.ownerSlot === sim.revolutionBossSlot) return false;
+
+    const kingSlot = sim.revolutionBossSlot;
+    refundAllBaseSpawnOrders(sim, b);
+    for (const u of sim.units) {
+      if (u.targetBuildingId === b.id) {
+        refundPendingTraining(sim, u);
+        u.targetBuildingId = null;
+        u.assignedTask = null;
+        u.state = 'idle';
+      }
+      if (u.buildTargetId === b.id) {
+        resumeVillagerPrevTask(sim, u);
+      }
+      if (u.attackTargetBuildingId === b.id && arePlayersAllied(sim, u.ownerSlot, kingSlot)) {
+        u.attackTargetBuildingId = null;
+      }
+    }
+
+    b.ownerSlot = kingSlot;
+    b.hp = b.maxHp;
+    b.underConstruction = false;
+    b.selfConstructing = false;
+    b.relocating = false;
+    b.relocateTarget = null;
+    b.builderUnitId = null;
+    b.repairerUnitId = null;
+    b.spawnQueue = 0;
+    b.spawnTimer = 0;
+    b.spawnOrders = [];
+    b._lastAttackerSlot = null;
+
+    if (arePlayersAllied(sim, kingSlot, sim.localSlot || 1)) {
+      revealCircle(sim.world, Math.floor(b.x), Math.floor(b.y), 14);
+    }
+    return true;
+  }
+
+  function awardKingRebelDefeated(sim, rebelSlot, fx, fy) {
+    if (!sim || sim.gameMode !== 'revolution' || !sim.revolutionBossSlot) return false;
+    if (!rebelSlot || rebelSlot === sim.revolutionBossSlot) return false;
+    if (!Array.isArray(sim.revolutionDefeatedRebels)) sim.revolutionDefeatedRebels = [];
+    if (sim.revolutionDefeatedRebels.includes(rebelSlot)) return false;
+
+    sim.revolutionDefeatedRebels.push(rebelSlot);
+    sim.revolutionBonusPopCap = (sim.revolutionBonusPopCap || 0) + REVOLUTION_BOSS_POP_PER_REBEL;
+    sim.floatingTexts.push({
+      x: fx,
+      y: fy - 2.0,
+      text: tr('ft_king_conquered', { n: REVOLUTION_BOSS_POP_PER_REBEL }),
+      color: '#fde047',
+      age: 0,
+      duration: 2.6,
+    });
+    if (window.AOE_AUDIO && sim.revolutionBossSlot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('train', { gain: 0.95 });
+    }
+    return true;
+  }
+
   function cleanupDestroyedEntities(sim) {
     let hudDirty = false;
     let worldDirty = false;
@@ -3128,7 +3216,7 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // Remove destroyed buildings
+    // Remove destroyed buildings (Revolution mode: King captures defeated Rebel Bases & gains +100 Pop Cap!)
     for (let i = sim.buildings.length - 1; i >= 0; i--) {
       const b = sim.buildings[i];
       if (b.hp <= 0) {
@@ -3136,6 +3224,34 @@ window.AOE_GAME_SIM = (function () {
           recordStat(sim, b._lastAttackerSlot, 'buildingsDestroyed', 1);
         }
         if (sim.selectedBuildingId === b.id) sim.selectedBuildingId = null;
+
+        // Revolution takeover: when a Rebel's Base falls, the King captures it instead of destroying it
+        if (
+          sim.gameMode === 'revolution' &&
+          sim.revolutionBossSlot &&
+          b.type === 'base' &&
+          b.ownerSlot !== sim.revolutionBossSlot
+        ) {
+          const defeatedRebelSlot = b.ownerSlot;
+          takeOverRebelBaseForKing(sim, b);
+          const remainingRebelBases = getOwnedBuildings(sim, defeatedRebelSlot, 'base').length;
+          if (remainingRebelBases === 0) {
+            awardKingRebelDefeated(sim, defeatedRebelSlot, b.x, b.y);
+          } else {
+            sim.floatingTexts.push({
+              x: b.x,
+              y: b.y - 1.6,
+              text: tr('ft_king_base_taken'),
+              color: '#fde047',
+              age: 0,
+              duration: 2.0,
+            });
+          }
+          worldDirty = true;
+          hudDirty = true;
+          continue;
+        }
+
         if (b.type === 'base') {
           refundAllBaseSpawnOrders(sim, b);
         } else {
@@ -3227,6 +3343,18 @@ window.AOE_GAME_SIM = (function () {
       const pop = getPlayerPopulation(sim, p.slot);
       if (pop === 0) {
         p.eliminated = true;
+        // Revolution mode: if a Rebel's entire population is wiped out, King takes over their Base(s) & gains +100 Pop Cap!
+        if (sim.gameMode === 'revolution' && sim.revolutionBossSlot && p.slot !== sim.revolutionBossSlot) {
+          const rebelBases = getOwnedBuildings(sim, p.slot, 'base');
+          let fx = sim.world.width * 0.5;
+          let fy = sim.world.height * 0.5;
+          for (const rb of rebelBases) {
+            fx = rb.x;
+            fy = rb.y;
+            takeOverRebelBaseForKing(sim, rb);
+          }
+          awardKingRebelDefeated(sim, p.slot, fx, fy);
+        }
       }
     }
 
@@ -3725,7 +3853,7 @@ window.AOE_GAME_SIM = (function () {
         b.hp = Math.max(20, Math.round(savedHp * 0.25));
         b.underConstruction = true;
         b.buildProgress = 0;
-        b.buildDuration = BUILDING_RELOCATE_TIME * getRevolutionBuildTimeMultiplier(sim, b.ownerSlot);
+        b.buildDuration = isRevolutionBoss(sim, b.ownerSlot) ? REVOLUTION_BOSS_BUILD_TIME : BUILDING_RELOCATE_TIME;
         b.wasRelocated = true;
         b.relocateTarget = null;
         v.state = 'moving_to_build';
@@ -4651,6 +4779,7 @@ window.AOE_GAME_SIM = (function () {
     if (bushDiffs.length > 0) snap.bd = bushDiffs;
     if (newGoldMines.length > 0) snap.gmn = newGoldMines;
     if (goldDiffs.length > 0) snap.gm = goldDiffs;
+    if (sim.revolutionBonusPopCap > 0) snap.rbc = sim.revolutionBonusPopCap;
     return snap;
   }
 
@@ -4665,6 +4794,7 @@ window.AOE_GAME_SIM = (function () {
     sim.matchWinnerSlot = snap.mw !== undefined ? snap.mw : null;
     sim.matchWinningTeam = snap.mwt !== undefined ? snap.mwt : null;
     sim.matchWinReason = snap.mr || '';
+    if (snap.rbc !== undefined) sim.revolutionBonusPopCap = snap.rbc || 0;
     if (Array.isArray(snap.tn)) {
       sim.tributeLog = snap.tn;
     }
