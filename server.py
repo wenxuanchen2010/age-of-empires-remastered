@@ -129,13 +129,14 @@ class Room:
         self.match_seed = None
         self.match_config = None
         self.world_size = settings.get("worldSize", "medium")
-        self.game_mode = settings.get("gameMode", "classic") if settings.get("gameMode") in ("classic", "deathmatch") else "classic"
+        self.game_mode = settings.get("gameMode", "classic") if settings.get("gameMode") in ("classic", "deathmatch", "revolution") else "classic"
         self.map_type = settings.get("mapType", "hills")
         self.ai_difficulty = settings.get("aiDifficulty", "medium")
         self.fill_ai = bool(settings.get("fillAi", True))
         self.team_mode = bool(settings.get("teamMode", False))
         req_count = int(settings.get("playerCount", 4))
         self.player_count = max(2, min(MAX_PLAYERS, req_count))
+        self.revolution_boss_slot = max(1, min(self.player_count, int(settings.get("revolutionBossSlot", 1) or 1)))
 
         # Slots 1..10
         self.slots: list[dict] = []
@@ -368,6 +369,7 @@ class Room:
             "maxPlayers": MAX_PLAYERS,
             "worldSize": self.world_size,
             "gameMode": self.game_mode,
+            "revolutionBossSlot": max(1, min(self.player_count, self.revolution_boss_slot)),
             "mapType": self.map_type,
             "aiDifficulty": self.ai_difficulty,
             "fillAi": self.fill_ai,
@@ -382,6 +384,7 @@ class Room:
             "hostName": host_slot_obj["name"],
             "worldSize": self.world_size,
             "gameMode": self.game_mode,
+            "revolutionBossSlot": max(1, min(self.player_count, self.revolution_boss_slot)),
             "mapType": self.map_type,
             "humanCount": self.human_count(),
             "playerCount": self.player_count,
@@ -602,8 +605,13 @@ async def handle_ws_message(client: Client, msg: dict):
             room.player_count = max(max(2, room.max_human_slot()), min(MAX_PLAYERS, req_n))
         if msg.get("worldSize") in ("small", "medium", "big"):
             room.world_size = msg["worldSize"]
-        if msg.get("gameMode") in ("classic", "deathmatch"):
+        if msg.get("gameMode") in ("classic", "deathmatch", "revolution"):
             room.game_mode = msg["gameMode"]
+        if "revolutionBossSlot" in msg:
+            req_boss = int(msg["revolutionBossSlot"])
+            room.revolution_boss_slot = max(1, min(room.player_count, req_boss))
+        if room.revolution_boss_slot > room.player_count:
+            room.revolution_boss_slot = 1
         if msg.get("mapType") in ("hills", "mountain", "forest", "rivers", "swamps", "plains"):
             room.map_type = msg["mapType"]
         if msg.get("aiDifficulty") in ("easy", "medium", "hard"):
