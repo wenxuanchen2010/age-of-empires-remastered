@@ -47,22 +47,78 @@ window.AOE_AI = (function () {
     },
   };
 
+  // Dedicated boss-tier AI profiles for the Revolution King AI — always stronger than Rebel AIs at every difficulty
+  const KING_PROFILES = {
+    easy: {
+      decisionInterval: 1.1,
+      buildCooldown: 2.0,
+      spawnCooldown: 1.2,
+      trainCooldown: 1.8,
+      maxBuildsPerTick: 1,
+      maxTrainsPerTick: 2,
+      minRaidTime: 105,
+      minRaidWave: 8,
+      waveStep: 3.0,
+      waveTimeRampSec: 95,
+      raidCooldown: 36,
+      counterIntelligence: 0.65,
+      defenseRadius: 24,
+    },
+    medium: {
+      decisionInterval: 0.65,
+      buildCooldown: 1.0,
+      spawnCooldown: 0.4,
+      trainCooldown: 0.8,
+      maxBuildsPerTick: 2,
+      maxTrainsPerTick: 3,
+      minRaidTime: 80,
+      minRaidWave: 10,
+      waveStep: 4.0,
+      waveTimeRampSec: 75,
+      raidCooldown: 28,
+      counterIntelligence: 0.85,
+      defenseRadius: 26,
+    },
+    hard: {
+      decisionInterval: 0.45,
+      buildCooldown: 0.5,
+      spawnCooldown: 0.0,
+      trainCooldown: 0.35,
+      maxBuildsPerTick: 2,
+      maxTrainsPerTick: 5,
+      minRaidTime: 65,
+      minRaidWave: 12,
+      waveStep: 5.0,
+      waveTimeRampSec: 60,
+      raidCooldown: 22,
+      counterIntelligence: 0.95,
+      defenseRadius: 28,
+    },
+  };
+
   function getProfile(difficultyId) {
     return PROFILES[difficultyId] || PROFILES.medium;
   }
 
+  function getKingProfile(difficultyId) {
+    return KING_PROFILES[difficultyId] || KING_PROFILES.medium;
+  }
+
   function createAiState(sim, difficultyId) {
     const profile = getProfile(difficultyId);
+    const kingProfile = getKingProfile(difficultyId);
     const perPlayer = {};
     sim.players.forEach((p, idx) => {
       if (p.control === 'ai') {
+        const isKing = Boolean(SIM_IS_KING_INIT(sim, p.slot));
         perPlayer[p.slot] = {
-          decisionTimer: 0.5 + idx * 0.28,
+          decisionTimer: isKing ? 0.25 : 0.5 + idx * 0.28,
           buildCooldown: 0,
           spawnCooldown: 0,
           trainCooldown: 0,
           raidCooldown: 0,
           raidWaveIndex: 0,
+          underAttackTimer: 0,
           buildAngleCursor: (idx * 1.7) % (Math.PI * 2),
         };
       }
@@ -70,8 +126,13 @@ window.AOE_AI = (function () {
     return {
       difficulty: difficultyId || 'medium',
       profile,
+      kingProfile,
       perPlayer,
     };
+  }
+
+  function SIM_IS_KING_INIT(sim, slot) {
+    return Boolean(sim && sim.gameMode === 'revolution' && sim.revolutionBossSlot === slot);
   }
 
   function findBuildLocationNear(SIM, sim, slot, typeId, anchorX, anchorY, startAngle, minR, maxR, rStep) {
@@ -111,8 +172,15 @@ window.AOE_AI = (function () {
         // First Archer Tower must be within 10 tiles of Base
         startAngle = Math.atan2(sim.world.height / 2 - anchorY, sim.world.width / 2 - anchorX);
         spot = findBuildLocationNear(SIM, sim, player.slot, typeId, anchorX, anchorY, startAngle, 4.2, 10.0, 1.2);
+      } else if (existingTowers.length < 5) {
+        // Ring the Base perimeter first (within 10t of Base & <=15t of existing tower) for 360-degree fortress defense
+        const ringAngle = (mem.buildAngleCursor + existingTowers.length * 1.32) % (Math.PI * 2);
+        const refTower = existingTowers[existingTowers.length - 1];
+        spot =
+          findBuildLocationNear(SIM, sim, player.slot, typeId, anchorX, anchorY, ringAngle, 5.4, 10.5, 1.2) ||
+          findBuildLocationNear(SIM, sim, player.slot, typeId, refTower.x, refTower.y, ringAngle, 4.2, 15.0, 1.5);
       } else {
-        // Subsequent Archer Towers must be within 15 tiles of an existing Archer Tower
+        // Subsequent Archer Towers chain outward up to 15 tiles from an existing Archer Tower
         const refTower = existingTowers[existingTowers.length - 1];
         startAngle = Math.atan2(sim.world.height / 2 - refTower.y, sim.world.width / 2 - refTower.x);
         spot =
@@ -300,8 +368,35 @@ window.AOE_AI = (function () {
     return null;
   }
 
+  function findBestRebelTarget(SIM, sim, mySlot, fromX, fromY) {
+    let bestBase = null;
+    let bestScore = Infinity;
+
+    for (const b of sim.buildings) {
+      if (b.type !== 'base' || b.hp <= 0 || SIM.arePlayersAllied(sim, mySlot, b.ownerSlot)) continue;
+      const dist = Math.hypot(b.x - fromX, b.y - fromY);
+      const hpRatio = b.maxHp > 0 ? b.hp / b.maxHp : 1;
+      // Count enemy troops defending near this Rebel Base so the King hunts vulnerable or wounded Rebels first
+      let localDefenders = 0;
+      for (const u of sim.units) {
+        if (u.hp <= 0 || u.type === 'villager' || u.type === 'miner') continue;
+        if (SIM.arePlayersAllied(sim, mySlot, u.ownerSlot)) continue;
+        if ((u.x - b.x) ** 2 + (u.y - b.y) ** 2 <= 22 * 22) localDefenders++;
+      }
+      const score = dist * 0.8 + localDefenders * 5.0 - (1 - hpRatio) * 65;
+      if (score < bestScore) {
+        bestScore = score;
+        bestBase = b;
+      }
+    }
+    if (bestBase) return { x: bestBase.x, y: bestBase.y, radius: bestBase.radius, ownerSlot: bestBase.ownerSlot };
+    return findNearestRivalTarget(SIM, sim, mySlot, fromX, fromY);
+  }
+
   function thinkForPlayer(SIM, sim, player, mem, profile) {
     const slot = player.slot;
+    const isKing = Boolean(SIM.isRevolutionBoss && SIM.isRevolutionBoss(sim, slot));
+    const revMult = SIM.getRevolutionResourceMultiplier ? SIM.getRevolutionResourceMultiplier(sim, slot) : 1;
     const socId = SIM.getPlayerSocietyId(sim, slot);
     const ownedUnits = sim.units.filter((u) => u.ownerSlot === slot && u.hp > 0);
     if (ownedUnits.length === 0) return { worldDirty: false, hudDirty: false };
@@ -321,7 +416,7 @@ window.AOE_AI = (function () {
     const pendingSpawns = SIM.getPendingVillagerSpawns(sim, slot);
     const pendingTrainPop = SIM.getPendingTrainPopIncrease(sim, slot);
     const popCap = SIM.getPlayerPopCap(sim, slot);
-    const hardCap = SIM.getPlayerMaxPopCap(sim, slot); // 170 for India, 150 for others
+    const hardCap = SIM.getPlayerMaxPopCap(sim, slot); // 170 for India, 150 for others, 300+ for Revolution King
 
     // 1. Rebuild Base if lost and AI saved 1000 Wood
     if (!mainBase && villagers.length > 0 && player.resources.wood >= 1000) {
@@ -331,20 +426,29 @@ window.AOE_AI = (function () {
       }
     }
 
-    // 2. Spawn Villagers dynamically (scales all the way up toward society pop cap, paced by difficulty)
-    const desiredVillagers = Math.min(60, Math.max(8, Math.floor(popCap * 0.45) + 4));
-    if (mainBase && mem.spawnCooldown <= 0) {
-      const effectiveVillagers = villagers.length + pendingSpawns;
-      if (
-        effectiveVillagers < desiredVillagers &&
-        pop + pendingSpawns + pendingTrainPop + 1 <= popCap &&
-        mainBase.spawnQueue < 2
-      ) {
-        const res = SIM.queueVillagerAtBase(sim, mainBase.id);
+    // 2. Spawn Villagers dynamically (Revolution King spawns across ALL owned/captured Bases!)
+    const desiredVillagers = isKing
+      ? Math.min(78, Math.max(24, Math.floor(popCap * 0.26)))
+      : Math.min(60, Math.max(8, Math.floor(popCap * 0.45) + 4));
+    if (bases.length > 0 && mem.spawnCooldown <= 0) {
+      let effectiveVillagers = villagers.length + pendingSpawns;
+      let queuedAny = false;
+      const queueCapPerBase = isKing ? 3 : 2;
+      for (const b of bases) {
+        if (b.underConstruction || b.relocating) continue;
+        if (effectiveVillagers >= desiredVillagers) break;
+        if (pop + pendingSpawns + pendingTrainPop + (queuedAny ? 2 : 1) > popCap) break;
+        if ((b.spawnQueue || 0) >= queueCapPerBase) continue;
+        const res = SIM.queueVillagerAtBase(sim, b.id);
         if (res.ok) {
-          mem.spawnCooldown = profile.spawnCooldown;
+          effectiveVillagers++;
+          queuedAny = true;
           hudDirty = true;
+          if (!isKing) break;
         }
+      }
+      if (queuedAny) {
+        mem.spawnCooldown = profile.spawnCooldown;
       }
     }
 
@@ -359,125 +463,187 @@ window.AOE_AI = (function () {
     const specialBuildingType = SOCIETY_SPECIAL_BUILDING[socId] || null;
     const specialBuildings = specialBuildingType ? SIM.getOwnedBuildings(sim, slot, specialBuildingType) : [];
 
-    // Scale desired buildings smoothly with population (Farms yield 5 Food/20s = 15/min; China gets 2x food/iron)
-    const desiredFarms = Math.max(1, Math.ceil((pop + 4) / (socId === 'china' ? 26 : 13)));
-    const desiredMines = Math.max(1, Math.ceil((pop + 2) / (socId === 'china' ? 14 : 8)));
-    const desiredEachMilitary = Math.min(4, Math.max(1, Math.ceil(pop / 24)));
-    const desiredSpecial = specialBuildingType ? Math.min(3, Math.max(1, Math.ceil(pop / 30))) : 0;
-    const desiredTowers = Math.min(6, Math.floor(pop / 16));
+    // Scale desired buildings smoothly with population (Farms yield 5 Food/20s = 15/min; China gets 2x; King gets N×)
+    const desiredFarms = isKing
+      ? Math.max(2, Math.ceil((pop + 8) / ((socId === 'china' ? 26 : 13) * Math.max(1, revMult * 0.65))))
+      : Math.max(1, Math.ceil((pop + 4) / (socId === 'china' ? 26 : 13)));
+    const desiredMines = isKing
+      ? Math.max(2, Math.ceil((pop + 8) / ((socId === 'china' ? 14 : 8) * Math.max(1, revMult * 0.5))))
+      : Math.max(1, Math.ceil((pop + 2) / (socId === 'china' ? 14 : 8)));
+    const desiredEachMilitary = isKing
+      ? Math.min(6, Math.max(2, Math.ceil(pop / 20)))
+      : Math.min(4, Math.max(1, Math.ceil(pop / 24)));
+    const desiredSpecial = specialBuildingType
+      ? isKing
+        ? Math.min(4, Math.max(1, Math.ceil(pop / 26)))
+        : Math.min(3, Math.max(1, Math.ceil(pop / 30)))
+      : 0;
+    const desiredTowers = isKing
+      ? Math.min(12, Math.max(4, Math.floor(pop / 10) + 2))
+      : Math.min(6, Math.floor(pop / 16));
 
     const hutsBuilding = SIM.getOwnedBuildings(sim, slot, 'hut').filter((b) => b.underConstruction).length;
     if (mainBase && mem.buildCooldown <= 0) {
-      let builtThisTick = false;
+      const maxBuilds = isKing ? (profile.maxBuildsPerTick || 2) : 1;
+      let buildsDone = 0;
 
-      // Priority 1: Hut whenever approaching current popCap (up to society hard cap)
-      if (
-        !builtThisTick &&
-        hutsBuilding === 0 &&
-        pop + pendingSpawns + pendingTrainPop + 1 >= popCap &&
-        popCap < hardCap &&
-        player.resources.wood >= 20
-      ) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, 'hut', anchorX, anchorY, false);
-      }
+      for (let bIter = 0; bIter < maxBuilds; bIter++) {
+        const curFarms = SIM.getOwnedBuildings(sim, slot, 'farm').length;
+        const curMines = SIM.getOwnedBuildings(sim, slot, 'mine').length;
+        const curGoldMines = SIM.getOwnedBuildings(sim, slot, 'gold_mine').length;
+        const curTgs = SIM.getOwnedBuildings(sim, slot, 'training_grounds').length;
+        const curAas = SIM.getOwnedBuildings(sim, slot, 'archery_academy').length;
+        const curHfs = SIM.getOwnedBuildings(sim, slot, 'horse_field').length;
+        const curTowers = SIM.getOwnedBuildings(sim, slot, 'archer_tower').length;
+        const curSpecial = specialBuildingType ? SIM.getOwnedBuildings(sim, slot, specialBuildingType).length : 0;
+        let builtThisIter = false;
 
-      // Priority 2: First Mine early so Iron income starts running
-      if (!builtThisTick && mines.length === 0 && villagers.length >= 3 && player.resources.wood >= 50) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, 'mine', anchorX, anchorY, false);
-      }
-
-      // Priority 3: Farms to keep ahead of minute food upkeep
-      if (
-        !builtThisTick &&
-        farms.length < desiredFarms &&
-        villagers.length >= 3 &&
-        (player.resources.food < Math.max(45, pop * 3.2) || mines.length >= 1) &&
-        player.resources.wood >= 20
-      ) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, 'farm', anchorX, anchorY, false);
-      }
-
-      // Priority 3b: Build a Gold Mine (50 Wood) to train Miners for Gold Mountains (needed for 20-Gold advanced troops)
-      if (
-        !builtThisTick &&
-        goldMinesBld.length === 0 &&
-        mines.length >= 1 &&
-        villagers.length >= 4 &&
-        SIM.hasActiveGoldMine(sim) &&
-        player.resources.wood >= 50
-      ) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, 'gold_mine', anchorX, anchorY, false);
-      }
-
-      // Priority 4: Society Special Building (200 Wood, 50 Iron) once economy & prerequisite (Training Grounds) are ready
-      if (
-        !builtThisTick &&
-        specialBuildingType &&
-        specialBuildings.length < desiredSpecial &&
-        mines.length >= 1 &&
-        villagers.length >= 5 &&
-        player.resources.wood >= 200 &&
-        player.resources.iron >= 50 &&
-        (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, specialBuildingType))
-      ) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, specialBuildingType, anchorX, anchorY, false);
-      }
-
-      // Priority 5: Standard Military Stations (Training Grounds unlocks Horse Field & special buildings; Archery Academy unlocks Archer Towers)
-      if (!builtThisTick && mines.length >= 1 && villagers.length >= 4) {
+        // Priority 1: Hut whenever approaching current popCap (up to society hard cap)
         if (
-          SIM.canPlayerBuildType(sim, slot, 'training_grounds') &&
-          tgs.length < desiredEachMilitary &&
+          !builtThisIter &&
+          hutsBuilding === 0 &&
+          pop + pendingSpawns + pendingTrainPop + (isKing ? 4 : 1) >= popCap &&
+          popCap < hardCap &&
+          player.resources.wood >= 20
+        ) {
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'hut', anchorX, anchorY, false);
+        }
+
+        // Priority 2: First Mine(s) early so Iron income starts running immediately
+        if (
+          !builtThisIter &&
+          curMines < (isKing ? 2 : 1) &&
+          villagers.length >= 3 &&
           player.resources.wood >= 50
         ) {
-          builtThisTick = tryBuild(SIM, sim, player, mem, 'training_grounds', anchorX, anchorY, false);
-        } else if (aas.length < desiredEachMilitary && player.resources.wood >= 100) {
-          builtThisTick = tryBuild(SIM, sim, player, mem, 'archery_academy', anchorX, anchorY, false);
-        } else if (
-          hfs.length < desiredEachMilitary &&
-          player.resources.wood >= 100 &&
-          (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'horse_field'))
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'mine', anchorX, anchorY, false);
+        }
+
+        // Priority 2b (King Fortress): Rush Archery Academy & first 3-4 Defensive Archer Towers early!
+        if (isKing && !builtThisIter && curMines >= 1) {
+          if (curAas === 0 && player.resources.wood >= 100) {
+            builtThisIter = tryBuild(SIM, sim, player, mem, 'archery_academy', anchorX, anchorY, false);
+          } else if (
+            curTowers < Math.min(4, desiredTowers) &&
+            player.resources.wood >= 50 &&
+            player.resources.iron >= 30 &&
+            (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'archer_tower'))
+          ) {
+            builtThisIter = tryBuild(SIM, sim, player, mem, 'archer_tower', anchorX, anchorY, true);
+          }
+        }
+
+        // Priority 3: Farms to keep ahead of minute food upkeep
+        if (
+          !builtThisIter &&
+          curFarms < desiredFarms &&
+          villagers.length >= 3 &&
+          (player.resources.food < Math.max(45, pop * 3.2) || curMines >= 1) &&
+          player.resources.wood >= 20
         ) {
-          builtThisTick = tryBuild(SIM, sim, player, mem, 'horse_field', anchorX, anchorY, false);
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'farm', anchorX, anchorY, false);
+        }
+
+        // Priority 3b: Build a Gold Mine (50 Wood) to train Miners for Gold Mountains (needed for 20-Gold advanced troops)
+        if (
+          !builtThisIter &&
+          curGoldMines === 0 &&
+          curMines >= 1 &&
+          villagers.length >= 4 &&
+          SIM.hasActiveGoldMine(sim) &&
+          player.resources.wood >= 50
+        ) {
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'gold_mine', anchorX, anchorY, false);
+        }
+
+        // Priority 4: Society Special Building (200 Wood, 50 Iron) once economy & prerequisite (Training Grounds) are ready
+        if (
+          !builtThisIter &&
+          specialBuildingType &&
+          curSpecial < desiredSpecial &&
+          curMines >= 1 &&
+          villagers.length >= 5 &&
+          player.resources.wood >= 200 &&
+          player.resources.iron >= 50 &&
+          (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, specialBuildingType))
+        ) {
+          builtThisIter = tryBuild(SIM, sim, player, mem, specialBuildingType, anchorX, anchorY, false);
+        }
+
+        // Priority 5: Standard Military Stations (Training Grounds unlocks Horse Field & special buildings; Archery Academy unlocks Archer Towers)
+        if (!builtThisIter && curMines >= 1 && villagers.length >= 4) {
+          if (
+            SIM.canPlayerBuildType(sim, slot, 'training_grounds') &&
+            curTgs < desiredEachMilitary &&
+            player.resources.wood >= 50
+          ) {
+            builtThisIter = tryBuild(SIM, sim, player, mem, 'training_grounds', anchorX, anchorY, false);
+          } else if (curAas < desiredEachMilitary && player.resources.wood >= 100) {
+            builtThisIter = tryBuild(SIM, sim, player, mem, 'archery_academy', anchorX, anchorY, false);
+          } else if (
+            curHfs < desiredEachMilitary &&
+            player.resources.wood >= 100 &&
+            (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'horse_field'))
+          ) {
+            builtThisIter = tryBuild(SIM, sim, player, mem, 'horse_field', anchorX, anchorY, false);
+          }
+        }
+
+        // Priority 6: Additional Mines to sustain growing army Iron upkeep
+        if (
+          !builtThisIter &&
+          curMines < desiredMines &&
+          villagers.length >= curMines * 3 + 2 &&
+          player.resources.wood >= 50
+        ) {
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'mine', anchorX, anchorY, false);
+        }
+
+        // Priority 7: Defensive Archer Towers (requires completed Archery Academy)
+        if (
+          !builtThisIter &&
+          curTowers < desiredTowers &&
+          curMines >= 1 &&
+          player.resources.wood >= 50 &&
+          player.resources.iron >= (isKing ? 30 : 40) &&
+          (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'archer_tower'))
+        ) {
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'archer_tower', anchorX, anchorY, true);
+        }
+
+        if (builtThisIter) {
+          buildsDone++;
+          worldDirty = true;
+          hudDirty = true;
+        } else {
+          break;
         }
       }
 
-      // Priority 6: Additional Mines to sustain growing army Iron upkeep
-      if (
-        !builtThisTick &&
-        mines.length < desiredMines &&
-        villagers.length >= mines.length * 3 + 2 &&
-        player.resources.wood >= 50
-      ) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, 'mine', anchorX, anchorY, false);
-      }
-
-      // Priority 7: Defensive Archer Towers facing map center (requires completed Archery Academy)
-      if (
-        !builtThisTick &&
-        towers.length < desiredTowers &&
-        mines.length >= 1 &&
-        player.resources.wood >= 50 &&
-        player.resources.iron >= 40 &&
-        (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'archer_tower'))
-      ) {
-        builtThisTick = tryBuild(SIM, sim, player, mem, 'archer_tower', anchorX, anchorY, true);
-      }
-
-      if (builtThisTick) {
+      if (buildsDone > 0) {
         mem.buildCooldown = profile.buildCooldown;
-        worldDirty = true;
-        hudDirty = true;
       }
     }
 
-    // 3b. Resume abandoned construction sites & repair damaged Bases / Towers
+    // 3b. Resume abandoned construction sites & repair damaged Bases / Towers (King proactively repairs up to 2 at < 90% HP)
     const allOwned = SIM.getOwnedBuildings(sim, slot);
-    const needyBuilding =
-      allOwned.find((b) => b.underConstruction && !b.builderUnitId) ||
-      allOwned.find((b) => !b.underConstruction && !b.relocating && !b.repairerUnitId && b.hp < b.maxHp * 0.75 && (b.type === 'base' || b.type === 'archer_tower'));
-    if (needyBuilding) {
-      SIM.commandRepairBuilding(sim, slot, needyBuilding.id);
+    const repairThreshold = isKing ? 0.9 : 0.75;
+    const maxRepairs = isKing ? 2 : 1;
+    let repairsSent = 0;
+    for (const b of allOwned) {
+      if (repairsSent >= maxRepairs) break;
+      const needsResume = b.underConstruction && !b.builderUnitId;
+      const needsRepair =
+        !b.underConstruction &&
+        !b.relocating &&
+        !b.repairerUnitId &&
+        b.hp < b.maxHp * repairThreshold &&
+        (b.type === 'base' || b.type === 'archer_tower');
+      if (needsResume || needsRepair) {
+        if (SIM.commandRepairBuilding(sim, slot, b.id).ok) {
+          repairsSent++;
+        }
+      }
     }
 
     // 4. Assign Idle Villagers & Balance Economy
@@ -578,7 +744,7 @@ window.AOE_AI = (function () {
         }
       }
       const pendingMiners = villagers.filter((v) => v.assignedTask === 'train_miner').length;
-      const desiredMiners = pop >= 20 ? 2 : 1;
+      const desiredMiners = isKing ? (pop >= 32 ? 4 : 2) : pop >= 20 ? 2 : 1;
       if (
         goldMinesBld.length > 0 &&
         miners.length + pendingMiners < desiredMiners &&
@@ -595,52 +761,134 @@ window.AOE_AI = (function () {
       }
     }
 
-    // 5. Train Military Troops (bounded only by real Iron upkeep & society pop cap!)
-    const ironIncomePerMin = mineWorkers * (socId === 'china' ? 120 : 60);
-    const currentIronUpkeep = getEstimatedIronUpkeep(SIM, sim, slot);
-    const keepCoreWorkers = Math.max(3, mineWorkers + farmWorkers + 2);
-    const currentNonTrainingVillagers = villagers.length - trainingVillagers;
+    // 5. Train Military Troops (bounded only by real Iron upkeep incl. Revolution N× multiplier & society pop cap!)
+    const ironIncomePerMin = mineWorkers * (socId === 'china' ? 120 : 60) * revMult;
+    let currentIronUpkeep = getEstimatedIronUpkeep(SIM, sim, slot);
+    const keepCoreWorkers = isKing
+      ? Math.max(5, mineWorkers + farmWorkers + 3)
+      : Math.max(3, mineWorkers + farmWorkers + 2);
+    let currentNonTrainingVillagers = villagers.length - trainingVillagers;
 
-    if (
-      mem.trainCooldown <= 0 &&
-      (troops.length === 0 || currentIronUpkeep < ironIncomePerMin * 0.92) &&
-      currentNonTrainingVillagers > keepCoreWorkers
-    ) {
-      const recruit =
-        villagers.find((v) => v.state === 'idle' && !v.assignedTask) ||
-        villagers.find((v) => v.assignedTask === 'chop' && !v.carrying);
+    if (mem.trainCooldown <= 0) {
+      const maxTrains = isKing ? (profile.maxTrainsPerTick || 3) : 1;
+      let trainedAny = false;
+      const usedRecruitIds = new Set();
 
-      if (recruit) {
+      for (let tIter = 0; tIter < maxTrains; tIter++) {
+        if (currentNonTrainingVillagers <= keepCoreWorkers) break;
+        if (troops.length > 0 && currentIronUpkeep >= ironIncomePerMin * 0.92) break;
+
+        const recruit =
+          villagers.find((v) => !usedRecruitIds.has(v.id) && v.state === 'idle' && !v.assignedTask) ||
+          villagers.find((v) => !usedRecruitIds.has(v.id) && v.assignedTask === 'chop' && !v.carrying);
+        if (!recruit) break;
+
         const trainTask = pickTrainingTask(SIM, sim, player, profile, recruit, ironIncomePerMin, currentIronUpkeep);
-        if (trainTask) {
-          const res = SIM.assignVillagerTask(sim, recruit.id, trainTask);
-          if (res.ok) {
-            mem.trainCooldown = profile.trainCooldown;
-            hudDirty = true;
-          }
+        if (!trainTask) break;
+
+        const res = SIM.assignVillagerTask(sim, recruit.id, trainTask);
+        if (res.ok) {
+          usedRecruitIds.add(recruit.id);
+          currentNonTrainingVillagers--;
+          const spec = SIM.TRAIN_TASK_MAP[trainTask];
+          if (spec) currentIronUpkeep += SIM.getUnitIronUpkeep(sim, { type: spec.unitType, ownerSlot: slot });
+          trainedAny = true;
+          hudDirty = true;
+        } else {
+          break;
         }
+      }
+
+      if (trainedAny) {
+        mem.trainCooldown = profile.trainCooldown;
       }
     }
 
-    // 6. Military Defense & Escalating Stacked Raid Waves (3 -> 5 -> 8 -> 10+ following Easy/Medium/Hard pace)
+    // 6. Military Defense & Escalating Stacked Raid Waves / Revolution King Fortress Defense & Counterpush
     if (troops.length > 0) {
       let intruder = null;
-      if (mainBase) {
-        let bestD2 = profile.defenseRadius * profile.defenseRadius;
+      let threatenedBase = mainBase;
+      let bestIntruderD2 = profile.defenseRadius * profile.defenseRadius;
+      const watchBases = isKing ? bases : mainBase ? [mainBase] : [];
+
+      for (const wb of watchBases) {
         for (const u of sim.units) {
           if (u.hp <= 0 || SIM.arePlayersAllied(sim, slot, u.ownerSlot)) continue;
-          const d2 = (u.x - mainBase.x) ** 2 + (u.y - mainBase.y) ** 2;
-          if (d2 < bestD2) {
-            bestD2 = d2;
+          const d2 = (u.x - wb.x) ** 2 + (u.y - wb.y) ** 2;
+          if (d2 < bestIntruderD2) {
+            bestIntruderD2 = d2;
             intruder = u;
+            threatenedBase = wb;
           }
         }
       }
 
+      // King also detects if any owned Base is actively damaged under siege
+      const criticalBase = isKing ? bases.find((b) => b.hp < b.maxHp * 0.68) : null;
+      if (isKing && (intruder || bases.some((b) => b.hp < b.maxHp * 0.96))) {
+        mem.underAttackTimer = 14.0;
+      }
+
       if (intruder) {
+        const rallyDist2 = isKing ? 38 * 38 : 22 * 22;
         for (const t of troops) {
           if (t.state === 'idle') {
             SIM.commandUnitMove(sim, t.id, intruder.x, intruder.y, 'go');
+          } else if (isKing && t.state === 'moving' && threatenedBase) {
+            // King rallies nearby troops — or emergency-recalls entire army if a Base is below 68% HP!
+            const nearBase = (t.x - threatenedBase.x) ** 2 + (t.y - threatenedBase.y) ** 2 <= rallyDist2;
+            if (criticalBase || nearBase) {
+              SIM.commandUnitMove(sim, t.id, intruder.x, intruder.y, 'go');
+            }
+          }
+        }
+      } else if (isKing) {
+        // Revolution King AI: Maintain a defensive home garrison, repel attacks, then launch decisive counterpushes to eliminate Rebels!
+        const idleTroops = troops.filter((t) => t.state === 'idle');
+        const enemyCount = Math.max(1, sim.revolutionEnemyCount || (sim.players.length - 1));
+        const garrisonSize = Math.max(4, Math.min(12, Math.floor(troops.length * 0.28)));
+        const timeRamp = Math.floor(Math.max(0, sim.elapsed - profile.minRaidTime) / profile.waveTimeRampSec);
+        const desiredPushSize = Math.round(
+          profile.minRaidWave + enemyCount * 1.5 + mem.raidWaveIndex * profile.waveStep + timeRamp
+        );
+        const maxSustainablePush = Math.max(profile.minRaidWave, Math.floor(ironIncomePerMin / 11));
+        const requiredPushSize = Math.min(desiredPushSize, maxSustainablePush);
+
+        // Counterpush bonus: right after repelling an attack, counterattack immediately if strong!
+        const justRepelled = (mem.underAttackTimer || 0) > 0;
+        const canLaunchCounterpush =
+          justRepelled && idleTroops.length >= garrisonSize + Math.max(7, Math.floor(requiredPushSize * 0.72));
+        const canLaunchScheduledPush =
+          sim.elapsed >= profile.minRaidTime &&
+          mem.raidCooldown <= 0 &&
+          idleTroops.length >= garrisonSize + requiredPushSize;
+
+        if (canLaunchCounterpush || canLaunchScheduledPush) {
+          const target = findBestRebelTarget(SIM, sim, slot, anchorX, anchorY);
+          if (target) {
+            // Sort idle troops by proximity to target; send the vanguard & keep the closest garrison at home
+            const sorted = idleTroops
+              .slice()
+              .sort(
+                (a, b) =>
+                  ((a.x - target.x) ** 2 + (a.y - target.y) ** 2) -
+                  ((b.x - target.x) ** 2 + (b.y - target.y) ** 2)
+              );
+            const strikeForce = sorted.slice(0, Math.max(1, sorted.length - garrisonSize));
+            const cols = Math.ceil(Math.sqrt(strikeForce.length));
+            const angle = Math.atan2(anchorY - target.y, anchorX - target.x);
+            strikeForce.forEach((t, i) => {
+              const col = i % cols;
+              const row = Math.floor(i / cols);
+              const ox = (col - (cols - 1) / 2) * 1.25;
+              const oy = (row - 1) * 1.25;
+              const destX = target.x + Math.cos(angle) * (target.radius + 1.6) + ox;
+              const destY = target.y + Math.sin(angle) * (target.radius + 1.6) + oy;
+              SIM.commandUnitMove(sim, t.id, destX, destY, 'go');
+            });
+            mem.raidWaveIndex += 1;
+            mem.raidCooldown = profile.raidCooldown;
+            mem.underAttackTimer = 0;
           }
         }
       } else if (sim.elapsed >= profile.minRaidTime && mem.raidCooldown <= 0) {
@@ -686,21 +934,26 @@ window.AOE_AI = (function () {
     let worldDirty = false;
     let hudDirty = false;
 
-    const { profile, perPlayer } = sim.ai;
+    const { profile, kingProfile, perPlayer } = sim.ai;
+    const effKingProfile = kingProfile || getKingProfile(sim.ai.difficulty);
     for (const p of sim.players) {
       if (p.control !== 'ai' || p.eliminated) continue;
       const mem = perPlayer[p.slot];
       if (!mem) continue;
 
+      const isKing = Boolean(SIM.isRevolutionBoss && SIM.isRevolutionBoss(sim, p.slot));
+      const activeProfile = isKing ? effKingProfile : profile;
+
       if (mem.buildCooldown > 0) mem.buildCooldown = Math.max(0, mem.buildCooldown - dt);
       if (mem.spawnCooldown > 0) mem.spawnCooldown = Math.max(0, mem.spawnCooldown - dt);
       if (mem.trainCooldown > 0) mem.trainCooldown = Math.max(0, mem.trainCooldown - dt);
       if (mem.raidCooldown > 0) mem.raidCooldown = Math.max(0, mem.raidCooldown - dt);
+      if (mem.underAttackTimer > 0) mem.underAttackTimer = Math.max(0, mem.underAttackTimer - dt);
 
       mem.decisionTimer -= dt;
       if (mem.decisionTimer <= 0) {
-        mem.decisionTimer = profile.decisionInterval * (0.85 + Math.random() * 0.3);
-        const res = thinkForPlayer(SIM, sim, p, mem, profile);
+        mem.decisionTimer = activeProfile.decisionInterval * (0.85 + Math.random() * 0.3);
+        const res = thinkForPlayer(SIM, sim, p, mem, activeProfile);
         if (res.worldDirty) worldDirty = true;
         if (res.hudDirty) hudDirty = true;
       }
@@ -711,6 +964,7 @@ window.AOE_AI = (function () {
 
   return {
     PROFILES,
+    KING_PROFILES,
     createAiState,
     update,
   };

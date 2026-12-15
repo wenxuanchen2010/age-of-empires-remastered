@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.14.6] - 2026-12-14
+### Improved — Revolution King AI Overhaul
+- **Boss-Tier King AI Profiles (`js/aiController.js`)**: Added dedicated `KING_PROFILES` (`easy` / `medium` / `hard`) so an AI Revolution King is always significantly stronger than Rebel AIs at every difficulty — faster decision tempo, up to 2 simultaneous buildings per tick, up to 2–5 simultaneous multi-station troop recruits per tick, multi-Base villager spawning across captured Rebel Bases, and fixed Iron upkeep scaling to properly include the King's `N×` Revolution resource multiplier.
+- **Fortress Defense & Emergency Recall (`js/aiController.js`)**: King AI builds an early 360° ring of **Archer Towers** around its Base (respecting `v2.14.4` 10t/15t proximity rules), defends a wide `24–28` tile radius around all owned Bases, proactively repairs Bases & Towers below `90%` HP, and emergency-recalls troops if any Base drops below `68%` HP.
+- **Garrison & Rebel-Hunting Counterpushes (`js/aiController.js`)**: Keeps a dedicated home garrison (`~28%`, 4–12 troops) while launching decisive counterpushes (immediately after repelling an attack or when a full strike force gathers) aimed at the most vulnerable Rebel Base (`findBestRebelTarget`) to capture Bases and snowball `+100` Pop Cap per defeated Rebel.
+
 ## [v2.14.5] - 2026-12-14
 ### Added & Fixed
 - **China +6 Gold Mining Perk (`js/gameSim.js`, `js/data.js`, `js/i18n.js`)**: Chinese Miners now gather **6 Gold** per Gold Mountain trip instead of 5 (scaled by Revolution King multiplier when applicable), with updated Miner status text, China clan card, Build Menu summary, and Rules & Perks Codex in EN / 中文 / ES.

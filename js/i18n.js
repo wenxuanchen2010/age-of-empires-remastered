@@ -2493,9 +2493,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.14.5',
+        version: 'v2.14.6',
         date: '2026-12-14',
         latest: true,
+        tag: { en: 'King AI Overhaul', zh: '革命国王 AI 全面强化', es: 'IA Rey Mejorada' },
+        title: {
+          en: 'Revolution King AI Overhaul — Boss-Tier Economy, Fortress Defense & Decisive Counterpushes',
+          zh: '革命模式国王 AI 全面强化：更快发育、环城箭塔防线、积极协防与强力反推灭敌',
+          es: 'Mejora de la IA del Rey en Revolución: Economía de Jefe, Defensa de Fortaleza y Contraataques Decisivos',
+        },
+        items: {
+          en: [
+            '<strong>Dedicated Boss-Tier King AI Profiles</strong>: In Revolution mode, an AI King now runs on a stronger boss-tier AI profile than Rebel AIs across every difficulty (Easy / Medium / Hard) — faster decision tempo, multi-building expansion, multi-station simultaneous troop training, and proper N× Iron income accounting so it actually fields armies worthy of its 300+ Pop Cap.',
+            '<strong>Fortress Defense &amp; Emergency Recall</strong>: The King AI rushes an early 360° ring of <strong>Archer Towers</strong> around its Base, patrols a wide <code>24–28</code> tile threat radius across all owned/captured Bases, proactively repairs Bases &amp; Towers below 90% HP, and recalls troops to crush sieges.',
+            '<strong>Home Garrison &amp; Rebel-Hunting Counterpushes</strong>: Instead of trickling tiny suicidal waves, the King keeps a dedicated home garrison and launches coordinated counterpush armies focused on destroying vulnerable Rebel Bases to capture them and snowball (+100 Pop Cap each).',
+          ],
+          zh: [
+            '<strong>专属霸主级国王 AI 配置</strong>：革命模式下，AI 国王在简单/中等/困难各难度下均拥有强于义军 AI 的专属决策节奏，支持同帧多建筑扩张、多兵营同时征兵，并修复此前未计入 N 倍资源加成的铁矿产能估算问题，真正发挥 300+ 人口与 1 秒建房优势。',
+            '<strong>环城箭塔防线与紧急回防</strong>：国王 AI 前期优先建立 360° <strong>箭塔防御圈</strong>，在所有己方及接管基地 <code>24–28</code> 格范围内主动截击来犯敌军，低于 90% 血量即派员抢修，基地危急时全军火速回防。',
+            '<strong>留守卫队 + 强力反推灭敌</strong>：国王 AI 始终保留本土守军防偷家，在击退进攻或集结精锐主力后，精准锁定薄弱义军基地发起大军反推，攻占基地滚雪球扩张！',
+          ],
+          es: [
+            '<strong>Perfiles de IA de Jefe para el Rey</strong>: El Rey IA ahora supera a la IA rebelde en todas las dificultades con construcción múltiple, entrenamiento simultáneo en varios cuarteles y cálculo correcto de ingresos N× de Hierro.',
+            '<strong>Defensa de Fortaleza y Retorno de Emergencia</strong>: Construye un anillo defensivo de <strong>Torres de Arqueros</strong>, patrulla un radio de <code>24–28</code> casillas y repara Bases/Torres al instante.',
+            '<strong>Guarnición y Contraataques Decisivos</strong>: Mantiene defensa en casa y lanza contraataques masivos enfocados en destruir y capturar Bases rebeldes.',
+          ],
+        },
+      },
+      {
+        version: 'v2.14.5',
+        date: '2026-12-14',
+        latest: false,
         tag: { en: 'China Perk · Mountain Pathfinding', zh: '中国采金加成 · 绕山寻路修复', es: 'Ventaja China · Rutas Montañas' },
         title: {
           en: 'China +6 Gold Mining Perk & Automatic Two-Tier A* Pathfinding Around Mountains',
