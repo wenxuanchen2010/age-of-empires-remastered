@@ -49,6 +49,8 @@ window.AOE_GAME_SIM = (function () {
   const UNIT_VISION_RADIUS = 11;
   const AUTO_AGGRO_RANGE = 5.0;
   const MAX_SQUAD_SIZE = 10;
+  const ARCHER_TOWER_FIRST_BASE_RANGE = 10;
+  const ARCHER_TOWER_CHAIN_RANGE = 15;
 
   const TRAIN_TASK_MAP = {
     train_miner: {
@@ -1110,6 +1112,44 @@ window.AOE_GAME_SIM = (function () {
     }
   }
 
+  function checkArcherTowerProximity(sim, slot, wx, wy, ignoreBuildingId) {
+    const otherTowers = [];
+    const bases = [];
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (b.ownerSlot !== slot || b.hp <= 0) continue;
+      if (ignoreBuildingId && b.id === ignoreBuildingId) continue;
+      if (b.type === 'archer_tower') {
+        otherTowers.push(b);
+      } else if (b.type === 'base') {
+        bases.push(b);
+      }
+    }
+    if (otherTowers.length === 0) {
+      for (let i = 0; i < bases.length; i++) {
+        if (Math.hypot(bases[i].x - wx, bases[i].y - wy) <= ARCHER_TOWER_FIRST_BASE_RANGE + 1e-6) {
+          return { ok: true };
+        }
+      }
+      return {
+        ok: false,
+        reason: tr('err_tower_first_base', { n: ARCHER_TOWER_FIRST_BASE_RANGE }),
+      };
+    }
+    for (let i = 0; i < otherTowers.length; i++) {
+      const t = otherTowers[i];
+      const tx = t.relocating && t.relocateTarget ? t.relocateTarget.x : t.x;
+      const ty = t.relocating && t.relocateTarget ? t.relocateTarget.y : t.y;
+      if (Math.hypot(tx - wx, ty - wy) <= ARCHER_TOWER_CHAIN_RANGE + 1e-6) {
+        return { ok: true };
+      }
+    }
+    return {
+      ok: false,
+      reason: tr('err_tower_chain_range', { n: ARCHER_TOWER_CHAIN_RANGE }),
+    };
+  }
+
   function snapBuildingPos(typeId, wx, wy) {
     if (typeId === 'base' || typeId === 'wall') {
       return { x: Math.floor(wx) + 0.5, y: Math.floor(wy) + 0.5 };
@@ -1190,6 +1230,14 @@ window.AOE_GAME_SIM = (function () {
         if (roX && roY) {
           return { ok: false, reason: tr('err_overlap') };
         }
+      }
+    }
+
+    // Archer Tower proximity rule: first tower within 10 tiles of Base, subsequent towers within 15 tiles of another tower
+    if (typeId === 'archer_tower') {
+      const prox = checkArcherTowerProximity(sim, slot, wx, wy, opts.ignoreBuildingId);
+      if (!prox.ok) {
+        return { ok: false, reason: prox.reason };
       }
     }
 
@@ -5069,6 +5117,9 @@ window.AOE_GAME_SIM = (function () {
     isWorkBuildingOccupied,
     findNearestAvailableWorkBuilding,
     snapBuildingPos,
+    checkArcherTowerProximity,
+    ARCHER_TOWER_FIRST_BASE_RANGE,
+    ARCHER_TOWER_CHAIN_RANGE,
     canPlaceBuilding,
     placeBuilding,
     commandRepairBuilding,

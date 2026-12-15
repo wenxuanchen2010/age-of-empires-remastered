@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.14.3';
+  const APP_VERSION = 'v2.14.4';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -401,7 +401,7 @@ window.AOE_DATA = (function () {
       range: 5.0,
       attackCooldown: 1.1,
       requiresBuilding: 'archery_academy',
-      summary: 'Defense tower (4.5 Dmg · 5-tile range)',
+      summary: 'Defense tower (4.5 Dmg · 5-tile range · 1st ≤10t Base, next ≤15t Tower)',
     },
     {
       id: 'wall',

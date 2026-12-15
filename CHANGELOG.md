@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.14.4] - 2026-12-14
+### Added — Archer Tower Proximity Rules
+- **First Tower Within 10 Tiles of Base (`js/gameSim.js`, `js/renderWorld.js`, `js/aiController.js`)**: A player's (or AI's) first **Archer Tower** must be placed within **10 tiles** of their Base (`ARCHER_TOWER_FIRST_BASE_RANGE = 10`).
+- **Additional Towers Within 15 Tiles of Another Tower (`js/gameSim.js`, `js/renderWorld.js`, `js/aiController.js`)**: Every subsequent **Archer Tower** (and any Archer Tower relocation) must be placed within **15 tiles** of an existing friendly Archer Tower (`ARCHER_TOWER_CHAIN_RANGE = 15`), with dashed visual placement boundary rings and localized error tooltips in EN / 中文 / ES.
+
 ## [v2.14.3] - 2026-12-14
 ### Changed & Patched
 - **Immovable Bases (`js/gameSim.js`, `js/mapView.js`, `js/i18n.js`)**: Hid the **Move** button when selecting any **Base** and blocked `commandMoveBuilding` for `type === 'base'` across Singleplayer and Multiplayer, while keeping Move enabled for all other buildings.

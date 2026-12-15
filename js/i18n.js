@@ -446,6 +446,8 @@ window.AOE_I18N = (function () {
       err_not_avail_soc: 'Not available for your society',
       err_need_prereq: 'Build {name} first',
       err_base_immovable: 'Bases cannot be moved',
+      err_tower_first_base: 'First Archer Tower must be within {n} tiles of your Base',
+      err_tower_chain_range: 'Archer Towers must be within {n} tiles of another Archer Tower',
       req_building_lock: '🔒 Requires {name}',
       err_need_wood: 'Need {n} Wood',
       err_need_iron: 'Need {n} Iron',
@@ -887,6 +889,8 @@ window.AOE_I18N = (function () {
       err_not_avail_soc: '当前文明无法建造该建筑',
       err_need_prereq: '需先建成{name}',
       err_base_immovable: '基地不可移动',
+      err_tower_first_base: '第一座箭塔必须建在基地 {n} 格范围内',
+      err_tower_chain_range: '箭塔必须建在另一座箭塔 {n} 格范围内',
       req_building_lock: '🔒 需先建造：{name}',
       err_need_wood: '需要 {n} 木材',
       err_need_iron: '需要 {n} 铁矿',
@@ -1327,6 +1331,8 @@ window.AOE_I18N = (function () {
       err_not_avail_soc: 'No disponible para tu civilización',
       err_need_prereq: 'Construye {name} primero',
       err_base_immovable: 'Las Bases no se pueden mover',
+      err_tower_first_base: 'La primera Torre debe estar a {n} casillas de tu Base',
+      err_tower_chain_range: 'Las Torres deben estar a {n} casillas de otra Torre',
       req_building_lock: '🔒 Requiere {name}',
       err_need_wood: 'Necesitas {n} Madera',
       err_need_iron: 'Necesitas {n} Hierro',
@@ -1644,9 +1650,9 @@ window.AOE_I18N = (function () {
         es: ['Establo', 'Entrena Caballería (15s · 15 Hierro · 20 Oro · 2 Pob.)'],
       },
       archer_tower: {
-        en: ['Archer Tower', 'Defense tower (4.5 Dmg · 5-tile range)'],
-        zh: ['箭塔', '防御塔（4.5 攻击 · 5 格射程）'],
-        es: ['Torre de Arqueros', 'Torre defensiva (4.5 Daño · alcance 5)'],
+        en: ['Archer Tower', 'Defense tower (4.5 Dmg · 5-tile range · 1st ≤10t Base, next ≤15t Tower)'],
+        zh: ['箭塔', '防御塔（4.5 攻击 · 5 格射程 · 首塔距基地≤10格，后续距箭塔≤15格）'],
+        es: ['Torre de Arqueros', 'Torre defensiva (4.5 Daño · alcance 5 · 1.ª ≤10 Base, sig. ≤15 Torre)'],
       },
       wall: {
         en: ['Wall', '1-tile stone wall (1s · No villager · 100 HP)'],
@@ -2477,9 +2483,34 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.14.3',
+        version: 'v2.14.4',
         date: '2026-12-14',
         latest: true,
+        tag: { en: 'Tower Placement Range', zh: '箭塔建造距离限制', es: 'Alcance de Torres' },
+        title: {
+          en: 'Archer Tower Proximity Rules — 1st Tower Within 10 Tiles of Base, Additional Towers Within 15 Tiles of Another Tower',
+          zh: '箭塔建造距离规则：首座箭塔须距基地 10 格内，后续箭塔须距已有箭塔 15 格内',
+          es: 'Reglas de Proximidad de Torres de Arqueros: 1.ª a 10 Casillas de la Base y Siguientes a 15 de Otra Torre',
+        },
+        items: {
+          en: [
+            '<strong>First Archer Tower (≤ 10 Tiles of Base)</strong>: Your first Archer Tower must be placed within <strong>10 tiles</strong> of your Base (shown with a dashed placement boundary ring while placing).',
+            '<strong>Tower Chaining (≤ 15 Tiles of Another Tower)</strong>: Every subsequent Archer Tower (and any Archer Tower relocation) must be placed within <strong>15 tiles</strong> of an existing friendly Archer Tower, with live visual range rings for both human players and AI.',
+          ],
+          zh: [
+            '<strong>首座箭塔（距基地 ≤ 10 格）</strong>：您的第一座箭塔必须建造在己方基地 <strong>10 格范围内</strong>，建造预览时会显示虚线合法范围圈。',
+            '<strong>箭塔链式延展（距已有箭塔 ≤ 15 格）</strong>：后续每座箭塔（含箭塔搬迁）均须建造在己方已有箭塔 <strong>15 格范围内</strong>，并同步显示范围圈与 AI 严格遵守。',
+          ],
+          es: [
+            '<strong>Primera Torre de Arqueros (≤ 10 Casillas de la Base)</strong>: Tu primera Torre debe colocarse dentro de <strong>10 casillas</strong> de tu Base (con anillo visual de alcance).',
+            '<strong>Encadenamiento de Torres (≤ 15 Casillas)</strong>: Cada Torre adicional (y su reubicación) debe colocarse dentro de <strong>15 casillas</strong> de otra Torre aliada existente, tanto para jugadores como para la IA.',
+          ],
+        },
+      },
+      {
+        version: 'v2.14.3',
+        date: '2026-12-14',
+        latest: false,
         tag: { en: 'Immovable Bases · Mongolia Patch', zh: '基地不可移动 · 蒙古补丁', es: 'Bases Fijas · Parche Mongolia' },
         title: {
           en: 'Immovable Bases & Mongolia Horse Field Exemption Patch',

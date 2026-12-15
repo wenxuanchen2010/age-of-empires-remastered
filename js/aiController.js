@@ -74,9 +74,10 @@ window.AOE_AI = (function () {
     };
   }
 
-  function findBuildLocationNear(SIM, sim, slot, typeId, anchorX, anchorY, startAngle, minR, maxR) {
+  function findBuildLocationNear(SIM, sim, slot, typeId, anchorX, anchorY, startAngle, minR, maxR, rStep) {
     const world = sim.world;
-    for (let r = minR; r <= maxR; r += 2.2) {
+    const step = rStep || 2.2;
+    for (let r = minR; r <= maxR + 0.001; r += step) {
       const steps = Math.max(8, Math.round(r * 2.2));
       for (let s = 0; s < steps; s++) {
         const a = startAngle + (s / steps) * Math.PI * 2;
@@ -101,13 +102,32 @@ window.AOE_AI = (function () {
     let startAngle = mem.buildAngleCursor;
     let minR = 4.6;
     let maxR = 24;
-    if (preferTowardCenter) {
-      startAngle = Math.atan2(sim.world.height / 2 - anchorY, sim.world.width / 2 - anchorX);
-      minR = 6.2;
-      maxR = 16;
+    let rStep = 2.2;
+    let spot = null;
+
+    if (typeId === 'archer_tower') {
+      const existingTowers = SIM.getOwnedBuildings(sim, player.slot, 'archer_tower');
+      if (existingTowers.length === 0) {
+        // First Archer Tower must be within 10 tiles of Base
+        startAngle = Math.atan2(sim.world.height / 2 - anchorY, sim.world.width / 2 - anchorX);
+        spot = findBuildLocationNear(SIM, sim, player.slot, typeId, anchorX, anchorY, startAngle, 4.2, 10.0, 1.2);
+      } else {
+        // Subsequent Archer Towers must be within 15 tiles of an existing Archer Tower
+        const refTower = existingTowers[existingTowers.length - 1];
+        startAngle = Math.atan2(sim.world.height / 2 - refTower.y, sim.world.width / 2 - refTower.x);
+        spot =
+          findBuildLocationNear(SIM, sim, player.slot, typeId, refTower.x, refTower.y, startAngle, 4.2, 15.0, 1.5) ||
+          findBuildLocationNear(SIM, sim, player.slot, typeId, anchorX, anchorY, startAngle, 4.2, 15.0, 1.5);
+      }
+    } else {
+      if (preferTowardCenter) {
+        startAngle = Math.atan2(sim.world.height / 2 - anchorY, sim.world.width / 2 - anchorX);
+        minR = 6.2;
+        maxR = 16;
+      }
+      spot = findBuildLocationNear(SIM, sim, player.slot, typeId, anchorX, anchorY, startAngle, minR, maxR, rStep);
     }
 
-    const spot = findBuildLocationNear(SIM, sim, player.slot, typeId, anchorX, anchorY, startAngle, minR, maxR);
     if (!spot) return false;
 
     const res = SIM.placeBuilding(sim, player.slot, typeId, spot.x, spot.y);

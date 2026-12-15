@@ -1041,6 +1041,42 @@ window.AOE_RENDER_WORLD = (function () {
     }
 
     const relocatingId = params.relocatingBuildingId || null;
+    // Draw Archer Tower placement proximity rings (10t around Base for 1st tower, 15t around existing Towers thereafter)
+    if (placingBuildingType === 'archer_tower') {
+      const myTowers = [];
+      const myBases = [];
+      for (let i = 0; i < sim.buildings.length; i++) {
+        const b = sim.buildings[i];
+        if (b.ownerSlot !== mySlot || b.hp <= 0) continue;
+        if (relocatingId && b.id === relocatingId) continue;
+        if (b.type === 'archer_tower') myTowers.push(b);
+        else if (b.type === 'base') myBases.push(b);
+      }
+      const anchors = myTowers.length === 0 ? myBases : myTowers;
+      const zoneTiles =
+        myTowers.length === 0
+          ? SIM.ARCHER_TOWER_FIRST_BASE_RANGE || 10
+          : SIM.ARCHER_TOWER_CHAIN_RANGE || 15;
+      const zonePx = zoneTiles * tilePx;
+      if (anchors.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(99, 179, 237, 0.72)';
+        ctx.fillStyle = 'rgba(99, 179, 237, 0.06)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        for (let i = 0; i < anchors.length; i++) {
+          const a = anchors[i];
+          const ax = originX + (a.relocating && a.relocateTarget ? a.relocateTarget.x : a.x) * tilePx;
+          const ay = originY + (a.relocating && a.relocateTarget ? a.relocateTarget.y : a.y) * tilePx;
+          ctx.beginPath();
+          ctx.arc(ax, ay, zonePx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     if (placingBuildingType && hoverWorld && hoverWorld.valid) {
       const def = SIM.getBuildingDef(placingBuildingType);
       if (def) {
