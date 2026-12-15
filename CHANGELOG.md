@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.14.3] - 2026-12-14
+### Changed & Patched
+- **Immovable Bases (`js/gameSim.js`, `js/mapView.js`, `js/i18n.js`)**: Hid the **Move** button when selecting any **Base** and blocked `commandMoveBuilding` for `type === 'base'` across Singleplayer and Multiplayer, while keeping Move enabled for all other buildings.
+- **Mongolia Horse Field Exemption (`js/data.js`, `js/gameSim.js`)**: Added explicit `exemptSocieties: ['mongolia']` on `horse_field` and an explicit Mongolia bypass in `getMissingBuildingPrerequisite` so Mongolian players and AI can always build **Horse Fields** directly without Training Grounds.
+
 ## [v2.14.2] - 2026-12-14
 ### Added — Building Tech-Tree Prerequisites
 - **Melee Training Grounds Prerequisite (`js/data.js`, `js/gameSim.js`, `js/aiController.js`, `js/mapView.js`)**: **Horse Field** and all society special unit training buildings (**Cart Grounds**, **Agoge**, **Elephant Training**, **Mosque**) now require a completed **Training Grounds** for both human players and AI (Mongolia is exempt for Horse Field since it cannot build Training Grounds).

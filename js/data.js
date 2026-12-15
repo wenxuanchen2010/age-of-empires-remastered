@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.14.2';
+  const APP_VERSION = 'v2.14.3';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -387,6 +387,7 @@ window.AOE_DATA = (function () {
       maxHp: 560,
       radius: 1.0,
       requiresBuilding: 'training_grounds',
+      exemptSocieties: ['mongolia'],
       summary: 'Trains Cavalry (15s · 15 Iron · 20 Gold · 2 Pop)',
     },
     {

@@ -1940,7 +1940,7 @@ window.AOE_MAP_VIEW = (function () {
   }
 
   function startRelocateBuilding(building) {
-    if (!building) return;
+    if (!building || building.type === 'base') return;
     const def = SIM.getBuildingDef(building.type);
     if (!def) return;
     cancelActiveMode();
@@ -3001,14 +3001,19 @@ window.AOE_MAP_VIEW = (function () {
         }
       }
 
-      // 3. Move / Relocate Building button (5s rebuild at new spot)
+      // 3. Move / Relocate Building button (5s rebuild at new spot; Bases are immovable!)
       if (btnBpopMove) {
-        btnBpopMove.classList.remove('hidden');
-        const canMove = !isConstructing && !isRelocating;
-        btnBpopMove.disabled = !canMove;
-        const moveSmall = btnBpopMove.querySelector('small');
-        if (moveSmall) {
-          moveSmall.textContent = isRelocating ? t('relocating_short') : '5s';
+        if (b.type === 'base') {
+          btnBpopMove.classList.add('hidden');
+          btnBpopMove.disabled = true;
+        } else {
+          btnBpopMove.classList.remove('hidden');
+          const canMove = !isConstructing && !isRelocating;
+          btnBpopMove.disabled = !canMove;
+          const moveSmall = btnBpopMove.querySelector('small');
+          if (moveSmall) {
+            moveSmall.textContent = isRelocating ? t('relocating_short') : '5s';
+          }
         }
       }
     } else {

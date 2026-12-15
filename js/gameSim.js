@@ -618,6 +618,9 @@ window.AOE_GAME_SIM = (function () {
   function getMissingBuildingPrerequisite(sim, slot, typeId) {
     const def = getBuildingDef(typeId);
     if (!def || !def.requiresBuilding) return null;
+    const soc = getPlayerSocietyId(sim, slot);
+    if (soc === 'mongolia' && typeId === 'horse_field') return null;
+    if (def.exemptSocieties && def.exemptSocieties.includes(soc)) return null;
     const reqId = def.requiresBuilding;
     if (!canPlayerBuildType(sim, slot, reqId)) return null;
     return hasCompletedBuilding(sim, slot, reqId) ? null : reqId;
@@ -1355,6 +1358,7 @@ window.AOE_GAME_SIM = (function () {
   function commandMoveBuilding(sim, slot, buildingId, rawX, rawY) {
     const b = getBuildingById(sim, buildingId);
     if (!b || b.ownerSlot !== slot) return { ok: false, reason: 'Invalid building' };
+    if (b.type === 'base') return { ok: false, reason: tr('err_base_immovable') };
     if (b.underConstruction || b.relocating) return { ok: false, reason: tr('err_building_busy') };
 
     const check = canPlaceBuilding(sim, slot, b.type, rawX, rawY, {

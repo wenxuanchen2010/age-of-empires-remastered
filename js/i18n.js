@@ -445,6 +445,7 @@ window.AOE_I18N = (function () {
       err_out_bounds: 'Out of map bounds',
       err_not_avail_soc: 'Not available for your society',
       err_need_prereq: 'Build {name} first',
+      err_base_immovable: 'Bases cannot be moved',
       req_building_lock: '🔒 Requires {name}',
       err_need_wood: 'Need {n} Wood',
       err_need_iron: 'Need {n} Iron',
@@ -885,6 +886,7 @@ window.AOE_I18N = (function () {
       err_out_bounds: '超出地图边界',
       err_not_avail_soc: '当前文明无法建造该建筑',
       err_need_prereq: '需先建成{name}',
+      err_base_immovable: '基地不可移动',
       req_building_lock: '🔒 需先建造：{name}',
       err_need_wood: '需要 {n} 木材',
       err_need_iron: '需要 {n} 铁矿',
@@ -1324,6 +1326,7 @@ window.AOE_I18N = (function () {
       err_out_bounds: 'Fuera de los límites del mapa',
       err_not_avail_soc: 'No disponible para tu civilización',
       err_need_prereq: 'Construye {name} primero',
+      err_base_immovable: 'Las Bases no se pueden mover',
       req_building_lock: '🔒 Requiere {name}',
       err_need_wood: 'Necesitas {n} Madera',
       err_need_iron: 'Necesitas {n} Hierro',
@@ -2474,9 +2477,34 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.14.2',
+        version: 'v2.14.3',
         date: '2026-12-14',
         latest: true,
+        tag: { en: 'Immovable Bases · Mongolia Patch', zh: '基地不可移动 · 蒙古补丁', es: 'Bases Fijas · Parche Mongolia' },
+        title: {
+          en: 'Immovable Bases & Mongolia Horse Field Exemption Patch',
+          zh: '基地设为不可移动，并确保蒙古无需训练场即可直接建造马场',
+          es: 'Bases Inamovibles y Parche de Establo para Mongolia',
+        },
+        items: {
+          en: [
+            '<strong>Immovable Bases</strong>: Removed the <strong>Move</strong> button from Base popups and blocked Base relocation in both Singleplayer and Multiplayer (`commandMoveBuilding`), while keeping Move available for all other buildings.',
+            '<strong>Mongolia Horse Field Patch</strong>: Explicitly exempted <strong>Mongolia</strong> (<code>exemptSocieties: [&apos;mongolia&apos;]</code>) from the Training Grounds prerequisite so Mongolian players and AI can build <strong>Horse Fields</strong> right away.',
+          ],
+          zh: [
+            '<strong>基地不可移动</strong>：移除基地弹窗的「移动建筑」按钮，并在单人与联机核心逻辑中禁止搬迁基地；其他建筑仍可正常移动。',
+            '<strong>蒙古马场补丁</strong>：显式为<strong>蒙古</strong>豁免马场的训练场前置要求，确保蒙古玩家与 AI 开局即可直接建造<strong>马场</strong>。',
+          ],
+          es: [
+            '<strong>Bases Inamovibles</strong>: Se eliminó el botón Mover de las Bases y se bloqueó su reubicación tanto en Un Jugador como en Multijugador.',
+            '<strong>Parche de Mongolia</strong>: Mongolia está explícitamente exenta del requisito de Campo de Entrenamiento para construir <strong>Establos</strong>.',
+          ],
+        },
+      },
+      {
+        version: 'v2.14.2',
+        date: '2026-12-14',
+        latest: false,
         tag: { en: 'Building Tech Tree', zh: '建筑前置科技树', es: 'Árbol Tecnológico' },
         title: {
           en: 'Building Prerequisites — Horse Field & Special Unit Buildings Require Training Grounds; Archer Towers Require Archery Academy',
