@@ -19,6 +19,7 @@ window.AOE_GAME_SIM = (function () {
   const YIELD_PER_HARVEST = 5;
   const GOLD_MINE_DURATION = 3.0;
   const GOLD_PER_TRIP = 5;
+  const CHINA_GOLD_PER_TRIP = 6;
   const BASE_VILLAGER_SPAWN_TIME = 5.0;
   const BUILDING_CONSTRUCTION_TIME = 10.0;
   const WALL_CONSTRUCTION_TIME = 1.0;
@@ -735,7 +736,7 @@ window.AOE_GAME_SIM = (function () {
 
     if (!sim._wallTileMap) sim._wallTileMap = new Map();
     else sim._wallTileMap.clear();
-    sim._astarBudget = 14;
+    sim._astarBudget = 16;
 
     let wallCount = 0;
     let wallSum = 0;
@@ -2462,18 +2463,31 @@ window.AOE_GAME_SIM = (function () {
     return false;
   }
 
+  function isMountainNear(world, x, y, r = 0.22) {
+    if (isImpassable(world, x, y)) return true;
+    if (r <= 0) return false;
+    return (
+      isImpassable(world, x - r, y - r) ||
+      isImpassable(world, x + r, y - r) ||
+      isImpassable(world, x - r, y + r) ||
+      isImpassable(world, x + r, y + r)
+    );
+  }
+
   function hasClearWallLOS(sim, world, x0, y0, x1, y1, clearance = 0.25) {
     const dx = x1 - x0;
     const dy = y1 - y0;
     const dist = Math.hypot(dx, dy);
     if (dist < 0.05) return true;
+    const hasWalls = Boolean(sim._wallTileMap && sim._wallTileMap.size > 0);
+    const mClear = Math.min(0.22, clearance);
     const steps = Math.max(2, Math.ceil(dist / 0.32));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const sx = x0 + dx * t;
       const sy = y0 + dy * t;
-      if (isImpassable(world, sx, sy)) return false;
-      if (findBlockingWallAt(sim, sx, sy, clearance)) return false;
+      if (isMountainNear(world, sx, sy, mClear)) return false;
+      if (hasWalls && findBlockingWallAt(sim, sx, sy, clearance)) return false;
     }
     return true;
   }
@@ -2498,8 +2512,8 @@ window.AOE_GAME_SIM = (function () {
         closed: new Uint32Array(total),
         gScore: new Float32Array(total),
         cameFrom: new Int32Array(total),
-        heapNode: new Int32Array(4096),
-        heapF: new Float32Array(4096),
+        heapNode: new Int32Array(16384),
+        heapF: new Float32Array(16384),
         gen: 1,
       };
     }
@@ -2510,6 +2524,259 @@ window.AOE_GAME_SIM = (function () {
       sim._astar.gen = 1;
     }
     return sim._astar;
+  }
+
+  function ensureCoarseNav(sim, world) {
+    const cw = Math.ceil(world.width / 4);
+    const ch = Math.ceil(world.height / 4);
+    const total = cw * ch;
+    if (!sim._coarseNav || sim._coarseNav.worldRef !== world || sim._coarseNav.total !== total) {
+      const tileX = new Int16Array(total);
+      const tileY = new Int16Array(total);
+      tileX.fill(-1);
+      tileY.fill(-1);
+      const w = world.width;
+      const h = world.height;
+      const terrain = world.terrain;
+
+      for (let cy = 0; cy < ch; cy++) {
+        const y0 = Math.max(1, cy * 4);
+        const y1 = Math.min(h - 2, cy * 4 + 3);
+        for (let cx = 0; cx < cw; cx++) {
+          const x0 = Math.max(1, cx * 4);
+          const x1 = Math.min(w - 2, cx * 4 + 3);
+          const midX = (x0 + x1) * 0.5;
+          const midY = (y0 + y1) * 0.5;
+          let passCount = 0;
+          let bestX = -1;
+          let bestY = -1;
+          let bestScore = -1e9;
+          for (let ty = y0; ty <= y1; ty++) {
+            const row = ty * w;
+            for (let tx = x0; tx <= x1; tx++) {
+              if (terrain[row + tx] === TERRAIN.MOUNTAIN) continue;
+              passCount++;
+              // Prefer tiles with open cardinal neighbors (center of mountain corridors)
+              let openNbrs = 0;
+              if (terrain[row + tx - 1] !== TERRAIN.MOUNTAIN) openNbrs++;
+              if (terrain[row + tx + 1] !== TERRAIN.MOUNTAIN) openNbrs++;
+              if (terrain[row - w + tx] !== TERRAIN.MOUNTAIN) openNbrs++;
+              if (terrain[row + w + tx] !== TERRAIN.MOUNTAIN) openNbrs++;
+              const score = openNbrs * 4 - (Math.abs(tx - midX) + Math.abs(ty - midY));
+              if (score > bestScore) {
+                bestScore = score;
+                bestX = tx;
+                bestY = ty;
+              }
+            }
+          }
+          if (passCount >= 2 && bestX >= 0) {
+            const cIdx = cy * cw + cx;
+            tileX[cIdx] = bestX;
+            tileY[cIdx] = bestY;
+          }
+        }
+      }
+
+      sim._coarseNav = {
+        worldRef: world,
+        cw,
+        ch,
+        total,
+        tileX,
+        tileY,
+        stamp: new Uint32Array(total),
+        closed: new Uint32Array(total),
+        gScore: new Float32Array(total),
+        cameFrom: new Int32Array(total),
+        heapNode: new Int32Array(8192),
+        heapF: new Float32Array(8192),
+        gen: 1,
+      };
+    }
+    sim._coarseNav.gen = (sim._coarseNav.gen + 1) >>> 0;
+    if (sim._coarseNav.gen === 0) {
+      sim._coarseNav.stamp.fill(0);
+      sim._coarseNav.closed.fill(0);
+      sim._coarseNav.gen = 1;
+    }
+    return sim._coarseNav;
+  }
+
+  /**
+   * Global 4x4 coarse-grid A* fallback so villagers & troops effortlessly route around
+   * huge mountain peaks and multi-mountain ranges across the entire 440x440 map.
+   */
+  function findCoarseMountainPath(sim, world, u, destX, destY) {
+    const cn = ensureCoarseNav(sim, world);
+    const { cw, ch, tileX, tileY, stamp, closed, gScore, cameFrom, heapNode, heapF, gen } = cn;
+    const findNearestPassableCell = (wx, wy) => {
+      const bcx = Math.max(0, Math.min(cw - 1, Math.floor(wx / 4)));
+      const bcy = Math.max(0, Math.min(ch - 1, Math.floor(wy / 4)));
+      if (tileX[bcy * cw + bcx] >= 0) return { cx: bcx, cy: bcy };
+      let bestCx = -1;
+      let bestCy = -1;
+      let bestD2 = Infinity;
+      for (let rad = 1; rad <= 3 && bestCx < 0; rad++) {
+        for (let oy = -rad; oy <= rad; oy++) {
+          for (let ox = -rad; ox <= rad; ox++) {
+            const nx = bcx + ox;
+            const ny = bcy + oy;
+            if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+            const cIdx = ny * cw + nx;
+            if (tileX[cIdx] < 0) continue;
+            const d2 = (tileX[cIdx] + 0.5 - wx) ** 2 + (tileY[cIdx] + 0.5 - wy) ** 2;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              bestCx = nx;
+              bestCy = ny;
+            }
+          }
+        }
+      }
+      return bestCx >= 0 ? { cx: bestCx, cy: bestCy } : null;
+    };
+
+    const startCell = findNearestPassableCell(u.x, u.y);
+    const goalCell = findNearestPassableCell(destX, destY);
+    if (!startCell || !goalCell) return { reached: false, waypoints: [] };
+
+    const startIdx = startCell.cy * cw + startCell.cx;
+    const goalIdx = goalCell.cy * cw + goalCell.cx;
+    if (startIdx === goalIdx) {
+      return isImpassable(world, destX, destY)
+        ? { reached: false, waypoints: [] }
+        : { reached: true, waypoints: [{ x: destX, y: destY }] };
+    }
+
+    let heapSize = 0;
+    const heapPush = (node, f) => {
+      if (heapSize >= heapNode.length) return;
+      let i = heapSize++;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapF[p] <= f) break;
+        heapNode[i] = heapNode[p];
+        heapF[i] = heapF[p];
+        i = p;
+      }
+      heapNode[i] = node;
+      heapF[i] = f;
+    };
+    const heapPop = () => {
+      const top = heapNode[0];
+      heapSize--;
+      if (heapSize > 0) {
+        const lastN = heapNode[heapSize];
+        const lastF = heapF[heapSize];
+        let i = 0;
+        const half = heapSize >> 1;
+        while (i < half) {
+          let c = (i << 1) + 1;
+          const r = c + 1;
+          if (r < heapSize && heapF[r] < heapF[c]) c = r;
+          if (lastF <= heapF[c]) break;
+          heapNode[i] = heapNode[c];
+          heapF[i] = heapF[c];
+          i = c;
+        }
+        heapNode[i] = lastN;
+        heapF[i] = lastF;
+      }
+      return top;
+    };
+    const octile = (x, y) => {
+      const adx = Math.abs(x - goalCell.cx);
+      const ady = Math.abs(y - goalCell.cy);
+      return adx > ady ? adx + 0.4142 * ady : ady + 0.4142 * adx;
+    };
+
+    stamp[startIdx] = gen;
+    gScore[startIdx] = 0;
+    cameFrom[startIdx] = -1;
+    const startH = octile(startCell.cx, startCell.cy);
+    heapPush(startIdx, startH);
+
+    let bestNode = startIdx;
+    let bestH = startH;
+    let reached = false;
+    let expanded = 0;
+    const MAX_COARSE = 3600;
+
+    while (heapSize > 0 && expanded < MAX_COARSE) {
+      const cur = heapPop();
+      if (closed[cur] === gen) continue;
+      closed[cur] = gen;
+      expanded++;
+      if (cur === goalIdx) {
+        reached = true;
+        bestNode = cur;
+        break;
+      }
+      const cx = cur % cw;
+      const cy = (cur / cw) | 0;
+      const cg = gScore[cur];
+      for (let d = 0; d < 8; d++) {
+        const dir = ASTAR_DIRS[d];
+        const nx = cx + dir[0];
+        const ny = cy + dir[1];
+        if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+        const nIdx = ny * cw + nx;
+        if (closed[nIdx] === gen || tileX[nIdx] < 0) continue;
+        if (dir[0] !== 0 && dir[1] !== 0) {
+          if (tileX[cy * cw + (cx + dir[0])] < 0 || tileX[(cy + dir[1]) * cw + cx] < 0) continue;
+        }
+        const ng = cg + dir[2];
+        if (stamp[nIdx] !== gen || ng < gScore[nIdx]) {
+          stamp[nIdx] = gen;
+          gScore[nIdx] = ng;
+          cameFrom[nIdx] = cur;
+          const nh = octile(nx, ny);
+          if (nh < bestH) {
+            bestH = nh;
+            bestNode = nIdx;
+          }
+          heapPush(nIdx, ng + nh * 1.15);
+        }
+      }
+    }
+
+    const endNode = reached ? goalIdx : bestNode;
+    if (endNode === startIdx) return { reached: false, waypoints: [] };
+
+    const raw = [];
+    let curr = endNode;
+    let guard = 0;
+    while (curr !== -1 && curr !== startIdx && guard++ < 512) {
+      raw.push({ x: tileX[curr] + 0.5, y: tileY[curr] + 0.5 });
+      curr = cameFrom[curr];
+    }
+    raw.reverse();
+    if (reached && !isImpassable(world, destX, destY) && !findBlockingWallAt(sim, destX, destY, WALL_UNIT_RADIUS)) {
+      raw.push({ x: destX, y: destY });
+    }
+
+    // String-pull coarse waypoints for smooth arcs around mountains
+    const smooth = [];
+    let anchorX = u.x;
+    let anchorY = u.y;
+    let idx = 0;
+    while (idx < raw.length) {
+      let farthest = idx;
+      const limit = Math.min(raw.length - 1, idx + 14);
+      for (let j = limit; j > idx; j--) {
+        if (hasClearWallLOS(sim, world, anchorX, anchorY, raw[j].x, raw[j].y, 0.24)) {
+          farthest = j;
+          break;
+        }
+      }
+      smooth.push(raw[farthest]);
+      anchorX = raw[farthest].x;
+      anchorY = raw[farthest].y;
+      idx = farthest + 1;
+    }
+
+    return { reached, waypoints: smooth };
   }
 
   /**
@@ -2567,7 +2834,7 @@ window.AOE_GAME_SIM = (function () {
         : { reached: true, waypoints: [{ x: destX, y: destY }], closestEnemyWall: null };
     }
 
-    const pad = 34;
+    const pad = 58;
     const minX = Math.max(1, Math.min(sx, gx) - pad);
     const maxX = Math.min(w - 2, Math.max(sx, gx) + pad);
     const minY = Math.max(1, Math.min(sy, gy) - pad);
@@ -2636,9 +2903,10 @@ window.AOE_GAME_SIM = (function () {
     let bestH = startH;
     let reached = false;
     let expanded = 0;
-    const MAX_EXPAND = 1400;
+    const MAX_EXPAND = 4200;
     let closestEnemyWall = null;
     let closestEnemyWallD2 = Infinity;
+    let touchedAnyWall = false;
 
     while (heapSize > 0 && expanded < MAX_EXPAND) {
       const cur = heapPop();
@@ -2667,18 +2935,21 @@ window.AOE_GAME_SIM = (function () {
         if (isTileBlockedForPath(sim, world, nx, ny)) {
           if (sim._wallTileMap) {
             const wb = sim._wallTileMap.get(nIdx);
-            if (wb && wb.hp > 0 && arePlayersEnemies(sim, u.ownerSlot, wb.ownerSlot)) {
-              const wd2 = (wb.x - destX) ** 2 + (wb.y - destY) ** 2;
-              if (wd2 < closestEnemyWallD2) {
-                closestEnemyWallD2 = wd2;
-                closestEnemyWall = wb;
+            if (wb && wb.hp > 0) {
+              touchedAnyWall = true;
+              if (arePlayersEnemies(sim, u.ownerSlot, wb.ownerSlot)) {
+                const wd2 = (wb.x - destX) ** 2 + (wb.y - destY) ** 2;
+                if (wd2 < closestEnemyWallD2) {
+                  closestEnemyWallD2 = wd2;
+                  closestEnemyWall = wb;
+                }
               }
             }
           }
           continue;
         }
 
-        // Strict no-corner-cutting on diagonal steps so units never clip wall corners
+        // Strict no-corner-cutting on diagonal steps so units never clip wall/mountain corners
         if (dir[0] !== 0 && dir[1] !== 0) {
           if (isTileBlockedForPath(sim, world, cx + dir[0], cy) || isTileBlockedForPath(sim, world, cx, cy + dir[1])) {
             continue;
@@ -2695,21 +2966,32 @@ window.AOE_GAME_SIM = (function () {
             bestH = nh;
             bestNode = nIdx;
           }
-          heapPush(nIdx, ng + nh * 1.04);
+          heapPush(nIdx, ng + nh * 1.18);
         }
       }
     }
 
+    // Tier 2 Fallback: If fine A* hit expansion cap (or a massive multi-mountain chain exceeded the local box),
+    // compute a global 4x4 coarse-grid detour around all mountains across the map!
+    const budgetLimited = !reached && expanded >= MAX_EXPAND;
+    if (!reached && (budgetLimited || (!touchedAnyWall && expanded > 60))) {
+      const coarseRes = findCoarseMountainPath(sim, world, u, destX, destY);
+      if (coarseRes.reached && coarseRes.waypoints.length > 0) {
+        return { reached: true, sealed: false, waypoints: coarseRes.waypoints, closestEnemyWall };
+      }
+    }
+
+    const trulySealed = !reached && !budgetLimited;
     const endNode = reached ? goalIdx : bestNode;
     if (endNode === startIdx) {
-      return { reached, waypoints: [], closestEnemyWall };
+      return { reached, sealed: trulySealed, waypoints: [], closestEnemyWall };
     }
 
     // Reconstruct raw tile-center path
     const raw = [];
     let curr = endNode;
     let guard = 0;
-    while (curr !== -1 && curr !== startIdx && guard++ < 512) {
+    while (curr !== -1 && curr !== startIdx && guard++ < 1024) {
       const tx = curr % w;
       const ty = (curr / w) | 0;
       raw.push({ x: tx + 0.5, y: ty + 0.5 });
@@ -2717,8 +2999,13 @@ window.AOE_GAME_SIM = (function () {
     }
     raw.reverse();
 
-    // Replace final center with exact destination if reachable and clear
-    if (reached && raw.length > 0 && !findBlockingWallAt(sim, destX, destY, WALL_UNIT_RADIUS)) {
+    // Replace final center with exact destination if reachable and clear of both mountains and walls
+    if (
+      reached &&
+      raw.length > 0 &&
+      !isImpassable(world, destX, destY) &&
+      !findBlockingWallAt(sim, destX, destY, WALL_UNIT_RADIUS)
+    ) {
       raw[raw.length - 1] = { x: destX, y: destY };
     }
 
@@ -2729,7 +3016,7 @@ window.AOE_GAME_SIM = (function () {
     let idx = 0;
     while (idx < raw.length) {
       let farthest = idx;
-      const limit = Math.min(raw.length - 1, idx + 12);
+      const limit = Math.min(raw.length - 1, idx + 14);
       for (let j = limit; j > idx; j--) {
         if (hasClearWallLOS(sim, world, anchorX, anchorY, raw[j].x, raw[j].y, 0.28)) {
           farthest = j;
@@ -2742,7 +3029,7 @@ window.AOE_GAME_SIM = (function () {
       idx = farthest + 1;
     }
 
-    return { reached, waypoints: smooth, closestEnemyWall };
+    return { reached, sealed: trulySealed, waypoints: smooth, closestEnemyWall };
   }
 
   function moveUnitToward(sim, world, u, destX, destY, dt) {
@@ -2759,81 +3046,82 @@ window.AOE_GAME_SIM = (function () {
     let targetX = destX;
     let targetY = destY;
 
-    if (hasWalls) {
-      // Invalidate cached detour if walls changed or destination moved meaningfully
+    // Unified A* obstacle pathfinding around BOTH Mountains AND Walls!
+    // Invalidate cached detour if walls changed or destination moved meaningfully
+    if (
+      u._wallPath &&
+      ((hasWalls && u._wallPathRev !== sim._wallRevision) ||
+        Math.hypot(destX - u._wallPathDestX, destY - u._wallPathDestY) > 1.5)
+    ) {
+      u._wallPath = null;
+      u._wallPathSealed = false;
+    }
+
+    // Advance completed waypoints along the cached obstacle detour
+    if (u._wallPath && u._wallPath.length > 0) {
+      while (
+        u._wallPath.length > 0 &&
+        Math.hypot(u._wallPath[0].x - u.x, u._wallPath[0].y - u.y) <= 0.45
+      ) {
+        u._wallPath.shift();
+      }
+      // If final destination is now in direct unobstructed line-of-sight, drop remaining detour
       if (
-        u._wallPath &&
-        (u._wallPathRev !== sim._wallRevision ||
-          Math.hypot(destX - u._wallPathDestX, destY - u._wallPathDestY) > 1.5)
+        u._wallPath.length > 0 &&
+        !u._wallPathSealed &&
+        dist <= 18 &&
+        hasClearWallLOS(sim, world, u.x, u.y, destX, destY, 0.24)
       ) {
         u._wallPath = null;
-        u._wallPathSealed = false;
       }
+    }
 
-      // Advance completed waypoints along the cached wall detour
-      if (u._wallPath && u._wallPath.length > 0) {
-        while (
-          u._wallPath.length > 0 &&
-          Math.hypot(u._wallPath[0].x - u.x, u._wallPath[0].y - u.y) <= 0.36
-        ) {
-          u._wallPath.shift();
-        }
-        // If final destination is now in direct unobstructed line-of-sight, drop remaining detour
-        if (u._wallPath.length > 0 && !u._wallPathSealed && dist <= 12 && hasClearWallLOS(sim, world, u.x, u.y, destX, destY, 0.26)) {
-          u._wallPath = null;
-        }
-      }
+    // If no active detour, proactively check for mountains or walls blocking the path ahead and compute A* detour!
+    if (!u._wallPath || u._wallPath.length === 0) {
+      const directAngle = Math.atan2(dy, dx);
+      const probeDist = Math.min(dist, 3.2);
+      const probeX = u.x + Math.cos(directAngle) * probeDist;
+      const probeY = u.y + Math.sin(directAngle) * probeDist;
+      const obstacleAhead = !hasClearWallLOS(sim, world, u.x, u.y, probeX, probeY, WALL_UNIT_RADIUS);
 
-      // If no active detour, proactively check for walls blocking the path ahead and compute A* detour!
-      if (!u._wallPath || u._wallPath.length === 0) {
-        const directAngle = Math.atan2(dy, dx);
-        const probeDist = Math.min(dist, 2.4);
-        const probeX = u.x + Math.cos(directAngle) * probeDist;
-        const probeY = u.y + Math.sin(directAngle) * probeDist;
-        const wallAhead = !hasClearWallLOS(sim, world, u.x, u.y, probeX, probeY, WALL_UNIT_RADIUS);
+      if (obstacleAhead && (u._wallPathCooldown || 0) <= sim.elapsed && (sim._astarBudget || 0) > 0) {
+        sim._astarBudget--;
+        const pathRes = findWallDetourPath(sim, world, u, destX, destY);
+        u._wallPathRev = sim._wallRevision || 0;
+        u._wallPathDestX = destX;
+        u._wallPathDestY = destY;
 
-        if (wallAhead && (u._wallPathCooldown || 0) <= sim.elapsed && (sim._astarBudget || 0) > 0) {
-          sim._astarBudget--;
-          const pathRes = findWallDetourPath(sim, world, u, destX, destY);
-          u._wallPathRev = sim._wallRevision;
-          u._wallPathDestX = destX;
-          u._wallPathDestY = destY;
-
-          if (pathRes.reached && pathRes.waypoints.length > 0) {
-            u._wallPath = pathRes.waypoints;
-            u._wallPathSealed = false;
-            u._wallPathCooldown = sim.elapsed + 0.15;
-          } else {
-            u._wallPathSealed = !pathRes.reached;
-            u._wallPathCooldown = sim.elapsed + 0.55;
-            if (!pathRes.reached && !isWorkerType(u.type) && pathRes.closestEnemyWall) {
-              // Sealed by enemy wall: if we have a partial approach path, march to it, else breach immediately
-              if (pathRes.waypoints.length > 0) {
-                u._wallPath = pathRes.waypoints;
-              } else {
-                u._blockedByWall = pathRes.closestEnemyWall;
-                return false;
-              }
-            } else if (pathRes.waypoints.length > 0) {
+        if (pathRes.reached && pathRes.waypoints.length > 0) {
+          u._wallPath = pathRes.waypoints;
+          u._wallPathSealed = false;
+          u._wallPathCooldown = sim.elapsed + 0.18;
+        } else {
+          u._wallPathSealed = Boolean(pathRes.sealed);
+          u._wallPathCooldown = sim.elapsed + 0.5;
+          if (pathRes.sealed && !isWorkerType(u.type) && pathRes.closestEnemyWall) {
+            // Sealed by enemy wall: if we have a partial approach path, march to it, else breach immediately
+            if (pathRes.waypoints.length > 0) {
               u._wallPath = pathRes.waypoints;
-            } else if (u._wallPathSealed && isWorkerType(u.type) && u.state === 'moving') {
-              // Worker commanded into a completely walled-off friendly enclosure: stop cleanly at perimeter
-              u._wallPath = null;
-              return true;
+            } else {
+              u._blockedByWall = pathRes.closestEnemyWall;
+              return false;
             }
+          } else if (pathRes.waypoints.length > 0) {
+            u._wallPath = pathRes.waypoints;
+          } else if (u._wallPathSealed && isWorkerType(u.type) && u.state === 'moving') {
+            // Worker commanded into a completely enclosed area: stop cleanly at perimeter
+            u._wallPath = null;
+            return true;
           }
         }
       }
+    }
 
-      if (u._wallPath && u._wallPath.length > 0) {
-        targetX = u._wallPath[0].x;
-        targetY = u._wallPath[0].y;
-      } else if (u._wallPathSealed && u.state === 'moving' && isWorkerType(u.type)) {
-        return true;
-      }
-    } else {
-      u._wallPath = null;
-      u._wallPathSealed = false;
+    if (u._wallPath && u._wallPath.length > 0) {
+      targetX = u._wallPath[0].x;
+      targetY = u._wallPath[0].y;
+    } else if (u._wallPathSealed && u.state === 'moving' && isWorkerType(u.type)) {
+      return true;
     }
 
     const tdx = targetX - u.x;
@@ -2881,8 +3169,8 @@ window.AOE_GAME_SIM = (function () {
       break;
     }
 
-    if (!movedAny && hasWalls) {
-      // Force quick A* replan on next tick if steering hit an unexpected wall corner
+    if (!movedAny) {
+      // Force immediate A* replan on next tick if steering hit an unexpected mountain or wall corner
       u._wallPath = null;
       u._wallPathCooldown = 0;
     }
@@ -4245,7 +4533,13 @@ window.AOE_GAME_SIM = (function () {
         const extracted = Math.min(GOLD_PER_TRIP, gm.goldRemaining);
         gm.goldRemaining = Math.max(0, gm.goldRemaining - extracted);
         m.gatherTimer = 0;
-        m.carrying = { type: 'gold', amount: extracted * getRevolutionResourceMultiplier(sim, m.ownerSlot) };
+        const isChinaMiner = getPlayerSocietyId(sim, m.ownerSlot) === 'china';
+        const baseGoldYield = isChinaMiner
+          ? extracted >= GOLD_PER_TRIP
+            ? CHINA_GOLD_PER_TRIP
+            : extracted + 1
+          : extracted;
+        m.carrying = { type: 'gold', amount: baseGoldYield * getRevolutionResourceMultiplier(sim, m.ownerSlot) };
         pushVisualEvent(sim, { kind: 'chips', x: gm.x, y: gm.y, color: '#fde047' });
         if (gm.goldRemaining <= 0) {
           clearGoldMineTiles(sim, gm);
@@ -4478,7 +4772,10 @@ window.AOE_GAME_SIM = (function () {
       if (u.state === 'moving_to_gold') return `${prefix}${tr('st_to_gold')}`;
       if (u.state === 'mining_gold') {
         const pct = Math.round((u.gatherTimer / GOLD_MINE_DURATION) * 100);
-        return `${prefix}${tr('st_mining_gold', { pct })}`;
+        const isChinaMiner = sim ? getPlayerSocietyId(sim, u.ownerSlot) === 'china' : false;
+        const resMult = sim ? getRevolutionResourceMultiplier(sim, u.ownerSlot) : 1;
+        const amt = (isChinaMiner ? CHINA_GOLD_PER_TRIP : GOLD_PER_TRIP) * resMult;
+        return `${prefix}${tr('st_mining_gold', { amt, pct })}`;
       }
       if (u.state === 'returning_gold') return `${prefix}${tr('st_returning_gold')}`;
       return `${prefix}${tr('idle')}`;
@@ -5076,6 +5373,7 @@ window.AOE_GAME_SIM = (function () {
     YIELD_PER_HARVEST,
     GOLD_MINE_DURATION,
     GOLD_PER_TRIP,
+    CHINA_GOLD_PER_TRIP,
     BASE_VILLAGER_SPAWN_TIME,
     BUILDING_CONSTRUCTION_TIME,
     BUILDING_RELOCATE_TIME,

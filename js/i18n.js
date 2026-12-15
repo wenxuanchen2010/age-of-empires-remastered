@@ -350,7 +350,7 @@ window.AOE_I18N = (function () {
       st_to_gold: 'Heading to Gold Mountain',
       st_farming: 'Farming (+{amt} Food · {pct}%)',
       st_mining: 'Mining (+{rate} Iron/sec)',
-      st_mining_gold: 'Mining Gold (+5 Gold · {pct}%)',
+      st_mining_gold: 'Mining Gold (+{amt} Gold · {pct}%)',
       st_returning_gold: 'Returning Gold',
       st_training: 'Training {unit} ({rem}s left)',
       st_paused_prefix: 'Paused · ',
@@ -794,7 +794,7 @@ window.AOE_I18N = (function () {
       st_to_gold: '正在前往金山',
       st_farming: '耕作中（+{amt} 食物 · {pct}%）',
       st_mining: '采铁中（+{rate} 铁/秒）',
-      st_mining_gold: '开采金矿中（+5 金 · {pct}%）',
+      st_mining_gold: '开采金矿中（+{amt} 金 · {pct}%）',
       st_returning_gold: '正在运送金子回营',
       st_training: '训练{unit}中（剩余 {rem}秒）',
       st_paused_prefix: '暂停 · ',
@@ -1236,7 +1236,7 @@ window.AOE_I18N = (function () {
       st_to_gold: 'Yendo a Montaña de Oro',
       st_farming: 'Cultivando (+{amt} Comida · {pct}%)',
       st_mining: 'Minando (+{rate} Hierro/s)',
-      st_mining_gold: 'Extrayendo Oro (+5 Oro · {pct}%)',
+      st_mining_gold: 'Extrayendo Oro (+{amt} Oro · {pct}%)',
       st_returning_gold: 'Llevando Oro a la Base',
       st_training: 'Entrenando {unit} ({rem}s)',
       st_paused_prefix: 'Pausado · ',
@@ -1558,9 +1558,9 @@ window.AOE_I18N = (function () {
     },
     societies: {
       china: {
-        en: ['China', 'East Asia', 'Farms & Mines produce 2× resources'],
-        zh: ['中国', '东亚', '农田与矿场资源产量翻倍（2×）'],
-        es: ['China', 'Asia Oriental', 'Granjas y Minas producen 2× recursos'],
+        en: ['China', 'East Asia', 'Farms & Mines 2× · Miners +6 Gold/trip'],
+        zh: ['中国', '东亚', '农田与铁矿 2× · 矿工每次采 6 金'],
+        es: ['China', 'Asia Oriental', 'Granjas y Minas 2× · Mineros +6 Oro/viaje'],
       },
       france: {
         en: ['France', 'Western Europe', 'Unique unit: Armored Knight (250 HP)'],
@@ -1895,6 +1895,13 @@ window.AOE_I18N = (function () {
         ? '2 Hierro / s (bono 2× China)'
         : '2 Iron / sec (2× China bonus)';
     }
+    if (id === 'gold_mine' && socId === 'china') {
+      return currentLang === 'zh'
+        ? '训练矿工（10秒 · 每次采 6 金 · 中国加成）'
+        : currentLang === 'es'
+        ? 'Entrena Minero (10s · +6 Oro/viaje · bono China)'
+        : 'Trains Miner (10s · +6 Gold/trip · China bonus)';
+    }
     if (id === 'archery_academy' && socId === 'mongolia') {
       return currentLang === 'zh'
         ? '训练高速蒙古骑射手（15 铁）'
@@ -1951,6 +1958,7 @@ window.AOE_I18N = (function () {
         china: [
           '<strong>2× Farm Food:</strong> Each Farm produces <strong>10 Food / 20s</strong> (30 Food / min) instead of 5 Food / 20s.',
           '<strong>2× Mine Iron:</strong> Each Mine generates <strong>2 Iron / sec</strong> instead of 1 (120 Iron / min per miner).',
+          '<strong>+6 Gold Per Trip:</strong> Chinese Miners gather <strong>6 Gold</strong> per Gold Mountain trip instead of 5.',
         ],
         france: [
           '<strong>Special Unit — Armored Knight:</strong> Trained at any <strong>Horse Field</strong> (villager popup offers both <em>Train Cavalry</em> and <em>Train Knight</em>).',
@@ -1994,6 +2002,7 @@ window.AOE_I18N = (function () {
         china: [
           '<strong>双倍农田产粮：</strong>每座农田每 20 秒产出 <strong>10 食物</strong>（每分钟 30 食物），为常规文明的 2 倍。',
           '<strong>双倍矿场产铁：</strong>每座矿场每秒产出 <strong>2 铁矿</strong>（每分钟 120 铁），经济爆发极强。',
+          '<strong>采金加成（每次 +6 金）：</strong>中国矿工每次从小金山开采可获得 <strong>6 金子</strong>（常规文明为 5 金子）。',
         ],
         france: [
           '<strong>特色兵种 — 重甲骑士：</strong>在<strong>马场</strong>训练（村民面板可同时选择训练骑兵或重甲骑士）。',
@@ -2037,6 +2046,7 @@ window.AOE_I18N = (function () {
         china: [
           '<strong>2× Comida en Granjas:</strong> Cada Granja produce <strong>10 Comida / 20s</strong> en lugar de 5.',
           '<strong>2× Hierro en Minas:</strong> Cada Mina genera <strong>2 Hierro / s</strong> en lugar de 1.',
+          '<strong>+6 Oro por Viaje:</strong> Los Mineros chinos obtienen <strong>6 de Oro</strong> por viaje en lugar de 5.',
         ],
         france: [
           '<strong>Unidad Única — Caballero Blindado:</strong> Entrenado en el <strong>Establo</strong> (junto con Caballería).',
@@ -2483,9 +2493,34 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.14.4',
+        version: 'v2.14.5',
         date: '2026-12-14',
         latest: true,
+        tag: { en: 'China Perk · Mountain Pathfinding', zh: '中国采金加成 · 绕山寻路修复', es: 'Ventaja China · Rutas Montañas' },
+        title: {
+          en: 'China +6 Gold Mining Perk & Automatic Two-Tier A* Pathfinding Around Mountains',
+          zh: '中国新增每次采金 6 金子特性 & 修复村民与军队无法自动绕过山脉的 Bug',
+          es: 'Ventaja de +6 Oro para China y Corrección de Búsqueda de Rutas Alrededor de Montañas',
+        },
+        items: {
+          en: [
+            '<strong>China Extra Gold Perk (+6 Gold / Trip)</strong>: Chinese Miners now gather <strong>6 Gold</strong> per Gold Mountain trip instead of 5 (also reflected in Miner status text and the Rules &amp; Perks Codex).',
+            '<strong>Mountain Pathfinding Fix (Villagers, Miners &amp; Troops)</strong>: Removed the walls-only gate on A* pathfinding and upgraded obstacle navigation to a zero-GC two-tier A* router (fine 1-tile A* + global 4×4 coarse-grid fallback with mountain corner clearance). Villagers, Miners, and Military Troops now smoothly navigate around massive circular mountains and mountain ranges instead of getting stuck.',
+          ],
+          zh: [
+            '<strong>中国新增采金加成（每次 +6 金）</strong>：中国矿工每次前往小金山采矿获得 <strong>6 金子</strong>（其他文明为 5 金子），并同步更新矿工状态提示与帝国宝典说明。',
+            '<strong>修复村民与军队卡山脉 Bug</strong>：解除 A* 寻路仅在存在城墙时才触发的限制，并升级为零 GC 双层 A* 导航（精细 1 格 A* + 全图 4×4 粗网格兜底与山角防剐蹭），村民、矿工与全体军队现可顺畅绕过巨型山峰与群山关隘。',
+          ],
+          es: [
+            '<strong>Ventaja Extra de China (+6 Oro / Viaje)</strong>: Los Mineros chinos ahora obtienen <strong>6 de Oro</strong> en cada viaje a las Montañas de Oro en lugar de 5.',
+            '<strong>Corrección de Rutas Alrededor de Montañas</strong>: Se activó la navegación A* de dos niveles para montañas (A* fino + respaldo global 4×4), evitando que aldeanos, mineros y tropas se atasquen en las montañas.',
+          ],
+        },
+      },
+      {
+        version: 'v2.14.4',
+        date: '2026-12-14',
+        latest: false,
         tag: { en: 'Tower Placement Range', zh: '箭塔建造距离限制', es: 'Alcance de Torres' },
         title: {
           en: 'Archer Tower Proximity Rules — 1st Tower Within 10 Tiles of Base, Additional Towers Within 15 Tiles of Another Tower',
