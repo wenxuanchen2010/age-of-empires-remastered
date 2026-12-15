@@ -2680,6 +2680,11 @@ window.AOE_MAP_VIEW = (function () {
       ? `+2 ${iLbl} / s (2×)`
       : `+1 ${iLbl} / s`;
 
+    const fmtDur = (sec) => (Number.isInteger(sec) ? `${sec}s` : `${sec.toFixed(1)}s`);
+    const effTrainDur = (baseSec) =>
+      SIM.getUnitTrainTime ? SIM.getUnitTrainTime(sim, mySlot, baseSec) : baseSec;
+    const goldYieldPerTrip = isChina ? (SIM.CHINA_GOLD_PER_TRIP || 6) : (SIM.GOLD_PER_TRIP || 5);
+
     if (btnVpopTrainMiner) {
       btnVpopTrainMiner.disabled = !hasFreeGoldMine;
       btnVpopTrainMiner.classList.toggle('active', v.assignedTask === 'train_miner');
@@ -2687,7 +2692,7 @@ window.AOE_MAP_VIEW = (function () {
         ? t('need_building', { name: I18N.buildingName('gold_mine') })
         : !hasFreeGoldMine
         ? t('busy_station')
-        : `10s · +5 ${gLbl}`;
+        : `${fmtDur(effTrainDur(10))} · +${goldYieldPerTrip} ${gLbl}`;
     }
 
     // Mongolia cannot buy melee troops
@@ -2699,7 +2704,7 @@ window.AOE_MAP_VIEW = (function () {
         ? t('need_building', { name: I18N.buildingName('training_grounds') })
         : !hasFreeTG
         ? t('busy_station')
-        : `10 ${iLbl} · 10s`;
+        : `10 ${iLbl} · ${fmtDur(effTrainDur(10))}`;
     }
 
     btnVpopTrainArcher.querySelector('span').textContent = isMongolia ? t('train_mounted_archer') : t('train_archer');
@@ -2709,7 +2714,7 @@ window.AOE_MAP_VIEW = (function () {
       ? t('need_building', { name: I18N.buildingName('archery_academy') })
       : !hasFreeAA
       ? t('busy_station')
-      : `15 ${iLbl} · 15s`;
+      : `15 ${iLbl} · ${fmtDur(effTrainDur(15))}`;
 
     const canFitCav = canFitPop(1);
     const cavGold = UNIT_TYPES.cavalry.goldCost || 0;
@@ -2725,7 +2730,7 @@ window.AOE_MAP_VIEW = (function () {
       ? t('need_iron_short', { n: 15 })
       : gold < cavGold
       ? t('need_gold_short', { n: cavGold })
-      : `15 ${iLbl} · ${cavGold} ${gLbl} · 2 ${pLbl}`;
+      : `15 ${iLbl} · ${cavGold} ${gLbl} · ${fmtDur(effTrainDur(15))}`;
 
     // Society-exclusive special troop buttons (strictly shown ONLY for matching society)
     const updateSpecialTrainBtn = (btn, reqSoc, taskKey, buildingType, readyLabel) => {
@@ -2749,11 +2754,11 @@ window.AOE_MAP_VIEW = (function () {
         : readyLabel;
     };
 
-    updateSpecialTrainBtn(btnVpopTrainKnight, 'france', 'train_knight', 'horse_field', `20 ${iLbl} · 20 ${gLbl} · 20s`);
-    updateSpecialTrainBtn(btnVpopTrainChariot, 'rome', 'train_chariot', 'cart_grounds', `25 ${iLbl} · 20 ${gLbl} · 30s`);
-    updateSpecialTrainBtn(btnVpopTrainSpartan, 'greece', 'train_spartan', 'agoge', `20 ${iLbl} · 20 ${gLbl} · 30s`);
-    updateSpecialTrainBtn(btnVpopTrainElephant, 'mali', 'train_elephant', 'elephant_training', `35 ${iLbl} · 20 ${gLbl} · 40s`);
-    updateSpecialTrainBtn(btnVpopTrainPriest, 'persia', 'train_priest', 'mosque', `25 ${iLbl} · 20 ${gLbl} · 60s`);
+    updateSpecialTrainBtn(btnVpopTrainKnight, 'france', 'train_knight', 'horse_field', `20 ${iLbl} · 20 ${gLbl} · ${fmtDur(effTrainDur(20))}`);
+    updateSpecialTrainBtn(btnVpopTrainChariot, 'rome', 'train_chariot', 'cart_grounds', `25 ${iLbl} · 20 ${gLbl} · ${fmtDur(effTrainDur(30))}`);
+    updateSpecialTrainBtn(btnVpopTrainSpartan, 'greece', 'train_spartan', 'agoge', `20 ${iLbl} · 20 ${gLbl} · ${fmtDur(effTrainDur(30))}`);
+    updateSpecialTrainBtn(btnVpopTrainElephant, 'mali', 'train_elephant', 'elephant_training', `35 ${iLbl} · 20 ${gLbl} · ${fmtDur(effTrainDur(40))}`);
+    updateSpecialTrainBtn(btnVpopTrainPriest, 'persia', 'train_priest', 'mosque', `25 ${iLbl} · 20 ${gLbl} · ${fmtDur(effTrainDur(60))}`);
 
     const hasTask = Boolean(v.assignedTask || v.state !== 'idle');
     btnVpopStop.disabled = !hasTask;
@@ -2817,7 +2822,8 @@ window.AOE_MAP_VIEW = (function () {
       const cap = SIM.getPlayerPopCap(sim, mySlot);
 
       if (b.spawnQueue > 0) {
-        const rem = Math.max(0, SIM.BASE_VILLAGER_SPAWN_TIME - b.spawnTimer).toFixed(1);
+        const spawnDur = SIM.getBaseVillagerSpawnTime ? SIM.getBaseVillagerSpawnTime(sim, b.ownerSlot) : SIM.BASE_VILLAGER_SPAWN_TIME;
+        const rem = Math.max(0, spawnDur - b.spawnTimer).toFixed(1);
         elBpopStatus.textContent = t('base_spawning', { owner: ownerLabel, rem, q: b.spawnQueue });
       } else {
         elBpopStatus.textContent = t('base_pop_status', { owner: ownerLabel, pop, cap });
@@ -2868,11 +2874,13 @@ window.AOE_MAP_VIEW = (function () {
         const pending = SIM.getPendingVillagerSpawns(sim, mySlot) + SIM.getPendingTrainPopIncrease(sim, mySlot);
         const cap = SIM.getPlayerPopCap(sim, mySlot);
         const atCap = pop + pending + 1 > cap;
+        const spawnDur = SIM.getBaseVillagerSpawnTime ? SIM.getBaseVillagerSpawnTime(sim, mySlot) : SIM.BASE_VILLAGER_SPAWN_TIME;
+        const spawnLabel = Number.isInteger(spawnDur) ? `${spawnDur}s` : `${spawnDur.toFixed(1)}s`;
         btnBpopAddVillager.classList.remove('hidden');
         btnBpopAddVillager.disabled = atCap;
         btnBpopAddVillager.querySelector('small').textContent = atCap
           ? t('cap_reached', { cap })
-          : `5s · 1 ${t('pop_short')}`;
+          : `${spawnLabel} · 1 ${t('pop_short')}`;
       } else {
         btnBpopAddVillager.classList.add('hidden');
       }
@@ -2935,11 +2943,14 @@ window.AOE_MAP_VIEW = (function () {
           } else if (myGold < reqGold) {
             smallEl.textContent = t('need_gold_short', { n: reqGold });
           } else {
+            const spawnDur = SIM.getBaseVillagerSpawnTime ? SIM.getBaseVillagerSpawnTime(sim, mySlot) : SIM.BASE_VILLAGER_SPAWN_TIME;
+            const trainDur = SIM.getUnitTrainTime ? SIM.getUnitTrainTime(sim, mySlot, uDef.trainTime) : uDef.trainTime;
+            const fmtT = (sec) => (Number.isInteger(sec) ? `${sec}s` : `${sec.toFixed(1)}s`);
             const costParts = [];
             if (reqIron > 0) costParts.push(`${reqIron} ${iLbl}`);
             if (reqGold > 0) costParts.push(`${reqGold} ${gLbl}`);
             costParts.push(`${reqPop} ${pLbl}`);
-            costParts.push(`5s+${uDef.trainTime}s`);
+            costParts.push(`${fmtT(spawnDur)}+${fmtT(trainDur)}`);
             smallEl.textContent = costParts.join(' · ');
           }
         }
@@ -3228,10 +3239,16 @@ window.AOE_MAP_VIEW = (function () {
         const pop = SIM.getPlayerPopulation(sim, p.slot);
         const cap = SIM.getPlayerPopCap(sim, p.slot);
         const isRevBoss = SIM.isRevolutionBoss && SIM.isRevolutionBoss(sim, p.slot);
+        const isSiege = sim.gameMode === 'siege';
+        const isSiegeDef = isSiege && p.team === 1;
         const teamBadge = isRevBoss
           ? `<span class="pop-team-badge rev-boss" title="Revolution King (${cap} Pop · ${sim.revolutionEnemyCount}× Res · 1s Build · +20 Troop HP)">👑</span>`
           : sim.gameMode === 'revolution'
           ? `<span class="pop-team-badge t2">⚔️</span>`
+          : isSiege
+          ? isSiegeDef
+            ? `<span class="pop-team-badge siege-def" title="${escapeHtml(t('siege_def_tip'))}">🏰</span>`
+            : `<span class="pop-team-badge siege-atk" title="${escapeHtml(t('siege_atk_tip'))}">⚔️</span>`
           : sim.teamMode && p.team
           ? `<span class="pop-team-badge t${p.team}">T${p.team}</span>`
           : '';
@@ -4208,12 +4225,18 @@ window.AOE_MAP_VIEW = (function () {
       const diffName = I18N ? I18N.difficultyLabel(currentConfig.aiDifficulty) : currentConfig.aiDifficulty;
       const roomPrefix = roomCode ? `${escapeHtml(roomCode)} · ` : '';
       const isRev = currentConfig.gameMode === 'revolution';
+      const isSiege = currentConfig.gameMode === 'siege';
       const isMeBoss = isRev && SIM.isRevolutionBoss && SIM.isRevolutionBoss(sim, mySlot);
+      const isMeDef = isSiege && SIM.isSiegeDefender && SIM.isSiegeDefender(sim, mySlot);
       const revFoes = sim.revolutionEnemyCount || Math.max(1, sim.players.length - 1);
       const teamPrefix = isRev
         ? isMeBoss
           ? `👑 1v${revFoes} (${revFoes}×) · `
           : `⚔️ ${escapeHtml(t('rev_rebel_pill'))} · `
+        : isSiege
+        ? isMeDef
+          ? `🏰 ${escapeHtml(t('siege_def_pill'))} · `
+          : `⚔️ ${escapeHtml(t('siege_atk_pill'))} (-30% Train) · `
         : sim.teamMode && me && me.team
         ? `T${me.team} · `
         : '';
@@ -4222,12 +4245,16 @@ window.AOE_MAP_VIEW = (function () {
           ? `⚔️ ${escapeHtml(I18N && I18N.gameModeLabel ? I18N.gameModeLabel('deathmatch') : 'Deathmatch')} · `
           : isRev
           ? `👑 ${escapeHtml(I18N && I18N.gameModeLabel ? I18N.gameModeLabel('revolution') : 'Revolution')} · `
+          : isSiege
+          ? `🛡️ ${escapeHtml(I18N && I18N.gameModeLabel ? I18N.gameModeLabel('siege') : 'Siege')} · `
           : '';
       const modeChipCls =
         currentConfig.gameMode === 'deathmatch'
           ? ' mode-deathmatch'
           : isRev
           ? ' mode-revolution'
+          : isSiege
+          ? ' mode-siege'
           : '';
       elHudMapMeta.innerHTML = `
         <span class="summary-chip${modeChipCls}" title="${escapeHtml(mySocPerk ? `${mySocName}: ${mySocPerk} · ${diffName}` : diffName)}">${roomPrefix}${gmPrefix}${teamPrefix}<strong>${escapeHtml(mySocName)}</strong> · ${escapeHtml(mapName)} · ${escapeHtml(sizeName)}</span>

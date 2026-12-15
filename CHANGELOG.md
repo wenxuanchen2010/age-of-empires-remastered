@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.15.0] - 2026-12-15
+### Added — New Game Mode: Siege (Defenders vs. Attackers)
+- **Siege 2-Team Picker & Roster Toggle (`js/data.js`, `js/state.js`, `js/menu.js`, `js/multiplayer.js`, `server.py`, `css/styles.css`, `js/i18n.js`)**: Added **Siege** as the 4th Game Mode in the 2×2 Game Mode Picker (Singleplayer & 10-Player Multiplayer), with per-slot **🏰 Defender / ⚔️ Attacker** role buttons and HUD badges (`🏰` / `⚔️`).
+- **Central Walled Citadel with Open Gate & 4 Prebuilt Archer Towers (`js/worldGen.js`, `js/gameSim.js`)**: All Defending Bases spawn clustered together in the center of the map inside a prebuilt stone **Wall box** with an open 5-tile southern **Gate** and **4 prebuilt Archer Towers** guarding the gate and corners (plus a safe courtyard Gold Mountain and outer tree groves).
+- **Attacker Outer Ring & 30% Faster Training/Spawning (`js/worldGen.js`, `js/gameSim.js`, `js/mapView.js`, `js/renderWorld.js`, `js/aiController.js`)**: Attacking players spawn surrounding the citadel around the outer map ring and receive a **30% time reduction** (`SIEGE_ATTACKER_TIME_MULT = 0.7`) on all troop training and Base villager spawning (`3.5s` vs `5s`), reflected live in Base/Villager/Military popups and progress bars.
+- **Base-Destruction Victory Condition (`js/gameSim.js`, `js/i18n.js`)**: Defenders win by destroying every Attacking Base, and Attackers win by destroying every Defending Base.
+
 ## [v2.14.6] - 2026-12-14
 ### Improved — Revolution King AI Overhaul
 - **Boss-Tier King AI Profiles (`js/aiController.js`)**: Added dedicated `KING_PROFILES` (`easy` / `medium` / `hard`) so an AI Revolution King is always significantly stronger than Rebel AIs at every difficulty — faster decision tempo, up to 2 simultaneous buildings per tick, up to 2–5 simultaneous multi-station troop recruits per tick, multi-Base villager spawning across captured Rebel Bases, and fixed Iron upkeep scaling to properly include the King's `N×` Revolution resource multiplier.

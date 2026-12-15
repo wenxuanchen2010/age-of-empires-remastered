@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.14.6';
+  const APP_VERSION = 'v2.15.0';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -42,6 +42,11 @@ window.AOE_DATA = (function () {
       id: 'revolution',
       label: 'Revolution',
       desc: '1 vs All · King: 20 Villagers · 5 Huts · 1s Build · 300+ Pop · N× Res · +20 Troop HP',
+    },
+    {
+      id: 'siege',
+      label: 'Siege',
+      desc: 'Defenders (Center Citadel · 4 Towers · Walled Box + Gate) vs Attackers (-30% Train & Spawn Time)',
     },
   ];
 

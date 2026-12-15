@@ -67,8 +67,24 @@ window.AOE_STATE = (function () {
     return state;
   }
 
+  function ensureSiegeTeamsBalanced() {
+    const active = state.players.slice(0, state.playerCount);
+    for (let i = 0; i < active.length; i++) {
+      active[i].team = active[i].team === 2 ? 2 : 1;
+    }
+    if (active.length < 2) return;
+    const defCount = active.filter((p) => p.team === 1).length;
+    const atkCount = active.filter((p) => p.team === 2).length;
+    if (defCount === 0 || atkCount === 0) {
+      const targetDef = Math.max(1, Math.floor(active.length / 2));
+      for (let i = 0; i < active.length; i++) {
+        active[i].team = i < targetDef ? 1 : 2;
+      }
+    }
+  }
+
   function setPlayerCount(count) {
-    const minP = state.gameMode === 'revolution' ? Math.max(2, MIN_PLAYERS) : MIN_PLAYERS;
+    const minP = state.gameMode === 'revolution' || state.gameMode === 'siege' ? Math.max(2, MIN_PLAYERS) : MIN_PLAYERS;
     const clamped = Math.max(minP, Math.min(MAX_PLAYERS, Number(count) || 2));
     state.playerCount = clamped;
     if (state.selectedSlot > clamped) {
@@ -76,6 +92,9 @@ window.AOE_STATE = (function () {
     }
     if ((state.revolutionBossSlot || 1) > clamped) {
       state.revolutionBossSlot = 1;
+    }
+    if (state.gameMode === 'siege') {
+      ensureSiegeTeamsBalanced();
     }
     notify();
   }
@@ -86,13 +105,41 @@ window.AOE_STATE = (function () {
   }
 
   function setGameMode(modeId) {
-    state.gameMode = modeId === 'deathmatch' ? 'deathmatch' : modeId === 'revolution' ? 'revolution' : 'classic';
-    if (state.gameMode === 'revolution') {
+    state.gameMode =
+      modeId === 'deathmatch'
+        ? 'deathmatch'
+        : modeId === 'revolution'
+        ? 'revolution'
+        : modeId === 'siege'
+        ? 'siege'
+        : 'classic';
+    if (state.gameMode === 'revolution' || state.gameMode === 'siege') {
       if (state.playerCount < 2) state.playerCount = 2;
+    }
+    if (state.gameMode === 'revolution') {
       if (!state.revolutionBossSlot || state.revolutionBossSlot > state.playerCount) {
         state.revolutionBossSlot = 1;
       }
     }
+    if (state.gameMode === 'siege') {
+      ensureSiegeTeamsBalanced();
+    }
+    notify();
+  }
+
+  function toggleSiegeSide(slot) {
+    const active = state.players.slice(0, state.playerCount);
+    const player = active.find((p) => p.slot === slot);
+    if (!player) return;
+    const nextTeam = player.team === 1 ? 2 : 1;
+    const oldTeam = player.team === 1 ? 1 : 2;
+    const othersOnOld = active.filter((p) => p.slot !== slot && (p.team === 1 ? 1 : 2) === oldTeam);
+    if (active.length >= 2 && othersOnOld.length === 0) {
+      // Swap with another player so both Defending and Attacking teams keep at least 1 player
+      const swapTarget = active.find((p) => p.slot !== slot);
+      if (swapTarget) swapTarget.team = oldTeam;
+    }
+    player.team = nextTeam;
     notify();
   }
 
@@ -205,10 +252,12 @@ window.AOE_STATE = (function () {
   function getMatchConfig() {
     const mode = state.gameMode || 'classic';
     const isRev = mode === 'revolution';
+    const isSiege = mode === 'siege';
     const revBossSlot = isRev
       ? Math.max(1, Math.min(state.playerCount, state.revolutionBossSlot || 1))
       : null;
-    const effectiveTeamMode = isRev ? true : Boolean(state.teamMode);
+    if (isSiege) ensureSiegeTeamsBalanced();
+    const effectiveTeamMode = isRev || isSiege ? true : Boolean(state.teamMode);
     const activePlayers = state.players.slice(0, state.playerCount).map((p) => {
       let resolvedSocietyId = p.societyId;
       if (resolvedSocietyId === 'random') {
@@ -226,7 +275,17 @@ window.AOE_STATE = (function () {
         slot: p.slot,
         name: resolvedName,
         control: p.isHuman ? 'human' : 'ai',
-        team: isRev ? (p.slot === revBossSlot ? 1 : 2) : effectiveTeamMode ? p.team || 1 : null,
+        team: isRev
+          ? p.slot === revBossSlot
+            ? 1
+            : 2
+          : isSiege
+          ? p.team === 2
+            ? 2
+            : 1
+          : effectiveTeamMode
+          ? p.team || 1
+          : null,
         society: {
           id: society.id,
           name: getSocietyDisplayName(society.id),
@@ -260,6 +319,7 @@ window.AOE_STATE = (function () {
     setWorldSize,
     setGameMode,
     setRevolutionBossSlot,
+    toggleSiegeSide,
     setAiDifficulty,
     setMapType,
     setTeamMode,

@@ -3733,7 +3733,7 @@ body.immersive-fs .app-shell {
 
 .gamemode-cards-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   padding: 16px 20px;
   overflow-y: auto;
@@ -3990,4 +3990,83 @@ body.immersive-fs .app-shell {
 .build-item.locked .build-item-desc {
   color: #f6ad55;
   font-weight: 600;
+}
+
+/* Siege Game Mode Accents (v2.15.0) */
+.gamemode-select-btn.is-siege {
+  border-color: rgba(99, 179, 237, 0.72);
+  background: linear-gradient(180deg, rgba(20, 44, 68, 0.94) 0%, rgba(12, 24, 38, 0.95) 100%);
+  box-shadow: 0 4px 16px rgba(43, 108, 176, 0.28);
+}
+
+.gamemode-select-btn.is-siege:hover {
+  border-color: #90cdf4;
+  box-shadow: 0 6px 22px rgba(66, 153, 225, 0.36);
+}
+
+.gamemode-select-btn.is-siege .gamemode-btn-icon,
+.gamemode-card.is-siege .gamemode-card-icon {
+  background: rgba(66, 153, 225, 0.22);
+  border-color: rgba(144, 205, 244, 0.5);
+}
+
+.gamemode-select-btn.is-siege .gamemode-btn-name,
+.gamemode-card.is-siege .gamemode-card-title {
+  color: #bee3f8;
+}
+
+.gamemode-select-btn.is-siege .gamemode-btn-cta {
+  background: rgba(66, 153, 225, 0.26);
+  border-color: rgba(144, 205, 244, 0.55);
+  color: #ebf8ff;
+}
+
+.gamemode-card.is-siege.active {
+  border-color: #90cdf4;
+  background: linear-gradient(180deg, rgba(22, 48, 76, 0.96) 0%, rgba(12, 24, 38, 0.96) 100%);
+  box-shadow: 0 0 0 1px rgba(144, 205, 244, 0.45), 0 10px 26px rgba(43, 108, 176, 0.3);
+}
+
+.gamemode-card.is-siege .gamemode-spec-pill strong {
+  color: #bee3f8;
+}
+
+.summary-chip.mode-siege {
+  border-color: rgba(144, 205, 244, 0.6);
+  background: rgba(43, 108, 176, 0.32);
+  color: #ebf8ff;
+}
+
+.summary-chip.mode-siege strong {
+  color: #90cdf4;
+}
+
+.rev-role-btn.is-defender {
+  border-color: #90cdf4;
+  background: linear-gradient(180deg, rgba(43, 108, 176, 0.65) 0%, rgba(26, 66, 112, 0.82) 100%);
+  color: #ebf8ff;
+  box-shadow: 0 0 8px rgba(99, 179, 237, 0.26);
+}
+
+.rev-role-btn.is-attacker {
+  border-color: #fc8181;
+  background: linear-gradient(180deg, rgba(155, 44, 44, 0.65) 0%, rgba(99, 23, 27, 0.82) 100%);
+  color: #fed7d7;
+}
+
+.roster-row.siege-def-row {
+  border-color: rgba(144, 205, 244, 0.45);
+  background: linear-gradient(90deg, rgba(43, 108, 176, 0.2) 0%, rgba(18, 28, 42, 0.45) 100%);
+}
+
+.pop-team-badge.siege-def {
+  background: rgba(43, 108, 176, 0.5);
+  border: 1px solid rgba(144, 205, 244, 0.72);
+  color: #ebf8ff;
+}
+
+.pop-team-badge.siege-atk {
+  background: rgba(155, 44, 44, 0.5);
+  border: 1px solid rgba(252, 129, 129, 0.72);
+  color: #fed7d7;
 }

@@ -42,6 +42,7 @@ window.AOE_GAME_SIM = (function () {
   const REVOLUTION_BOSS_TROOP_HP_BONUS = 20;
   const REVOLUTION_BOSS_START_HUTS = 5;
   const REVOLUTION_BOSS_START_VILLAGERS = 20;
+  const SIEGE_ATTACKER_TIME_MULT = 0.7; // 30% time reduction for Siege Attackers (troop training & villager spawning)
   const EGYPT_UNDEAD_DURATION = 2.0;
   const PRIEST_CONVERSION_WINDOW = 30.0;
   const SPARTAN_PHALANX_THRESHOLD = 8;
@@ -184,10 +185,13 @@ window.AOE_GAME_SIM = (function () {
         ? 'deathmatch'
         : config.gameMode === 'revolution'
         ? 'revolution'
+        : config.gameMode === 'siege'
+        ? 'siege'
         : 'classic';
     const isDeathmatch = gameMode === 'deathmatch';
     const isRevolution = gameMode === 'revolution';
-    const teamMode = isRevolution ? true : Boolean(config.teamMode);
+    const isSiege = gameMode === 'siege';
+    const teamMode = isRevolution || isSiege ? true : Boolean(config.teamMode);
     let revolutionBossSlot = null;
     if (isRevolution && config.players.length > 0) {
       const reqBoss = Number(config.revolutionBossSlot);
@@ -195,15 +199,24 @@ window.AOE_GAME_SIM = (function () {
       revolutionBossSlot = validBoss ? reqBoss : config.players[0].slot;
     }
     const revolutionEnemyCount = isRevolution ? Math.max(1, config.players.length - 1) : 1;
-    const players = config.players.map((p) => {
+    const players = config.players.map((p, pIdx) => {
       const st = createInitialPlayerStats();
       const isKingPlayer = isRevolution && p.slot === revolutionBossSlot;
       st.peakPop = isDeathmatch ? 10 : isKingPlayer ? REVOLUTION_BOSS_START_VILLAGERS : 2;
+      const siegeTeam = p.team === 2 ? 2 : p.team === 1 ? 1 : pIdx < Math.max(1, Math.floor(config.players.length / 2)) ? 1 : 2;
       return {
         slot: p.slot,
         name: p.name,
         control: p.control,
-        team: isRevolution ? (p.slot === revolutionBossSlot ? 1 : 2) : teamMode ? p.team || 1 : null,
+        team: isRevolution
+          ? p.slot === revolutionBossSlot
+            ? 1
+            : 2
+          : isSiege
+          ? siegeTeam
+          : teamMode
+          ? p.team || 1
+          : null,
         color: p.color,
         society: p.society,
         eliminated: false,
@@ -375,6 +388,80 @@ window.AOE_GAME_SIM = (function () {
         units.push(createUnit(`u${nextUnitId++}`, `Villager ${vIdx + 1}`, 'villager', player.slot, vx, vy, vDef));
       });
     });
+
+    // Siege Mode: Prebuild the Defending team's 4 Archer Towers + surrounding Wall Box with an open southern Gate!
+    if (isSiege && world.siegeFortress) {
+      const defenders = players.filter((p) => p.team === 1);
+      if (defenders.length > 0) {
+        const f = world.siegeFortress;
+        const towerDef = getBuildingDef('archer_tower');
+        const wallDef = getBuildingDef('wall');
+        const defenderBases = buildings.filter((b) => b.type === 'base' && defenders.some((d) => d.slot === b.ownerSlot));
+        const nearestDefenderSlot = (x, y, fallbackIdx) => {
+          if (defenderBases.length === 0) return defenders[fallbackIdx % defenders.length].slot;
+          let best = defenderBases[0].ownerSlot;
+          let bestD2 = Infinity;
+          for (let i = 0; i < defenderBases.length; i++) {
+            const db = defenderBases[i];
+            const d2 = (db.x - x) ** 2 + (db.y - y) ** 2;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              best = db.ownerSlot;
+            }
+          }
+          return best;
+        };
+
+        // 1. Place 4 completed Archer Towers guarding the citadel walls & southern gate
+        if (towerDef && Array.isArray(f.towerSpots)) {
+          f.towerSpots.forEach((ts, tIdx) => {
+            clearFootprintTiles(ts.x, ts.y, towerDef.radius);
+            buildings.push({
+              id: `b${nextBuildingId++}`,
+              type: 'archer_tower',
+              ownerSlot: defenders[tIdx % defenders.length].slot,
+              x: ts.x,
+              y: ts.y,
+              radius: towerDef.radius,
+              hp: towerDef.maxHp,
+              maxHp: towerDef.maxHp,
+              attackCooldownTimer: 0,
+              facing: 1,
+            });
+          });
+        }
+
+        // 2. Place completed 1-tile Stone Wall perimeter box, leaving the southern Gate (gateStart..gateEnd) open
+        if (wallDef) {
+          const addWallTile = (tx, ty, idxNum) => {
+            const wx = tx + 0.5;
+            const wy = ty + 0.5;
+            clearFootprintTiles(wx, wy, wallDef.radius);
+            buildings.push({
+              id: `b${nextBuildingId++}`,
+              type: 'wall',
+              ownerSlot: nearestDefenderSlot(wx, wy, idxNum),
+              x: wx,
+              y: wy,
+              radius: wallDef.radius,
+              hp: wallDef.maxHp,
+              maxHp: wallDef.maxHp,
+            });
+          };
+          let wIdx = 0;
+          for (let tx = f.left; tx <= f.right; tx++) {
+            addWallTile(tx, f.top, wIdx++);
+            if (tx < f.gateStart || tx > f.gateEnd) {
+              addWallTile(tx, f.bottom, wIdx++);
+            }
+          }
+          for (let ty = f.top + 1; ty <= f.bottom - 1; ty++) {
+            addWallTile(f.left, ty, wIdx++);
+            addWallTile(f.right, ty, wIdx++);
+          }
+        }
+      }
+    }
 
     const sim = {
       world,
@@ -645,6 +732,31 @@ window.AOE_GAME_SIM = (function () {
   function getRevolutionTroopHpBonus(sim, slot, unitType) {
     if (!isRevolutionBoss(sim, slot) || isWorkerType(unitType)) return 0;
     return REVOLUTION_BOSS_TROOP_HP_BONUS;
+  }
+
+  function isSiegeDefender(sim, slot) {
+    if (!sim || sim.gameMode !== 'siege') return false;
+    const p = getPlayerBySlot(sim, slot);
+    return Boolean(p && p.team === 1);
+  }
+
+  function isSiegeAttacker(sim, slot) {
+    if (!sim || sim.gameMode !== 'siege') return false;
+    const p = getPlayerBySlot(sim, slot);
+    return Boolean(p && p.team === 2);
+  }
+
+  function getBaseVillagerSpawnTime(sim, slot) {
+    return isSiegeAttacker(sim, slot)
+      ? Number((BASE_VILLAGER_SPAWN_TIME * SIEGE_ATTACKER_TIME_MULT).toFixed(2))
+      : BASE_VILLAGER_SPAWN_TIME;
+  }
+
+  function getUnitTrainTime(sim, slot, baseTrainTime) {
+    const base = Number(baseTrainTime) || 0;
+    return isSiegeAttacker(sim, slot)
+      ? Number((base * SIEGE_ATTACKER_TIME_MULT).toFixed(2))
+      : base;
   }
 
   function getPlayerMaxPopCap(sim, slot) {
@@ -2076,7 +2188,7 @@ window.AOE_GAME_SIM = (function () {
       v.targetTile = null;
       v.targetBuildingId = building.id;
       v.trainTimer = 0;
-      v.trainDuration = targetDef.trainTime;
+      v.trainDuration = getUnitTrainTime(sim, v.ownerSlot, targetDef.trainTime);
       v.gatherTimer = 0;
       v.workTimer = 0;
       v.carrying = null;
@@ -3732,21 +3844,56 @@ window.AOE_GAME_SIM = (function () {
     if (sim.teamMode) {
       const allTeams = Array.from(new Set(sim.players.map((p) => p.team).filter((t) => t != null)));
       if (allTeams.length >= 2 && sim.matchWinningTeam === null) {
-        const aliveTeams = allTeams.filter((t) =>
-          sim.players.some((p) => p.team === t && !p.eliminated && getPlayerPopulation(sim, p.slot) > 0)
-        );
-        if (aliveTeams.length === 1) {
-          sim.matchWinningTeam = aliveTeams[0];
-          sim.matchWinReason = tr('go_all_teams_elim', { team: aliveTeams[0] });
+        if (sim.gameMode === 'siege') {
+          // Siege victory condition: destroy all Bases of the opposing team (Defenders vs Attackers)
+          const defBases = sim.buildings.filter((b) => {
+            if (b.type !== 'base' || b.hp <= 0) return false;
+            const owner = getPlayerBySlot(sim, b.ownerSlot);
+            return owner && owner.team === 1;
+          }).length;
+          const atkBases = sim.buildings.filter((b) => {
+            if (b.type !== 'base' || b.hp <= 0) return false;
+            const owner = getPlayerBySlot(sim, b.ownerSlot);
+            return owner && owner.team === 2;
+          }).length;
+          if (defBases === 0 && atkBases > 0) {
+            sim.matchWinningTeam = 2;
+            sim.matchWinReason = tr('go_siege_attackers_win');
+          } else if (atkBases === 0 && defBases > 0) {
+            sim.matchWinningTeam = 1;
+            sim.matchWinReason = tr('go_siege_defenders_win');
+          } else {
+            // Soft-lock fallback if an entire side loses all units and has zero queued villagers
+            const aliveTeams = allTeams.filter((t) =>
+              sim.players.some(
+                (p) =>
+                  p.team === t &&
+                  (getPlayerPopulation(sim, p.slot) > 0 || getPendingVillagerSpawns(sim, p.slot) > 0)
+              )
+            );
+            if (aliveTeams.length === 1) {
+              sim.matchWinningTeam = aliveTeams[0];
+              sim.matchWinReason =
+                aliveTeams[0] === 1 ? tr('go_siege_defenders_win') : tr('go_siege_attackers_win');
+            }
+          }
         } else {
-          const teamsWithBase = allTeams.filter((t) =>
-            sim.players.some(
-              (p) => p.team === t && !p.eliminated && getOwnedBuildings(sim, p.slot, 'base').length > 0
-            )
+          const aliveTeams = allTeams.filter((t) =>
+            sim.players.some((p) => p.team === t && !p.eliminated && getPlayerPopulation(sim, p.slot) > 0)
           );
-          if (teamsWithBase.length === 1) {
-            sim.matchWinningTeam = teamsWithBase[0];
-            sim.matchWinReason = tr('go_all_team_bases', { team: teamsWithBase[0] });
+          if (aliveTeams.length === 1) {
+            sim.matchWinningTeam = aliveTeams[0];
+            sim.matchWinReason = tr('go_all_teams_elim', { team: aliveTeams[0] });
+          } else {
+            const teamsWithBase = allTeams.filter((t) =>
+              sim.players.some(
+                (p) => p.team === t && !p.eliminated && getOwnedBuildings(sim, p.slot, 'base').length > 0
+              )
+            );
+            if (teamsWithBase.length === 1) {
+              sim.matchWinningTeam = teamsWithBase[0];
+              sim.matchWinReason = tr('go_all_team_bases', { team: teamsWithBase[0] });
+            }
           }
         }
       }
@@ -3881,7 +4028,8 @@ window.AOE_GAME_SIM = (function () {
       }
 
       b.spawnTimer += clampedDt;
-      if (b.spawnTimer >= BASE_VILLAGER_SPAWN_TIME) {
+      const baseSpawnDuration = getBaseVillagerSpawnTime(sim, b.ownerSlot);
+      if (b.spawnTimer >= baseSpawnDuration) {
         b.spawnTimer = 0;
         b.spawnQueue -= 1;
         const order = Array.isArray(b.spawnOrders) && b.spawnOrders.length > 0 ? b.spawnOrders.shift() : null;
@@ -3921,7 +4069,7 @@ window.AOE_GAME_SIM = (function () {
             newV.targetTile = null;
             newV.targetBuildingId = tBld.id;
             newV.trainTimer = 0;
-            newV.trainDuration = targetDef.trainTime;
+            newV.trainDuration = getUnitTrainTime(sim, b.ownerSlot, targetDef.trainTime);
             newV.state = 'moving_to_building';
             newV.paused = false;
           } else {
@@ -5400,6 +5548,11 @@ window.AOE_GAME_SIM = (function () {
     getRevolutionResourceMultiplier,
     getRevolutionBuildTimeMultiplier,
     getRevolutionTroopHpBonus,
+    isSiegeDefender,
+    isSiegeAttacker,
+    getBaseVillagerSpawnTime,
+    getUnitTrainTime,
+    SIEGE_ATTACKER_TIME_MULT,
     getPlayerMaxPopCap,
     getUnitIronUpkeep,
     getUnitSpeed,

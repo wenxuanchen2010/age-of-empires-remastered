@@ -481,7 +481,11 @@ window.AOE_WORLD_GEN = (function () {
     // 4. Place well-spaced starting base sites for every player (1..N)
     // Guarantees a clear pad for each Base plus nearby berry bushes & trees
     const playerCount = Math.max(1, (config.players && config.players.length) || config.playerCount || 1);
-    world.playerSpawns = generatePlayerSpawns(world, rng, playerCount);
+    if (config.gameMode === 'siege' && playerCount >= 2) {
+      world.playerSpawns = generateSiegeSpawns(world, rng, config, playerCount);
+    } else {
+      world.playerSpawns = generatePlayerSpawns(world, rng, playerCount);
+    }
     const localIdx = Math.max(0, Math.min(playerCount - 1, (localSlot || 1) - 1));
     world.spawnOrigin = world.playerSpawns[localIdx] || world.playerSpawns[0];
 
@@ -760,6 +764,208 @@ window.AOE_WORLD_GEN = (function () {
     return spawns;
   }
 
+  function generateSiegeSpawns(world, rng, config, playerCount) {
+    const { width, height, terrain, elevation, trees, bushes } = world;
+    const players = Array.isArray(config.players) ? config.players : [];
+    const defenderIndices = [];
+    const attackerIndices = [];
+    for (let i = 0; i < playerCount; i++) {
+      const p = players[i];
+      if (p && p.team === 1) defenderIndices.push(i);
+      else if (p && p.team === 2) attackerIndices.push(i);
+      else if (i < Math.max(1, Math.floor(playerCount / 2))) defenderIndices.push(i);
+      else attackerIndices.push(i);
+    }
+    if (defenderIndices.length === 0) defenderIndices.push(attackerIndices.shift());
+    if (attackerIndices.length === 0 && defenderIndices.length > 1) attackerIndices.push(defenderIndices.pop());
+
+    const cx = Math.floor(width * 0.5);
+    const cy = Math.floor(height * 0.5);
+    const defCount = defenderIndices.length;
+    const defCoords = [];
+    if (defCount === 1) {
+      defCoords.push({ tx: cx, ty: cy });
+    } else if (defCount === 2) {
+      defCoords.push({ tx: cx - 5, ty: cy }, { tx: cx + 5, ty: cy });
+    } else if (defCount <= 4) {
+      const pts = [
+        { tx: cx - 5, ty: cy - 4 },
+        { tx: cx + 5, ty: cy - 4 },
+        { tx: cx - 5, ty: cy + 4 },
+        { tx: cx + 5, ty: cy + 4 },
+      ];
+      for (let i = 0; i < defCount; i++) defCoords.push(pts[i]);
+    } else if (defCount <= 6) {
+      const pts = [
+        { tx: cx - 8, ty: cy - 4 },
+        { tx: cx, ty: cy - 4 },
+        { tx: cx + 8, ty: cy - 4 },
+        { tx: cx - 8, ty: cy + 4 },
+        { tx: cx, ty: cy + 4 },
+        { tx: cx + 8, ty: cy + 4 },
+      ];
+      for (let i = 0; i < defCount; i++) defCoords.push(pts[i]);
+    } else {
+      const pts = [
+        { tx: cx - 8, ty: cy - 8 },
+        { tx: cx, ty: cy - 8 },
+        { tx: cx + 8, ty: cy - 8 },
+        { tx: cx - 8, ty: cy },
+        { tx: cx, ty: cy },
+        { tx: cx + 8, ty: cy },
+        { tx: cx - 8, ty: cy + 8 },
+        { tx: cx, ty: cy + 8 },
+        { tx: cx + 8, ty: cy + 8 },
+      ];
+      for (let i = 0; i < defCount; i++) defCoords.push(pts[i % pts.length]);
+    }
+
+    let minBx = cx;
+    let maxBx = cx;
+    let minBy = cy;
+    let maxBy = cy;
+    for (const d of defCoords) {
+      if (d.tx < minBx) minBx = d.tx;
+      if (d.tx > maxBx) maxBx = d.tx;
+      if (d.ty < minBy) minBy = d.ty;
+      if (d.ty > maxBy) maxBy = d.ty;
+    }
+
+    const left = clamp(Math.min(cx - 13, minBx - 10), 18, width - 25);
+    const right = clamp(Math.max(cx + 13, maxBx + 10), left + 22, width - 19);
+    const top = clamp(Math.min(cy - 13, minBy - 10), 18, height - 25);
+    const bottom = clamp(Math.max(cy + 13, maxBy + 10), top + 22, height - 19);
+    const gateStart = cx - 2;
+    const gateEnd = cx + 2; // 5-tile open southern gate
+
+    const towerSpots = [
+      { x: cx - 5, y: bottom - 2 }, // SW Gate Guard
+      { x: cx + 5, y: bottom - 2 }, // SE Gate Guard
+      { x: left + 3, y: top + 3 },  // NW Corner Guard
+      { x: right - 3, y: top + 3 }, // NE Corner Guard
+    ];
+
+    // Flatten & clear the central citadel plateau + 6-tile outer apron
+    const padOut = 6;
+    for (let y = Math.max(3, top - padOut); y <= Math.min(height - 4, bottom + padOut); y++) {
+      const row = y * width;
+      for (let x = Math.max(3, left - padOut); x <= Math.min(width - 4, right + padOut); x++) {
+        const idx = row + x;
+        trees[idx] = 0;
+        bushes[idx] = 0;
+        if (
+          terrain[idx] === TERRAIN.MOUNTAIN ||
+          terrain[idx] === TERRAIN.RIVER ||
+          terrain[idx] === TERRAIN.SWAMP_WATER ||
+          terrain[idx] === TERRAIN.FOREST
+        ) {
+          terrain[idx] = TERRAIN.LAND;
+          elevation[idx] = Math.max(1, Math.min(2, elevation[idx] || 1));
+        }
+      }
+    }
+
+    // Plant inner-courtyard berry patch & nearby wood groves around the outer apron (keeping gate clear!)
+    const stampBushCluster = (bx0, by0, count) => {
+      let placed = 0;
+      for (let tries = 0; tries < 50 && placed < count; tries++) {
+        const tx = clamp(bx0 + Math.round((rng() - 0.5) * 3), 3, width - 4);
+        const ty = clamp(by0 + Math.round((rng() - 0.5) * 3), 3, height - 4);
+        const idx = ty * width + tx;
+        if (bushes[idx] > 0 || trees[idx] > 0) continue;
+        if (terrain[idx] === TERRAIN.MOUNTAIN || terrain[idx] === TERRAIN.RIVER || terrain[idx] === TERRAIN.SWAMP_WATER) {
+          terrain[idx] = TERRAIN.LAND;
+          elevation[idx] = 1;
+        }
+        bushes[idx] = 1;
+        placed++;
+      }
+    };
+    const stampTreeGrove = (gx0, gy0) => {
+      let placed = 0;
+      for (let tries = 0; tries < 80 && placed < 10; tries++) {
+        const a = rng() * Math.PI * 2;
+        const r = Math.sqrt(rng()) * 2.4;
+        const tx = clamp(Math.round(gx0 + Math.cos(a) * r), 3, width - 4);
+        const ty = clamp(Math.round(gy0 + Math.sin(a) * r), 3, height - 4);
+        const idx = ty * width + tx;
+        if (trees[idx] > 0 || bushes[idx] > 0) continue;
+        if (terrain[idx] === TERRAIN.MOUNTAIN || terrain[idx] === TERRAIN.RIVER || terrain[idx] === TERRAIN.SWAMP_WATER) {
+          terrain[idx] = TERRAIN.LAND;
+          elevation[idx] = 1;
+        }
+        trees[idx] = 1 + Math.floor(rng() * 3);
+        placed++;
+      }
+    };
+
+    // Safe courtyard berries on west/east edges inside walls (away from bases & towers)
+    stampBushCluster(left + 3, cy, 6);
+    stampBushCluster(right - 3, cy, 6);
+    // Rich tree groves just outside the fortress walls (N, W, E, SW, SE — leaving South Gate clear!)
+    stampTreeGrove(left - 5, cy - 4);
+    stampTreeGrove(left - 5, cy + 5);
+    stampTreeGrove(right + 5, cy - 4);
+    stampTreeGrove(right + 5, cy + 5);
+    stampTreeGrove(cx - 8, top - 5);
+    stampTreeGrove(cx + 8, top - 5);
+    stampTreeGrove(cx - 10, bottom + 5);
+    stampTreeGrove(cx + 10, bottom + 5);
+
+    const spawns = new Array(playerCount);
+    defenderIndices.forEach((pIdx, k) => {
+      spawns[pIdx] = defCoords[k];
+    });
+
+    // Place Attackers evenly spaced around the outer map ring surrounding the central citadel
+    const atkCount = attackerIndices.length;
+    const minDistFromCenter = Math.max(right - cx, bottom - cy) + 26;
+    const ringR = Math.max(minDistFromCenter, Math.min(width, height) * 0.37);
+    const minAtkSpacing = Math.min(width, height) * (atkCount >= 6 ? 0.14 : 0.18);
+    const baseAngle = Math.PI * 0.5 + (rng() - 0.5) * 0.4;
+    const placedAtk = [];
+
+    for (let k = 0; k < atkCount; k++) {
+      const targetAngle = baseAngle + (k / Math.max(1, atkCount)) * Math.PI * 2;
+      const idealX = clamp(Math.round(cx + Math.cos(targetAngle) * ringR), 20, width - 21);
+      const idealY = clamp(Math.round(cy + Math.sin(targetAngle) * ringR), 20, height - 21);
+      let chosen = null;
+
+      for (let r = 0; r <= 32 && !chosen; r += 2) {
+        const steps = Math.max(8, r * 3);
+        for (let s = 0; s < steps; s++) {
+          const a = (s / steps) * Math.PI * 2;
+          const tx = clamp(Math.round(idealX + Math.cos(a) * r), 20, width - 21);
+          const ty = clamp(Math.round(idealY + Math.sin(a) * r), 20, height - 21);
+          if (!isPassableSpawnTile(world, tx, ty)) continue;
+          if (Math.hypot(tx - cx, ty - cy) < minDistFromCenter - 4) continue;
+          if (placedAtk.some((sp) => Math.hypot(sp.tx - tx, sp.ty - ty) < minAtkSpacing)) continue;
+          chosen = { tx, ty };
+          break;
+        }
+      }
+      if (!chosen) chosen = { tx: idealX, ty: idealY };
+      prepareBaseSite(world, rng, chosen.tx, chosen.ty);
+      placedAtk.push(chosen);
+      spawns[attackerIndices[k]] = chosen;
+    }
+
+    world.siegeFortress = {
+      cx,
+      cy,
+      left,
+      right,
+      top,
+      bottom,
+      gateSide: 'south',
+      gateStart,
+      gateEnd,
+      towerSpots,
+    };
+
+    return spawns;
+  }
+
   function findSafeSpawnOrigin(world, rng) {
     const { width, height, terrain } = world;
     // Prefer passable dry land near center-ish region
@@ -877,11 +1083,59 @@ window.AOE_WORLD_GEN = (function () {
     return null;
   }
 
+  function overlapsSiegeFortressReserved(world, tx, ty) {
+    const f = world && world.siegeFortress;
+    if (!f) return false;
+    const gx0 = tx;
+    const gx1 = tx + 1;
+    const gy0 = ty;
+    const gy1 = ty + 1;
+    // Never overlap wall perimeter band (1 tile margin)
+    const onVertWall = (gx1 >= f.left - 1 && gx0 <= f.left + 1) || (gx1 >= f.right - 1 && gx0 <= f.right + 1);
+    const onHorizWall = (gy1 >= f.top - 1 && gy0 <= f.top + 1) || (gy1 >= f.bottom - 1 && gy0 <= f.bottom + 1);
+    if ((onVertWall && gy1 >= f.top - 1 && gy0 <= f.bottom + 1) || (onHorizWall && gx1 >= f.left - 1 && gx0 <= f.right + 1)) {
+      return true;
+    }
+    // Never overlap south gate approach corridor
+    if (gx1 >= f.gateStart - 1 && gx0 <= f.gateEnd + 1 && gy1 >= f.bottom - 3 && gy0 <= f.bottom + 4) {
+      return true;
+    }
+    // Never overlap any of the 4 prebuilt Archer Towers
+    for (let i = 0; i < f.towerSpots.length; i++) {
+      const ts = f.towerSpots[i];
+      if (Math.hypot(ts.x - (tx + 1), ts.y - (ty + 1)) < 3.4) return true;
+    }
+    return false;
+  }
+
   function scatterGoldMountains(world, rng, spawns) {
     const { width, height, goldMines } = world;
+    const fortress = world.siegeFortress || null;
+
+    // In Siege Mode: guarantee 1 Gold Mountain safely inside the northern fortress courtyard!
+    if (fortress) {
+      const ftx = clamp(fortress.cx - 1, fortress.left + 5, fortress.right - 6);
+      const fty = clamp(fortress.top + 3, fortress.top + 2, fortress.bottom - 5);
+      if (
+        !overlapsSiegeFortressReserved(world, ftx, fty) &&
+        !spawns.some((s) => Math.hypot(s.tx - (ftx + 1), s.ty - (fty + 1)) < 4.2)
+      ) {
+        stampGoldMountain(world, ftx, fty);
+      }
+    }
 
     // 1. Guarantee 1 nearby 4-tile (2x2) Gold Mountain for every player's starting Base (11..18 tiles away)
     for (const sp of spawns) {
+      if (
+        fortress &&
+        sp.tx > fortress.left &&
+        sp.tx < fortress.right &&
+        sp.ty > fortress.top &&
+        sp.ty < fortress.bottom
+      ) {
+        // Defender inside central fortress shares the courtyard Gold Mountain + outer ring mines
+        continue;
+      }
       let placed = false;
       for (let attempt = 0; attempt < 90 && !placed; attempt++) {
         const a = rng() * Math.PI * 2;
@@ -890,6 +1144,7 @@ window.AOE_WORLD_GEN = (function () {
         const ty = clamp(Math.round(sp.ty + Math.sin(a) * dist) - 1, 5, height - 7);
         const cx = tx + 1;
         const cy = ty + 1;
+        if (overlapsSiegeFortressReserved(world, tx, ty)) continue;
         const tooCloseToAnySpawn = spawns.some((s) => Math.hypot(s.tx - cx, s.ty - cy) < 9.5);
         if (tooCloseToAnySpawn) continue;
         const tooCloseToGold = goldMines.some((g) => Math.hypot(g.x - cx, g.y - cy) < 10);
@@ -901,7 +1156,9 @@ window.AOE_WORLD_GEN = (function () {
       if (!placed) {
         const fx = clamp(sp.tx + 11, 5, width - 7);
         const fy = clamp(sp.ty + 2, 5, height - 7);
-        stampGoldMountain(world, fx, fy);
+        if (!overlapsSiegeFortressReserved(world, fx, fy)) {
+          stampGoldMountain(world, fx, fy);
+        }
       }
     }
 
@@ -914,6 +1171,7 @@ window.AOE_WORLD_GEN = (function () {
       const ty = 8 + Math.floor(rng() * (height - 18));
       const cx = tx + 1;
       const cy = ty + 1;
+      if (overlapsSiegeFortressReserved(world, tx, ty)) continue;
       if (!canStampGoldFootprint(world, tx, ty, false)) continue;
       if (spawns.some((s) => Math.hypot(s.tx - cx, s.ty - cy) < 12)) continue;
       if (goldMines.some((g) => Math.hypot(g.x - cx, g.y - cy) < minSpacing)) continue;

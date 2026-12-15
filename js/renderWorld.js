@@ -635,7 +635,8 @@ window.AOE_RENDER_WORLD = (function () {
 
     // 6. Base Villager Spawn Progress Bar
     if (b.type === 'base' && b.spawnQueue > 0) {
-      const pct = Math.min(1, (b.spawnTimer || 0) / SIM.BASE_VILLAGER_SPAWN_TIME);
+      const spawnDur = SIM.getBaseVillagerSpawnTime ? SIM.getBaseVillagerSpawnTime(sim, b.ownerSlot) : SIM.BASE_VILLAGER_SPAWN_TIME;
+      const pct = Math.min(1, (b.spawnTimer || 0) / spawnDur);
       const bw = Math.max(36, half * 1.4);
       const barY = by + half + tilePx * 0.74;
       ctx.fillStyle = 'rgba(14, 12, 9, 0.85)';

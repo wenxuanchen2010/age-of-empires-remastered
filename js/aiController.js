@@ -396,6 +396,8 @@ window.AOE_AI = (function () {
   function thinkForPlayer(SIM, sim, player, mem, profile) {
     const slot = player.slot;
     const isKing = Boolean(SIM.isRevolutionBoss && SIM.isRevolutionBoss(sim, slot));
+    const isSiegeDef = Boolean(SIM.isSiegeDefender && SIM.isSiegeDefender(sim, slot));
+    const isSiegeAtk = Boolean(SIM.isSiegeAttacker && SIM.isSiegeAttacker(sim, slot));
     const revMult = SIM.getRevolutionResourceMultiplier ? SIM.getRevolutionResourceMultiplier(sim, slot) : 1;
     const socId = SIM.getPlayerSocietyId(sim, slot);
     const ownedUnits = sim.units.filter((u) => u.ownerSlot === slot && u.hp > 0);
@@ -448,7 +450,7 @@ window.AOE_AI = (function () {
         }
       }
       if (queuedAny) {
-        mem.spawnCooldown = profile.spawnCooldown;
+        mem.spawnCooldown = isSiegeAtk ? profile.spawnCooldown * 0.7 : profile.spawnCooldown;
       }
     }
 
@@ -800,7 +802,7 @@ window.AOE_AI = (function () {
       }
 
       if (trainedAny) {
-        mem.trainCooldown = profile.trainCooldown;
+        mem.trainCooldown = isSiegeAtk ? profile.trainCooldown * 0.7 : profile.trainCooldown;
       }
     }
 
@@ -808,7 +810,8 @@ window.AOE_AI = (function () {
     if (troops.length > 0) {
       let intruder = null;
       let threatenedBase = mainBase;
-      let bestIntruderD2 = profile.defenseRadius * profile.defenseRadius;
+      let bestIntruderD2 =
+        (isSiegeDef ? Math.max(profile.defenseRadius, 22) : profile.defenseRadius) ** 2;
       const watchBases = isKing ? bases : mainBase ? [mainBase] : [];
 
       for (const wb of watchBases) {
