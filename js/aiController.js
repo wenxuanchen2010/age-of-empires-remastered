@@ -262,7 +262,10 @@ window.AOE_AI = (function () {
       if (spec.forbiddenSocieties && spec.forbiddenSocieties.includes(socId)) continue;
       if (!SIM.canPlayerBuildType(sim, slot, spec.buildingType)) continue;
       if (iron < spec.ironCost) continue;
-      if (gold < (spec.goldCost || 0)) continue;
+      const reqGold = SIM.getUnitTrainGoldCost
+        ? SIM.getUnitTrainGoldCost(sim, slot, spec.unitType)
+        : spec.goldCost || 0;
+      if (gold < reqGold) continue;
       const netPopGain = Math.max(0, spec.popCost - 1);
       if (pop + pending + netPopGain > cap) continue;
 

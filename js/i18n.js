@@ -1654,9 +1654,9 @@ window.AOE_I18N = (function () {
         es: ['Malí', 'África Occidental', 'Campo de Elefantes · Elefantes de 400 HP'],
       },
       mongolia: {
-        en: ['Mongolia', 'Eurasian Steppe', 'No Melee · Mounted Archers · -5 Cav upkeep'],
-        zh: ['蒙古', '欧亚草原', '无近战 · 高速骑射手 · 骑兵维护 -5 铁'],
-        es: ['Mongolia', 'Estepa Euroasiática', 'Sin Infantería · Arqueros Montados · -5 mantenimiento Cab.'],
+        en: ['Mongolia', 'Eurasian Steppe', 'No Melee · Mounted Archers · 0 Gold & -5 Iron Cav'],
+        zh: ['蒙古', '欧亚草原', '无近战 · 骑射手 · 骑兵免金子且维护 -5 铁'],
+        es: ['Mongolia', 'Estepa Euroasiática', 'Sin Infantería · Arqueros Montados · Caballería 0 Oro y -5 Hierro'],
       },
       persia: {
         en: ['Persia', 'Near East', 'Mosque · Priests convert slain enemies'],
@@ -1974,10 +1974,10 @@ window.AOE_I18N = (function () {
     }
     if (id === 'horse_field' && socId === 'mongolia') {
       return currentLang === 'zh'
-        ? '训练骑兵（维护费 -5 铁/分钟）'
+        ? '训练骑兵（免金子 · 维护费 -5 铁/分钟）'
         : currentLang === 'es'
-        ? 'Caballería (-5 Hierro/min mant.)'
-        : 'Cavalry (-5 Iron/min upkeep)';
+        ? 'Caballería (0 Oro · -5 Hierro/min mant.)'
+        : 'Cavalry (0 Gold · -5 Iron/min upkeep)';
     }
     return (DOMAIN.buildings[id]?.[currentLang] || DOMAIN.buildings[id]?.en || [id, ''])[1];
   }
@@ -2046,7 +2046,7 @@ window.AOE_I18N = (function () {
         mongolia: [
           '<strong>No Melee Infantry:</strong> Cannot build <strong>Training Grounds</strong> or train Melee troops.',
           '<strong>Mounted Archers:</strong> Archers ride horses (speed 5.0 vs 4.1).',
-          '<strong>Cheaper Cavalry Upkeep:</strong> Cavalry costs <strong>5 Iron/min</strong> instead of 10.',
+          '<strong>No-Gold Cavalry &amp; Cheaper Upkeep:</strong> Cavalry requires <strong>0 Gold</strong> to train (15 Iron only) and costs <strong>5 Iron/min</strong> upkeep instead of 10.',
         ],
         persia: [
           '<strong>Special Building — Mosque:</strong> Costs <strong>200 Wood · 50 Iron</strong> (600 HP, 4 tiles).',
@@ -2090,7 +2090,7 @@ window.AOE_I18N = (function () {
         mongolia: [
           '<strong>无近战步兵：</strong>无法建造<strong>训练场</strong>或训练普通近战兵。',
           '<strong>蒙古骑射手：</strong>所有弓箭手均为骑马弓手，移速大幅提升（5.0 对比 4.1）。',
-          '<strong>骑兵维护减免：</strong>每名骑兵维护费减少 5 铁（仅需 <strong>5 铁/分钟</strong>）。',
+          '<strong>免金骑兵与维护减免：</strong>训练骑兵<strong>无需消耗金子</strong>（仅需 15 铁），且维护费仅需 <strong>5 铁/分钟</strong>。',
         ],
         persia: [
           '<strong>专属建筑 — 清真寺：</strong>造价 <strong>200 木 · 50 铁</strong>（600 生命，占 4 格）。',
@@ -2134,7 +2134,7 @@ window.AOE_I18N = (function () {
         mongolia: [
           '<strong>Sin Infantería:</strong> No puede construir <strong>Cuartel</strong> ni entrenar Infantería.',
           '<strong>Arqueros Montados:</strong> Sus arqueros cabalgan a gran velocidad (5.0 vs 4.1).',
-          '<strong>Caballería Económica:</strong> Cada unidad de Caballería cuesta <strong>5 Hierro/min</strong> en vez de 10.',
+          '<strong>Caballería Sin Oro y Económica:</strong> Entrenar Caballería cuesta <strong>0 Oro</strong> (solo 15 Hierro) y <strong>5 Hierro/min</strong> de mantenimiento.',
         ],
         persia: [
           '<strong>Edificio Único — Mezquita:</strong> Cuesta <strong>200 Madera · 50 Hierro</strong> (600 HP, 4 casillas).',
@@ -2549,9 +2549,34 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.15.1',
+        version: 'v2.15.2',
         date: '2026-12-15',
         latest: true,
+        tag: { en: 'Mongolia Perk · 0-Gold Cavalry', zh: '蒙古特性 · 骑兵免金子', es: 'Ventaja Mongolia · Caballería 0 Oro' },
+        title: {
+          en: 'Mongolia Cavalry Requires No Gold to Train (15 Iron Only)',
+          zh: '蒙古新增特性：训练骑兵无需消耗金子（仅需 15 铁矿）',
+          es: 'La Caballería de Mongolia Ya No Requiere Oro para Entrenar (Solo 15 Hierro)',
+        },
+        items: {
+          en: [
+            '<strong>0-Gold Mongolian Cavalry</strong>: Mongolia no longer needs 20 Gold to train <strong>Cavalry</strong> — both human players and AI Mongolia can train Cavalry for <strong>15 Iron &amp; 0 Gold</strong> via Villagers or directly from a Horse Field.',
+            '<strong>Updated Tooltips &amp; Codex</strong>: Updated Horse Field, Villager, and Military Building popups plus the Main Menu perk summary and Rules &amp; Perks Codex in EN / 中文 / ES.',
+          ],
+          zh: [
+            '<strong>蒙古骑兵免金子训练</strong>：蒙古训练<strong>骑兵</strong>不再需要消耗 20 金子，玩家与蒙古 AI 均可直接以 <strong>15 铁矿 · 0 金子</strong>通过村民或马场直接训练骑兵。',
+            '<strong>同步更新界面与帝国宝典</strong>：更新马场提示、村民与建筑训练面板、主菜单文明简介及帝国宝典（中/英/西三语）。',
+          ],
+          es: [
+            '<strong>Caballería de Mongolia Sin Oro</strong>: Mongolia ya no necesita 20 de Oro para entrenar <strong>Caballería</strong> (solo <strong>15 Hierro y 0 Oro</strong>, tanto para jugadores como para la IA).',
+            '<strong>Códice y Paneles Actualizados</strong>: Actualizados los paneles de Establo, Aldeanos y el Códice en EN / 中文 / ES.',
+          ],
+        },
+      },
+      {
+        version: 'v2.15.1',
+        date: '2026-12-15',
+        latest: false,
         tag: { en: 'Wall & Gate Pathfinding Fix', zh: '城墙与城门自动寻路修复', es: 'Rutas en Muros y Puertas' },
         title: {
           en: 'Smart Wall & Siege Gate Pathfinding — Villagers & Troops Automatically Find the Nearest Opening',

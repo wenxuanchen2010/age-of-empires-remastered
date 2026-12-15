@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.15.2] - 2026-12-15
+### Added — Mongolia 0-Gold Cavalry Perk
+- **No Gold Required for Mongolian Cavalry (`js/gameSim.js`, `js/aiController.js`, `js/mapView.js`, `js/data.js`, `js/i18n.js`)**: Added `SIM.getUnitTrainGoldCost(sim, slot, unitType)` returning `0` for Mongolian Cavalry (both Villager training and direct Horse Field training, plus AI Mongolia), while keeping 20 Gold for other civilizations. Updated popups, Horse Field summary, Main Menu perk text, and Rules & Perks Codex across EN / 中文 / ES.
+
 ## [v2.15.1] - 2026-12-15
 ### Fixed — Smart Wall & Siege Gate Pathfinding
 - **Fixed Wall-Blind Coarse Fallback & Long-Range Citadel Routing (`js/gameSim.js`)**: Prevented the coarse 4×4 mountain router from ever overriding a path when walls were touched, added 36-tile horizon clamping + `6,500` expansion budget + `0.34` corner clearance in `findWallDetourPath`, and expanded proactive wall lookahead in `moveUnitToward` to `24` tiles so villagers and troops near own/allied/enemy walls immediately route to the nearest Gate or opening instead of running into the wall.

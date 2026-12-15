@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.15.1';
+  const APP_VERSION = 'v2.15.2';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -290,7 +290,7 @@ window.AOE_DATA = (function () {
       id: 'mongolia',
       name: 'Mongolia',
       region: 'Eurasian Steppe',
-      perk: 'No Melee · Mounted Archers · -5 Cav upkeep',
+      perk: 'No Melee · Mounted Archers · 0 Gold & -5 Iron Cav',
       accent: '#2f855a',
       emblem: `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="20" cy="20" r="17" fill="#1c4532" stroke="#e8c97a" stroke-width="2"/>

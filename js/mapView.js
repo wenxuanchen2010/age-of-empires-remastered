@@ -2717,7 +2717,9 @@ window.AOE_MAP_VIEW = (function () {
       : `15 ${iLbl} · ${fmtDur(effTrainDur(15))}`;
 
     const canFitCav = canFitPop(1);
-    const cavGold = UNIT_TYPES.cavalry.goldCost || 0;
+    const cavGold = SIM.getUnitTrainGoldCost
+      ? SIM.getUnitTrainGoldCost(sim, mySlot, 'cavalry')
+      : UNIT_TYPES.cavalry.goldCost || 0;
     btnVpopTrainCavalry.disabled = !hasFreeHF || iron < 15 || gold < cavGold || !canFitCav;
     btnVpopTrainCavalry.classList.toggle('active', v.assignedTask === 'train_cavalry');
     btnVpopTrainCavalry.querySelector('small').textContent = !hasHF
@@ -2730,7 +2732,9 @@ window.AOE_MAP_VIEW = (function () {
       ? t('need_iron_short', { n: 15 })
       : gold < cavGold
       ? t('need_gold_short', { n: cavGold })
-      : `15 ${iLbl} · ${cavGold} ${gLbl} · ${fmtDur(effTrainDur(15))}`;
+      : cavGold > 0
+      ? `15 ${iLbl} · ${cavGold} ${gLbl} · ${fmtDur(effTrainDur(15))}`
+      : `15 ${iLbl} · ${fmtDur(effTrainDur(15))}`;
 
     // Society-exclusive special troop buttons (strictly shown ONLY for matching society)
     const updateSpecialTrainBtn = (btn, reqSoc, taskKey, buildingType, readyLabel) => {
@@ -2917,7 +2921,9 @@ window.AOE_MAP_VIEW = (function () {
         }
         const { taskKey, cfg, def: uDef } = opt;
         const reqIron = uDef.ironCost || 0;
-        const reqGold = uDef.goldCost || 0;
+        const reqGold = SIM.getUnitTrainGoldCost
+          ? SIM.getUnitTrainGoldCost(sim, mySlot, cfg.unitType)
+          : uDef.goldCost || 0;
         const reqPop = uDef.popCost || 1;
         const fitsPop = curPop + pendPop + reqPop <= popCap;
         const hasRes = myIron >= reqIron && myGold >= reqGold;

@@ -759,6 +759,16 @@ window.AOE_GAME_SIM = (function () {
       : base;
   }
 
+  function getUnitTrainGoldCost(sim, slot, unitType) {
+    const def = UNIT_TYPES[unitType];
+    if (!def) return 0;
+    // Mongolia perk: Cavalry requires 0 Gold to train
+    if (unitType === 'cavalry' && getPlayerSocietyId(sim, slot) === 'mongolia') {
+      return 0;
+    }
+    return def.goldCost || 0;
+  }
+
   function getPlayerMaxPopCap(sim, slot) {
     if (isRevolutionBoss(sim, slot)) return REVOLUTION_BOSS_POP_CAP + (sim.revolutionBonusPopCap || 0);
     return getPlayerSocietyId(sim, slot) === 'india' ? INDIA_MAX_POP_CAP : MAX_POP_CAP;
@@ -1650,7 +1660,7 @@ window.AOE_GAME_SIM = (function () {
     const player = getPlayerBySlot(sim, slot);
     if (!player) return { ok: false, reason: 'Missing player' };
     const reqIron = targetDef.ironCost || 0;
-    const reqGold = targetDef.goldCost || 0;
+    const reqGold = getUnitTrainGoldCost(sim, slot, cfg.unitType);
     if (player.resources.iron < reqIron) return { ok: false, reason: tr('err_need_iron', { n: reqIron }) };
     if (player.resources.gold < reqGold) return { ok: false, reason: tr('err_need_gold', { n: reqGold }) };
 
@@ -2180,7 +2190,7 @@ window.AOE_GAME_SIM = (function () {
       // Refund any previously queued training iron/gold before checking/deducting new cost
       refundPendingTraining(sim, v);
       const reqIron = targetDef.ironCost || 0;
-      const reqGold = targetDef.goldCost || 0;
+      const reqGold = getUnitTrainGoldCost(sim, v.ownerSlot, cfg.unitType);
       if (player.resources.iron < reqIron) {
         return { ok: false, reason: tr('err_need_iron', { n: reqIron }) };
       }
@@ -5616,6 +5626,7 @@ window.AOE_GAME_SIM = (function () {
     isSiegeAttacker,
     getBaseVillagerSpawnTime,
     getUnitTrainTime,
+    getUnitTrainGoldCost,
     SIEGE_ATTACKER_TIME_MULT,
     getPlayerMaxPopCap,
     getUnitIronUpkeep,
