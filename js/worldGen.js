@@ -902,15 +902,15 @@ window.AOE_WORLD_GEN = (function () {
     // Safe courtyard berries on west/east edges inside walls (away from bases & towers)
     stampBushCluster(left + 3, cy, 6);
     stampBushCluster(right - 3, cy, 6);
-    // Rich tree groves just outside the fortress walls (N, W, E, SW, SE — leaving South Gate clear!)
+    // Rich tree groves right outside the South Gate flanks (easiest wood for Defenders!) + outer ring
+    stampTreeGrove(cx - 7, bottom + 4);
+    stampTreeGrove(cx + 7, bottom + 4);
     stampTreeGrove(left - 5, cy - 4);
     stampTreeGrove(left - 5, cy + 5);
     stampTreeGrove(right + 5, cy - 4);
     stampTreeGrove(right + 5, cy + 5);
     stampTreeGrove(cx - 8, top - 5);
     stampTreeGrove(cx + 8, top - 5);
-    stampTreeGrove(cx - 10, bottom + 5);
-    stampTreeGrove(cx + 10, bottom + 5);
 
     const spawns = new Array(playerCount);
     defenderIndices.forEach((pIdx, k) => {

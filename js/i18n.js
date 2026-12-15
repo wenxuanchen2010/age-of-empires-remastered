@@ -2549,9 +2549,36 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.15.0',
+        version: 'v2.15.1',
         date: '2026-12-15',
         latest: true,
+        tag: { en: 'Wall & Gate Pathfinding Fix', zh: '城墙与城门自动寻路修复', es: 'Rutas en Muros y Puertas' },
+        title: {
+          en: 'Smart Wall & Siege Gate Pathfinding — Villagers & Troops Automatically Find the Nearest Opening',
+          zh: '修复城墙卡顿问题（含攻城模式）：村民与军队自动绕墙并直奔最近城门/缺口',
+          es: 'Búsqueda Inteligente de Puertas y Muros: Aldeanos y Tropas Encuentran la Abertura Más Cercana',
+        },
+        items: {
+          en: [
+            '<strong>Early 24-Tile Wall Lookahead &amp; Horizon-Clamped Fine A*</strong>: Villagers, Miners, and Troops now detect friendly, allied, and enemy walls up to <code>24</code> tiles ahead (instead of bumping into them first) and use horizon-clamped fine A* (<code>6,500</code> expansion budget, wider <code>0.34</code> corner clearance) to route straight through the nearest Gate or wall opening.',
+            '<strong>Fixed Long-Range Wall-Override Bug</strong>: Prevented the coarse 4×4 mountain router from ever overriding a wall-aware path when exiting or storming a walled Siege citadel across the map.',
+            '<strong>Wall-Aware Resource Picking</strong>: Villagers chopping wood or gathering berries now prefer resources reachable through open paths/gates rather than behind solid wall lines, and Siege Defenders get extra starter tree groves flanking the South Gate.',
+          ],
+          zh: [
+            '<strong>24 格超前识墙 + 分段精细 A* 自动找门</strong>：村民、矿工与全体军队提前 <code>24</code> 格感知己方、盟友与敌方城墙（不再先撞墙再掉头），通过分段精细 A*（<code>6,500</code> 步预算、<code>0.34</code> 拐角安全间距）直接绕向最近城门或城墙缺口。',
+            '<strong>修复远距离穿透城墙 Bug</strong>：禁止 4×4 粗网格山脉寻路覆盖含城墙路径，彻底消除攻城模式进出城池长途行军时的撞墙死循环。',
+            '<strong>智能绕墙选树</strong>：村民砍树与采果优先选择无需长距离绕墙的资源点，同时在攻城模式南门两侧增设树林方便守城方开局伐木。',
+          ],
+          es: [
+            '<strong>Detección Anticipada de Muros (24 Casillas) y A* con Horizonte</strong>: Aldeanos, mineros y tropas detectan muros propios, aliados o enemigos con antelación y trazan ruta directa hacia la puerta o abertura más cercana.',
+            '<strong>Corrección de Cruce en Asedio</strong>: Se evitó que el enrutador grueso de montañas anule rutas alrededor de muros, eliminando bloqueos al entrar o salir de la ciudadela.',
+          ],
+        },
+      },
+      {
+        version: 'v2.15.0',
+        date: '2026-12-15',
+        latest: false,
         tag: { en: 'New Mode · Siege', zh: '全新模式 · 攻城模式', es: 'Nuevo Modo · Asedio' },
         title: {
           en: 'New Game Mode: Siege — Center Walled Citadel (4 Towers + Gate) vs Surrounding Attackers (-30% Train & Spawn Time)',

@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.15.1] - 2026-12-15
+### Fixed — Smart Wall & Siege Gate Pathfinding
+- **Fixed Wall-Blind Coarse Fallback & Long-Range Citadel Routing (`js/gameSim.js`)**: Prevented the coarse 4×4 mountain router from ever overriding a path when walls were touched, added 36-tile horizon clamping + `6,500` expansion budget + `0.34` corner clearance in `findWallDetourPath`, and expanded proactive wall lookahead in `moveUnitToward` to `24` tiles so villagers and troops near own/allied/enemy walls immediately route to the nearest Gate or opening instead of running into the wall.
+- **Wall-Aware Resource Picking & South Gate Groves (`js/gameSim.js`, `js/worldGen.js`)**: Updated `findNearestResource` to prefer trees/berries reachable without detouring across solid walls and placed starter tree groves flanking the Siege South Gate.
+
 ## [v2.15.0] - 2026-12-15
 ### Added — New Game Mode: Siege (Defenders vs. Attackers)
 - **Siege 2-Team Picker & Roster Toggle (`js/data.js`, `js/state.js`, `js/menu.js`, `js/multiplayer.js`, `server.py`, `css/styles.css`, `js/i18n.js`)**: Added **Siege** as the 4th Game Mode in the 2×2 Game Mode Picker (Singleplayer & 10-Player Multiplayer), with per-slot **🏰 Defender / ⚔️ Attacker** role buttons and HUD badges (`🏰` / `⚔️`).

@@ -848,7 +848,7 @@ window.AOE_GAME_SIM = (function () {
 
     if (!sim._wallTileMap) sim._wallTileMap = new Map();
     else sim._wallTileMap.clear();
-    sim._astarBudget = 16;
+    sim._astarBudget = 36;
 
     let wallCount = 0;
     let wallSum = 0;
@@ -1708,10 +1708,11 @@ window.AOE_GAME_SIM = (function () {
     const maxY = Math.min(height - 1, Math.ceil(fromY + maxRadius));
     const r2 = maxRadius * maxRadius;
 
+    const hasWalls = Boolean(sim._wallTileMap && sim._wallTileMap.size > 0);
     let bestUnclaimed = null;
-    let bestUnclaimedDist2 = Infinity;
+    let bestUnclaimedScore = Infinity;
     let bestAny = null;
-    let bestAnyDist2 = Infinity;
+    let bestAnyScore = Infinity;
 
     for (let y = minY; y <= maxY; y++) {
       const dy = y + 0.5 - fromY;
@@ -1724,12 +1725,20 @@ window.AOE_GAME_SIM = (function () {
         const d2 = dx * dx + dy2;
         if (d2 > r2) continue;
 
-        if (d2 < bestAnyDist2) {
-          bestAnyDist2 = d2;
+        let score = Math.sqrt(d2);
+        // If walls exist (e.g. Siege Citadel), prefer trees/berries reachable without detouring all the way around a wall
+        if (hasWalls && score < bestUnclaimedScore) {
+          if (!hasClearWallLOS(sim, world, fromX, fromY, x + 0.5, y + 0.5, WALL_UNIT_RADIUS)) {
+            score += 26;
+          }
+        }
+
+        if (score < bestAnyScore) {
+          bestAnyScore = score;
           bestAny = { tx: x, ty: y };
         }
-        if (!claimed.has(idx) && d2 < bestUnclaimedDist2) {
-          bestUnclaimedDist2 = d2;
+        if (!claimed.has(idx) && score < bestUnclaimedScore) {
+          bestUnclaimedScore = score;
           bestUnclaimed = { tx: x, ty: y };
         }
       }
@@ -2898,10 +2907,26 @@ window.AOE_GAME_SIM = (function () {
   function findWallDetourPath(sim, world, u, destX, destY) {
     const w = world.width;
     const h = world.height;
+    const hasWalls = Boolean(sim._wallTileMap && sim._wallTileMap.size > 0);
     const sx = Math.max(1, Math.min(w - 2, Math.floor(u.x)));
     const sy = Math.max(1, Math.min(h - 2, Math.floor(u.y)));
-    let gx = Math.max(1, Math.min(w - 2, Math.floor(destX)));
-    let gy = Math.max(1, Math.min(h - 2, Math.floor(destY)));
+
+    // When routing around walls over a long distance (e.g. exiting/entering a Siege citadel toward a far Base),
+    // clamp the local A* horizon to ~36 tiles so fine A* ALWAYS reaches the open side of the nearest gate/opening
+    // instead of exhausting expansions far away and falling back to a dead-end tile pressed against the wall!
+    const fullDist = Math.hypot(destX - u.x, destY - u.y);
+    let targetX = destX;
+    let targetY = destY;
+    let isHorizonClamped = false;
+    if (hasWalls && fullDist > 44) {
+      const ratio = 36 / fullDist;
+      targetX = Math.max(2, Math.min(w - 3, u.x + (destX - u.x) * ratio));
+      targetY = Math.max(2, Math.min(h - 3, u.y + (destY - u.y) * ratio));
+      isHorizonClamped = true;
+    }
+
+    let gx = Math.max(1, Math.min(w - 2, Math.floor(targetX)));
+    let gy = Math.max(1, Math.min(h - 2, Math.floor(targetY)));
 
     // If destination tile itself is inside a wall or mountain, aim for the nearest open tile around it
     let destWasBlocked = false;
@@ -2917,14 +2942,15 @@ window.AOE_GAME_SIM = (function () {
       let bestGx = -1;
       let bestGy = -1;
       let bestD2 = Infinity;
-      for (let rad = 1; rad <= 3 && bestGx < 0; rad++) {
+      const maxSearchRad = isHorizonClamped ? 8 : 3;
+      for (let rad = 1; rad <= maxSearchRad && bestGx < 0; rad++) {
         for (let oy = -rad; oy <= rad; oy++) {
           for (let ox = -rad; ox <= rad; ox++) {
             if (Math.abs(ox) !== rad && Math.abs(oy) !== rad) continue;
             const nx = gx + ox;
             const ny = gy + oy;
             if (isTileBlockedForPath(sim, world, nx, ny)) continue;
-            const d2 = (nx + 0.5 - u.x) ** 2 + (ny + 0.5 - u.y) ** 2;
+            const d2 = (nx + 0.5 - destX) ** 2 + (ny + 0.5 - destY) ** 2;
             if (d2 < bestD2) {
               bestD2 = d2;
               bestGx = nx;
@@ -2933,20 +2959,35 @@ window.AOE_GAME_SIM = (function () {
           }
         }
       }
-      if (bestGx < 0) return { reached: false, waypoints: [], closestEnemyWall: destEnemyWall };
-      gx = bestGx;
-      gy = bestGy;
+      if (bestGx < 0) {
+        if (isHorizonClamped) {
+          // Horizon point landed inside a massive mountain — fall back to full unclamped destination
+          isHorizonClamped = false;
+          targetX = destX;
+          targetY = destY;
+          gx = Math.max(1, Math.min(w - 2, Math.floor(destX)));
+          gy = Math.max(1, Math.min(h - 2, Math.floor(destY)));
+          if (isTileBlockedForPath(sim, world, gx, gy)) {
+            return { reached: false, sealed: false, waypoints: [], closestEnemyWall: destEnemyWall };
+          }
+        } else {
+          return { reached: false, sealed: true, waypoints: [], closestEnemyWall: destEnemyWall };
+        }
+      } else {
+        gx = bestGx;
+        gy = bestGy;
+      }
     }
 
     const startIdx = sy * w + sx;
     const goalIdx = gy * w + gx;
     if (startIdx === goalIdx) {
       return destWasBlocked
-        ? { reached: false, waypoints: [], closestEnemyWall: destEnemyWall }
-        : { reached: true, waypoints: [{ x: destX, y: destY }], closestEnemyWall: null };
+        ? { reached: false, sealed: !isHorizonClamped, waypoints: [], closestEnemyWall: destEnemyWall }
+        : { reached: true, sealed: false, waypoints: [{ x: targetX, y: targetY }], closestEnemyWall: null };
     }
 
-    const pad = 58;
+    const pad = 62;
     const minX = Math.max(1, Math.min(sx, gx) - pad);
     const maxX = Math.min(w - 2, Math.max(sx, gx) + pad);
     const minY = Math.max(1, Math.min(sy, gy) - pad);
@@ -3015,7 +3056,7 @@ window.AOE_GAME_SIM = (function () {
     let bestH = startH;
     let reached = false;
     let expanded = 0;
-    const MAX_EXPAND = 4200;
+    const MAX_EXPAND = hasWalls ? 6500 : 4200;
     let closestEnemyWall = null;
     let closestEnemyWallD2 = Infinity;
     let touchedAnyWall = false;
@@ -3083,10 +3124,9 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // Tier 2 Fallback: If fine A* hit expansion cap (or a massive multi-mountain chain exceeded the local box),
-    // compute a global 4x4 coarse-grid detour around all mountains across the map!
+    // Tier 2 Fallback: ONLY for pure-mountain detours (never override a wall-blocked route with wall-blind coarse grid!)
     const budgetLimited = !reached && expanded >= MAX_EXPAND;
-    if (!reached && (budgetLimited || (!touchedAnyWall && expanded > 60))) {
+    if (!reached && !touchedAnyWall && (budgetLimited || expanded > 60)) {
       const coarseRes = findCoarseMountainPath(sim, world, u, destX, destY);
       if (coarseRes.reached && coarseRes.waypoints.length > 0) {
         return { reached: true, sealed: false, waypoints: coarseRes.waypoints, closestEnemyWall };
@@ -3111,9 +3151,10 @@ window.AOE_GAME_SIM = (function () {
     }
     raw.reverse();
 
-    // Replace final center with exact destination if reachable and clear of both mountains and walls
+    // Replace final center with exact destination if reachable, un-clamped, and clear of both mountains and walls
     if (
       reached &&
+      !isHorizonClamped &&
       raw.length > 0 &&
       !isImpassable(world, destX, destY) &&
       !findBlockingWallAt(sim, destX, destY, WALL_UNIT_RADIUS)
@@ -3121,7 +3162,7 @@ window.AOE_GAME_SIM = (function () {
       raw[raw.length - 1] = { x: destX, y: destY };
     }
 
-    // Line-of-sight string pulling: skip redundant intermediate tiles for smooth natural movement
+    // Line-of-sight string pulling: wider 0.34 clearance keeps waypoints safely away from wall corners & gate posts!
     const smooth = [];
     let anchorX = u.x;
     let anchorY = u.y;
@@ -3130,7 +3171,7 @@ window.AOE_GAME_SIM = (function () {
       let farthest = idx;
       const limit = Math.min(raw.length - 1, idx + 14);
       for (let j = limit; j > idx; j--) {
-        if (hasClearWallLOS(sim, world, anchorX, anchorY, raw[j].x, raw[j].y, 0.28)) {
+        if (hasClearWallLOS(sim, world, anchorX, anchorY, raw[j].x, raw[j].y, 0.34)) {
           farthest = j;
           break;
         }
@@ -3177,24 +3218,44 @@ window.AOE_GAME_SIM = (function () {
       ) {
         u._wallPath.shift();
       }
-      // If final destination is now in direct unobstructed line-of-sight, drop remaining detour
+      // If final destination is now in direct unobstructed line-of-sight (with safe gate clearance), drop remaining detour
       if (
         u._wallPath.length > 0 &&
         !u._wallPathSealed &&
-        dist <= 18 &&
-        hasClearWallLOS(sim, world, u.x, u.y, destX, destY, 0.24)
+        dist <= 20 &&
+        hasClearWallLOS(sim, world, u.x, u.y, destX, destY, 0.32)
       ) {
         u._wallPath = null;
       }
     }
 
-    // If no active detour, proactively check for mountains or walls blocking the path ahead and compute A* detour!
+    // Proactively detect walls up to 24 tiles ahead (and mountains up to 3.4 tiles ahead) so units immediately head
+    // toward the nearest gate/opening instead of walking straight into a friendly/allied wall first!
+    let wallImmediatelyAhead = false;
     if (!u._wallPath || u._wallPath.length === 0) {
       const directAngle = Math.atan2(dy, dx);
-      const probeDist = Math.min(dist, 3.2);
-      const probeX = u.x + Math.cos(directAngle) * probeDist;
-      const probeY = u.y + Math.sin(directAngle) * probeDist;
-      const obstacleAhead = !hasClearWallLOS(sim, world, u.x, u.y, probeX, probeY, WALL_UNIT_RADIUS);
+      const shortProbeDist = Math.min(dist, 3.2);
+      const shortProbeX = u.x + Math.cos(directAngle) * shortProbeDist;
+      const shortProbeY = u.y + Math.sin(directAngle) * shortProbeDist;
+      let obstacleAhead = !hasClearWallLOS(sim, world, u.x, u.y, shortProbeX, shortProbeY, WALL_UNIT_RADIUS);
+      wallImmediatelyAhead = hasWalls && obstacleAhead;
+
+      if (!obstacleAhead && hasWalls && dist > 3.2) {
+        const longProbeDist = Math.min(dist, 24);
+        const longProbeX = u.x + Math.cos(directAngle) * longProbeDist;
+        const longProbeY = u.y + Math.sin(directAngle) * longProbeDist;
+        // Fast coarse scan along the segment to catch walls before running into them
+        const lSteps = Math.max(4, Math.ceil((longProbeDist - 3.0) / 0.72));
+        for (let s = 1; s <= lSteps; s++) {
+          const frac = (3.0 + ((longProbeDist - 3.0) * s) / lSteps) / longProbeDist;
+          const px = u.x + (longProbeX - u.x) * frac;
+          const py = u.y + (longProbeY - u.y) * frac;
+          if (findBlockingWallAt(sim, px, py, WALL_UNIT_RADIUS)) {
+            obstacleAhead = true;
+            break;
+          }
+        }
+      }
 
       if (obstacleAhead && (u._wallPathCooldown || 0) <= sim.elapsed && (sim._astarBudget || 0) > 0) {
         sim._astarBudget--;
@@ -3206,10 +3267,10 @@ window.AOE_GAME_SIM = (function () {
         if (pathRes.reached && pathRes.waypoints.length > 0) {
           u._wallPath = pathRes.waypoints;
           u._wallPathSealed = false;
-          u._wallPathCooldown = sim.elapsed + 0.18;
+          u._wallPathCooldown = sim.elapsed + 0.14;
         } else {
           u._wallPathSealed = Boolean(pathRes.sealed);
-          u._wallPathCooldown = sim.elapsed + 0.5;
+          u._wallPathCooldown = sim.elapsed + 0.45;
           if (pathRes.sealed && !isWorkerType(u.type) && pathRes.closestEnemyWall) {
             // Sealed by enemy wall: if we have a partial approach path, march to it, else breach immediately
             if (pathRes.waypoints.length > 0) {
@@ -3220,8 +3281,8 @@ window.AOE_GAME_SIM = (function () {
             }
           } else if (pathRes.waypoints.length > 0) {
             u._wallPath = pathRes.waypoints;
-          } else if (u._wallPathSealed && isWorkerType(u.type) && u.state === 'moving') {
-            // Worker commanded into a completely enclosed area: stop cleanly at perimeter
+          } else if (u._wallPathSealed && u.state === 'moving') {
+            // Completely walled-off friendly/allied enclosure with zero openings: stop cleanly instead of grinding
             u._wallPath = null;
             return true;
           }
@@ -3232,8 +3293,11 @@ window.AOE_GAME_SIM = (function () {
     if (u._wallPath && u._wallPath.length > 0) {
       targetX = u._wallPath[0].x;
       targetY = u._wallPath[0].y;
-    } else if (u._wallPathSealed && u.state === 'moving' && isWorkerType(u.type)) {
+    } else if (u._wallPathSealed && u.state === 'moving') {
       return true;
+    } else if (wallImmediatelyAhead && (u._wallPathCooldown || 0) <= sim.elapsed) {
+      // Waiting 1 frame for A* budget while right in front of a wall: hold position instead of sliding into wall
+      return false;
     }
 
     const tdx = targetX - u.x;
