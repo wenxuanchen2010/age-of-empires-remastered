@@ -630,24 +630,51 @@ window.AOE_AI = (function () {
       }
     }
 
-    // 3b. Resume abandoned construction sites & repair damaged Bases / Towers (King proactively repairs up to 2 at < 90% HP)
+    // 3b. Resume abandoned construction sites & repair damaged Bases / Towers / Siege Castle Walls
     const allOwned = SIM.getOwnedBuildings(sim, slot);
-    const repairThreshold = isKing ? 0.9 : 0.75;
+    const repairThreshold = isKing ? 0.9 : isSiegeDef ? 0.85 : 0.75;
     const maxRepairs = isKing ? 2 : 1;
     let repairsSent = 0;
     for (const b of allOwned) {
       if (repairsSent >= maxRepairs) break;
       const needsResume = b.underConstruction && !b.builderUnitId;
+      const isSiegeWall = isSiegeDef && b.type === 'wall' && SIM.isSiegeCastleWallTile && SIM.isSiegeCastleWallTile(sim, b.x, b.y);
       const needsRepair =
         !b.underConstruction &&
         !b.relocating &&
         !b.repairerUnitId &&
         b.hp < b.maxHp * repairThreshold &&
-        (b.type === 'base' || b.type === 'archer_tower');
+        (b.type === 'base' || b.type === 'archer_tower' || isSiegeWall);
       if (needsResume || needsRepair) {
         if (SIM.commandRepairBuilding(sim, slot, b.id).ok) {
           repairsSent++;
         }
+      }
+    }
+
+    // 3c. Siege Defenders automatically rebuild destroyed 1000-HP Castle Wall breaches (0.5s, 5W · 5I, no villager needed!)
+    if (isSiegeDef && sim.world && sim.world.siegeFortress && player.resources.wood >= 5 && player.resources.iron >= 5) {
+      const f = sim.world.siegeFortress;
+      const wMap = sim._wallTileMap;
+      const wWidth = sim.world.width;
+      let rebuilt = 0;
+      const tryRebuildWallTile = (tx, ty) => {
+        if (rebuilt >= 2 || player.resources.wood < 5 || player.resources.iron < 5) return;
+        if (wMap && wMap.has(ty * wWidth + tx)) return;
+        const res = SIM.placeBuilding(sim, slot, 'wall', tx + 0.5, ty + 0.5);
+        if (res.ok) {
+          rebuilt++;
+          worldDirty = true;
+          hudDirty = true;
+        }
+      };
+      for (let tx = f.left; tx <= f.right && rebuilt < 2; tx++) {
+        tryRebuildWallTile(tx, f.top);
+        if (tx < f.gateStart || tx > f.gateEnd) tryRebuildWallTile(tx, f.bottom);
+      }
+      for (let ty = f.top + 1; ty <= f.bottom - 1 && rebuilt < 2; ty++) {
+        tryRebuildWallTile(f.left, ty);
+        tryRebuildWallTile(f.right, ty);
       }
     }
 

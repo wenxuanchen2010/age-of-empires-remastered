@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.15.3] - 2026-12-15
+### Enhanced — Siege Mode Citadel Fortifications & Castle Aura
+- **1000-HP Starting Siege Castle Walls + Fast Repair & Replacement (`js/gameSim.js`, `js/renderWorld.js`, `js/mapView.js`, `js/aiController.js`)**: All starting Siege wall tiles now start with **1,000 HP**; repairing them is **6× faster** (`+60 HP/s`), and replacing any destroyed wall on an original castle wall spot builds in **0.5s** (2× faster) with a full **1,000 HP** (with subtle dashed blueprint markers on breached tiles and automatic Defender AI repair/replacement).
+- **+50% Defender Troop HP Inside the Starting Castle (`js/gameSim.js`, `js/mapView.js`)**: Defending players' and AI's military troops receive **+50% Max HP** (`1.5×`, proportional HP scaling on entry/exit) while inside the starting castle area, synced in Multiplayer (`scb`) and badged `🏰 Castle (+50% HP)` in the troop popup.
+- **Out-of-Combat Castle Regeneration (`js/gameSim.js`)**: All Defending troops, villagers, miners, and completed buildings inside the starting castle area slowly recover HP (`+2.5 HP/s` units, `+6 HP/s` buildings) once out of combat for `4.0s`.
+
 ## [v2.15.2] - 2026-12-15
 ### Added — Mongolia 0-Gold Cavalry Perk
 - **No Gold Required for Mongolian Cavalry (`js/gameSim.js`, `js/aiController.js`, `js/mapView.js`, `js/data.js`, `js/i18n.js`)**: Added `SIM.getUnitTrainGoldCost(sim, slot, unitType)` returning `0` for Mongolian Cavalry (both Villager training and direct Horse Field training, plus AI Mongolia), while keeping 20 Gold for other civilizations. Updated popups, Horse Field summary, Main Menu perk text, and Rules & Perks Codex across EN / 中文 / ES.

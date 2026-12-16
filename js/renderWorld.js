@@ -1016,8 +1016,49 @@ window.AOE_RENDER_WORLD = (function () {
     }
 
     // -----------------------------------------------------------------------
-    // PASS 3: BUILDING PLACEMENT & RELOCATE GHOST PREVIEW (ON GROUND PLANE)
+    // PASS 3: SIEGE CASTLE AURA, BUILDING PLACEMENT & RELOCATE GHOST PREVIEW
     // -----------------------------------------------------------------------
+    // Subtle Siege Citadel zone border + faint repair/replace blueprints on destroyed starting Castle Wall tiles
+    if (sim.gameMode === 'siege' && world.siegeFortress) {
+      const f = world.siegeFortress;
+      const fx = originX + f.left * tilePx;
+      const fy = originY + f.top * tilePx;
+      const fw = (f.right - f.left + 1) * tilePx;
+      const fh = (f.bottom - f.top + 1) * tilePx;
+      ctx.save();
+      ctx.fillStyle = 'rgba(99, 179, 237, 0.045)';
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.strokeStyle = 'rgba(144, 205, 244, 0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.strokeRect(fx + 2, fy + 2, fw - 4, fh - 4);
+      // Show faint dashed rebuild guides on any destroyed starting Castle Wall tile for Defenders
+      if (SIM.isSiegeDefender && SIM.isSiegeDefender(sim, mySlot)) {
+        const wMap = sim._wallTileMap;
+        ctx.strokeStyle = 'rgba(144, 205, 244, 0.55)';
+        ctx.fillStyle = 'rgba(99, 179, 237, 0.14)';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
+        const drawGhostSlot = (tx, ty) => {
+          if (wMap && wMap.has(ty * width + tx)) return;
+          const sx = originX + tx * tilePx;
+          const sy = originY + ty * tilePx;
+          if (sx + tilePx < 0 || sx > viewW || sy + tilePx < 0 || sy > viewH) return;
+          ctx.fillRect(sx + 1, sy + 1, tilePx - 2, tilePx - 2);
+          ctx.strokeRect(sx + 1, sy + 1, tilePx - 2, tilePx - 2);
+        };
+        for (let tx = f.left; tx <= f.right; tx++) {
+          drawGhostSlot(tx, f.top);
+          if (tx < f.gateStart || tx > f.gateEnd) drawGhostSlot(tx, f.bottom);
+        }
+        for (let ty = f.top + 1; ty <= f.bottom - 1; ty++) {
+          drawGhostSlot(f.left, ty);
+          drawGhostSlot(f.right, ty);
+        }
+      }
+      ctx.restore();
+    }
+
     // Draw dashed relocate vectors for any player buildings currently being moved
     for (let i = 0; i < sim.buildings.length; i++) {
       const b = sim.buildings[i];

@@ -43,6 +43,13 @@ window.AOE_GAME_SIM = (function () {
   const REVOLUTION_BOSS_START_HUTS = 5;
   const REVOLUTION_BOSS_START_VILLAGERS = 20;
   const SIEGE_ATTACKER_TIME_MULT = 0.7; // 30% time reduction for Siege Attackers (troop training & villager spawning)
+  const SIEGE_CASTLE_WALL_HP = 1000;
+  const SIEGE_CASTLE_WALL_REBUILD_TIME = 0.5; // 2x faster replacement on starting castle wall tiles
+  const SIEGE_CASTLE_WALL_REPAIR_HP_PER_SEC = 60.0; // 6x faster repair on starting castle wall tiles
+  const SIEGE_CASTLE_TROOP_HP_MULT = 1.5; // +50% HP for defending troops inside starting castle area
+  const SIEGE_REGEN_COMBAT_DELAY = 4.0; // seconds out of combat before castle regen kicks in
+  const SIEGE_UNIT_REGEN_PER_SEC = 2.5;
+  const SIEGE_BUILDING_REGEN_PER_SEC = 6.0;
   const EGYPT_UNDEAD_DURATION = 2.0;
   const PRIEST_CONVERSION_WINDOW = 30.0;
   const SPARTAN_PHALANX_THRESHOLD = 8;
@@ -431,7 +438,7 @@ window.AOE_GAME_SIM = (function () {
           });
         }
 
-        // 2. Place completed 1-tile Stone Wall perimeter box, leaving the southern Gate (gateStart..gateEnd) open
+        // 2. Place completed 1-tile Stone Wall perimeter box (1000 HP Castle Walls!), leaving southern Gate open
         if (wallDef) {
           const addWallTile = (tx, ty, idxNum) => {
             const wx = tx + 0.5;
@@ -444,8 +451,9 @@ window.AOE_GAME_SIM = (function () {
               x: wx,
               y: wy,
               radius: wallDef.radius,
-              hp: wallDef.maxHp,
-              maxHp: wallDef.maxHp,
+              hp: SIEGE_CASTLE_WALL_HP,
+              maxHp: SIEGE_CASTLE_WALL_HP,
+              isSiegeCastleWall: true,
             });
           };
           let wIdx = 0;
@@ -767,6 +775,30 @@ window.AOE_GAME_SIM = (function () {
       return 0;
     }
     return def.goldCost || 0;
+  }
+
+  function isSiegeCastleWallTile(sim, x, y) {
+    if (!sim || sim.gameMode !== 'siege' || !sim.world || !sim.world.siegeFortress) return false;
+    const f = sim.world.siegeFortress;
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    if (ty === f.top && tx >= f.left && tx <= f.right) return true;
+    if (ty === f.bottom && tx >= f.left && tx <= f.right && (tx < f.gateStart || tx > f.gateEnd)) return true;
+    if ((tx === f.left || tx === f.right) && ty > f.top && ty < f.bottom) return true;
+    return false;
+  }
+
+  function isInsideSiegeCastle(sim, x, y) {
+    if (!sim || sim.gameMode !== 'siege' || !sim.world || !sim.world.siegeFortress) return false;
+    const f = sim.world.siegeFortress;
+    return x >= f.left && x <= f.right + 1 && y >= f.top && y <= f.bottom + 1;
+  }
+
+  function getBuildingRepairRate(sim, b) {
+    if (b && b.type === 'wall' && isSiegeCastleWallTile(sim, b.x, b.y)) {
+      return SIEGE_CASTLE_WALL_REPAIR_HP_PER_SEC;
+    }
+    return BUILDING_REPAIR_HP_PER_SEC;
   }
 
   function getPlayerMaxPopCap(sim, slot) {
@@ -1391,10 +1423,15 @@ window.AOE_GAME_SIM = (function () {
     // Clear trees/bushes only under the exact building footprint
     clearBuildingFootprint(sim, wx, wy, def.radius);
 
+    const isCastleWallSpot =
+      def.id === 'wall' && isSiegeDefender(sim, slot) && isSiegeCastleWallTile(sim, wx, wy);
+    const effectiveMaxHp = isCastleWallSpot ? SIEGE_CASTLE_WALL_HP : def.maxHp;
     const startHp = noVillager
-      ? Math.max(20, Math.round(def.maxHp * 0.2))
-      : Math.max(20, Math.round(def.maxHp * 0.15));
-    const baseBuildDur = def.buildDuration || (noVillager ? WALL_CONSTRUCTION_TIME : BUILDING_CONSTRUCTION_TIME);
+      ? Math.max(20, Math.round(effectiveMaxHp * (isCastleWallSpot ? 0.25 : 0.2)))
+      : Math.max(20, Math.round(effectiveMaxHp * 0.15));
+    const baseBuildDur = isCastleWallSpot
+      ? SIEGE_CASTLE_WALL_REBUILD_TIME
+      : def.buildDuration || (noVillager ? WALL_CONSTRUCTION_TIME : BUILDING_CONSTRUCTION_TIME);
     const buildDur = isRevolutionBoss(sim, slot) ? REVOLUTION_BOSS_BUILD_TIME : baseBuildDur;
     const building = {
       id: `b${sim.nextBuildingId++}`,
@@ -1404,8 +1441,9 @@ window.AOE_GAME_SIM = (function () {
       y: wy,
       radius: def.radius,
       hp: startHp,
-      maxHp: def.maxHp,
-      targetHp: def.maxHp,
+      maxHp: effectiveMaxHp,
+      targetHp: effectiveMaxHp,
+      isSiegeCastleWall: isCastleWallSpot,
       spawnQueue: 0,
       spawnTimer: 0,
       attackCooldownTimer: 0,
@@ -3414,6 +3452,8 @@ window.AOE_GAME_SIM = (function () {
     const totalDmg = baseDamage + bonus;
     const applied = Math.min(Math.max(0, targetUnit.hp), totalDmg);
     targetUnit.hp -= totalDmg;
+    targetUnit._lastCombatTime = sim.elapsed;
+    if (attacker) attacker._lastCombatTime = sim.elapsed;
     if (atkSlot) {
       targetUnit._lastAttackerSlot = atkSlot;
       recordStat(sim, atkSlot, 'damageDealt', applied);
@@ -3454,6 +3494,7 @@ window.AOE_GAME_SIM = (function () {
   function applyDamageToBuilding(sim, targetBuilding, damage, attackerSlot) {
     const applied = Math.min(Math.max(0, targetBuilding.hp), damage);
     targetBuilding.hp -= damage;
+    targetBuilding._lastCombatTime = sim.elapsed;
     if (attackerSlot) {
       targetBuilding._lastAttackerSlot = attackerSlot;
       recordStat(sim, attackerSlot, 'damageDealt', applied);
@@ -3581,12 +3622,79 @@ window.AOE_GAME_SIM = (function () {
         (counts[u.ownerSlot] || 0) >= SPARTAN_PHALANX_THRESHOLD;
       if (qualifies && !u.phalanxActive) {
         u.phalanxActive = true;
-        u.maxHp = baseSpartanHp + SPARTAN_PHALANX_HP_BONUS;
-        u.hp = Math.min(u.maxHp, u.hp + SPARTAN_PHALANX_HP_BONUS);
+        const mult = u.siegeCastleBuff ? SIEGE_CASTLE_TROOP_HP_MULT : 1;
+        const delta = Math.round(SPARTAN_PHALANX_HP_BONUS * mult);
+        u.maxHp = Math.round((baseSpartanHp + SPARTAN_PHALANX_HP_BONUS) * mult);
+        u.hp = Math.min(u.maxHp, u.hp + delta);
       } else if (!qualifies && u.phalanxActive) {
         u.phalanxActive = false;
-        u.maxHp = baseSpartanHp;
+        const mult = u.siegeCastleBuff ? SIEGE_CASTLE_TROOP_HP_MULT : 1;
+        u.maxHp = Math.round(baseSpartanHp * mult);
         u.hp = Math.min(u.maxHp, u.hp);
+      }
+    }
+  }
+
+  /**
+   * Siege Mode Castle Area Effects:
+   * 1. Defending troops inside the starting walled castle area receive +50% Max HP (proportional scaling).
+   * 2. All Defending troops, villagers/miners, and completed buildings inside the starting castle area
+   *    slowly recover HP when out of combat (>= 4s since taking/dealing damage or attacking).
+   */
+  function syncSiegeCastleEffects(sim, dt) {
+    if (!sim || sim.gameMode !== 'siege' || !sim.world || !sim.world.siegeFortress) return;
+    const now = sim.elapsed || 0;
+
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
+      if (u.hp <= 0) continue;
+      const isDef = isSiegeDefender(sim, u.ownerSlot);
+      const inCastle = isDef && isInsideSiegeCastle(sim, u.x, u.y);
+
+      if (!isWorkerType(u.type)) {
+        const def = UNIT_TYPES[u.type];
+        const baseMax =
+          (def ? def.maxHp : u.maxHp) +
+          getRevolutionTroopHpBonus(sim, u.ownerSlot, u.type) +
+          (u.phalanxActive ? SPARTAN_PHALANX_HP_BONUS : 0);
+        const wantBuff = inCastle;
+        const desiredMax = wantBuff ? Math.round(baseMax * SIEGE_CASTLE_TROOP_HP_MULT) : baseMax;
+        if (Boolean(u.siegeCastleBuff) !== wantBuff || u.maxHp !== desiredMax) {
+          const prevMax = Math.max(1, u.maxHp || baseMax);
+          u.maxHp = desiredMax;
+          u.siegeCastleBuff = wantBuff;
+          if (!u.undead) {
+            u.hp = Math.max(1, Math.min(desiredMax, u.hp * (desiredMax / prevMax)));
+          }
+        }
+      } else if (u.siegeCastleBuff) {
+        u.siegeCastleBuff = false;
+      }
+
+      // Slow out-of-combat HP recovery for all Defending troops, villagers & miners inside the castle
+      if (
+        dt > 0 &&
+        inCastle &&
+        !u.undead &&
+        u.hp < u.maxHp &&
+        u.state !== 'attacking' &&
+        now - (typeof u._lastCombatTime === 'number' ? u._lastCombatTime : -999) >= SIEGE_REGEN_COMBAT_DELAY
+      ) {
+        u.hp = Math.min(u.maxHp, u.hp + SIEGE_UNIT_REGEN_PER_SEC * dt);
+      }
+    }
+
+    // Slow out-of-combat HP recovery for all Defending buildings (Bases, Towers, Siege Walls, etc.) inside the castle
+    if (dt > 0) {
+      for (let i = 0; i < sim.buildings.length; i++) {
+        const b = sim.buildings[i];
+        if (b.hp <= 0 || b.hp >= b.maxHp || b.underConstruction || b.relocating) continue;
+        if (!isSiegeDefender(sim, b.ownerSlot)) continue;
+        if (!isInsideSiegeCastle(sim, b.x, b.y)) continue;
+        if (now - (typeof b._lastCombatTime === 'number' ? b._lastCombatTime : -999) < SIEGE_REGEN_COMBAT_DELAY) {
+          continue;
+        }
+        b.hp = Math.min(b.maxHp, b.hp + SIEGE_BUILDING_REGEN_PER_SEC * dt);
       }
     }
   }
@@ -4067,6 +4175,7 @@ window.AOE_GAME_SIM = (function () {
           const target = findNearestEnemyTarget(sim, b.ownerSlot, b.x, b.y, effRange);
           if (target) {
             b.attackCooldownTimer = def.attackCooldown;
+            b._lastCombatTime = sim.elapsed;
             const destX = target.target.x;
             const destY = target.target.y;
             b.facing = destX >= b.x ? 1 : -1;
@@ -4255,9 +4364,10 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // 6. Cleanup dead units & destroyed buildings + sync Greece Spartan 8+ Phalanx HP
+    // 6. Cleanup dead units & destroyed buildings + sync Greece Spartan 8+ Phalanx HP & Siege Castle aura/regen
     const cleaned = cleanupDestroyedEntities(sim);
     syncSpartanPhalanxBonuses(sim);
+    syncSiegeCastleEffects(sim, clampedDt);
     if (cleaned.hudDirty) {
       hudDirty = true;
       pruneSquads(sim);
@@ -4385,7 +4495,7 @@ window.AOE_GAME_SIM = (function () {
         resumeVillagerPrevTask(sim, v);
         return { worldDirty, hudDirty };
       }
-      b.hp = Math.min(b.maxHp, b.hp + BUILDING_REPAIR_HP_PER_SEC * dt);
+      b.hp = Math.min(b.maxHp, b.hp + getBuildingRepairRate(sim, b) * dt);
       v.workTimer = (v.workTimer || 0) + dt;
       v.facing = b.x >= v.x ? 1 : -1;
       if (v.workTimer >= 0.85) {
@@ -4940,6 +5050,7 @@ window.AOE_GAME_SIM = (function () {
         if (u.attackCooldownTimer <= 0) {
           u.attackCooldownTimer = def.attackCooldown;
           u.attackAnimTimer = 0.34;
+          u._lastCombatTime = sim.elapsed;
 
           if (u.type === 'archer' || u.type === 'priest') {
             sim.projectiles.push({
@@ -5367,6 +5478,7 @@ window.AOE_GAME_SIM = (function () {
           o.ut = r2(u.undeadTimer);
         }
         if (u.phalanxActive) o.ph = 1;
+        if (u.siegeCastleBuff) o.scb = 1;
         if (u.moveMode && u.moveMode !== 'go') o.mm = u.moveMode;
         return o;
       }),
@@ -5554,6 +5666,7 @@ window.AOE_GAME_SIM = (function () {
           undead: Boolean(us.un),
           undeadTimer: us.ut || 0,
           phalanxActive: Boolean(us.ph),
+          siegeCastleBuff: Boolean(us.scb),
           moveMode: us.mm || 'go',
         };
         if (arePlayersAllied(sim, uObj.ownerSlot, localSlot)) {
@@ -5627,7 +5740,14 @@ window.AOE_GAME_SIM = (function () {
     getBaseVillagerSpawnTime,
     getUnitTrainTime,
     getUnitTrainGoldCost,
+    isSiegeCastleWallTile,
+    isInsideSiegeCastle,
+    getBuildingRepairRate,
     SIEGE_ATTACKER_TIME_MULT,
+    SIEGE_CASTLE_WALL_HP,
+    SIEGE_CASTLE_WALL_REBUILD_TIME,
+    SIEGE_CASTLE_WALL_REPAIR_HP_PER_SEC,
+    SIEGE_CASTLE_TROOP_HP_MULT,
     getPlayerMaxPopCap,
     getUnitIronUpkeep,
     getUnitSpeed,

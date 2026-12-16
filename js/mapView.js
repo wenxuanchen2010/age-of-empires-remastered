@@ -2995,6 +2995,7 @@ window.AOE_MAP_VIEW = (function () {
         btnBpopRepair.classList.toggle('hidden', !showRepair);
         const labelSpan = btnBpopRepair.querySelector('span');
         const smallEl = btnBpopRepair.querySelector('small');
+        const repairRate = SIM.getBuildingRepairRate ? SIM.getBuildingRepairRate(sim, b) : 10;
         if (canResume) {
           if (labelSpan) labelSpan.textContent = t('resume_build');
           if (smallEl) smallEl.textContent = t('send_villager');
@@ -3005,11 +3006,11 @@ window.AOE_MAP_VIEW = (function () {
           btnBpopRepair.disabled = true;
         } else if (isRepairing) {
           if (labelSpan) labelSpan.textContent = t('repair_building');
-          if (smallEl) smallEl.textContent = t('bpop_repairing_tag');
+          if (smallEl) smallEl.textContent = `+${repairRate} HP/s`;
           btnBpopRepair.disabled = true;
         } else if (needsRepair) {
           if (labelSpan) labelSpan.textContent = t('repair_building');
-          if (smallEl) smallEl.textContent = '+10 HP/s';
+          if (smallEl) smallEl.textContent = `+${repairRate} HP/s`;
           btnBpopRepair.disabled = false;
         } else {
           if (labelSpan) labelSpan.textContent = t('repair_building');
@@ -3083,9 +3084,10 @@ window.AOE_MAP_VIEW = (function () {
     elTpopRange.textContent = t('tiles_unit', { n: effRange.toFixed(1) });
     elTpopPop.textContent = String(def.popCost);
     const phalanxNote = u.phalanxActive ? t('phalanx_badge') : '';
+    const castleBuffNote = u.siegeCastleBuff ? t('siege_castle_hp_badge') : '';
     const cNote = I18N ? I18N.unitCounterNote(u.type) : def.counterNote;
     const counterText = cNote ? ` · ${cNote}` : '';
-    elTpopStats.textContent = `${SIM.getUnitStatusText(u, sim)}${phalanxNote}${counterText}`;
+    elTpopStats.textContent = `${SIM.getUnitStatusText(u, sim)}${phalanxNote}${castleBuffNote}${counterText}`;
 
     elTpopActions.classList.toggle('hidden', !isOwn);
     elTpopHint.textContent = isOwn

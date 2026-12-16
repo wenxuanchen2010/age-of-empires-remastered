@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.15.2';
+  const APP_VERSION = 'v2.15.3';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -46,7 +46,7 @@ window.AOE_DATA = (function () {
     {
       id: 'siege',
       label: 'Siege',
-      desc: 'Defenders (Center Citadel · 4 Towers · Walled Box + Gate) vs Attackers (-30% Train & Spawn Time)',
+      desc: 'Defenders (1000 HP Castle Walls · 4 Towers · +50% Troop HP & Regen inside) vs Attackers (-30% Train/Spawn)',
     },
   ];
 

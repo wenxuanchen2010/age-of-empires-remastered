@@ -337,6 +337,7 @@ window.AOE_I18N = (function () {
       troop_hint_other: '{upkeep} Iron/min upkeep · Click off to close',
       tiles_unit: '{n} tiles',
       phalanx_badge: ' · Phalanx (+50 HP)',
+      siege_castle_hp_badge: ' · 🏰 Castle (+50% HP)',
 
       // Unit Status Texts
       st_mummy: 'Undead Mummy ({sec}s)',
@@ -788,6 +789,7 @@ window.AOE_I18N = (function () {
       troop_hint_other: '维护费 {upkeep} 铁/分钟 · 点击空地关闭',
       tiles_unit: '{n} 格',
       phalanx_badge: ' · 斯巴达方阵（+50 生命）',
+      siege_castle_hp_badge: ' · 🏰 城池守护（+50% 生命）',
 
       st_mummy: '亡灵木乃伊（{sec}秒）',
       st_combat: '正在交战',
@@ -1236,6 +1238,7 @@ window.AOE_I18N = (function () {
       troop_hint_other: '{upkeep} Hierro/min · Clic fuera para cerrar',
       tiles_unit: '{n} casillas',
       phalanx_badge: ' · Falange (+50 Salud)',
+      siege_castle_hp_badge: ' · 🏰 Castillo (+50% HP)',
 
       st_mummy: 'Momia No-Muerta ({sec}s)',
       st_combat: 'En Combate',
@@ -1498,36 +1501,36 @@ window.AOE_I18N = (function () {
       siege: {
         en: {
           label: 'Siege',
-          desc: 'Defenders (Center Citadel · 4 Towers · Walls + Gate) vs Attackers (-30% Train & Spawn Time)',
+          desc: 'Defenders (1000 HP Castle Walls · 4 Towers · +50% Troop HP & Regen) vs Attackers (-30% Train/Spawn)',
           tag: 'Citadel Assault',
-          summary: 'Defenders fortify the center inside a walled box with an open Gate and 4 prebuilt Archer Towers. Attackers surround the map with 30% faster troop training and villager spawning. Destroy every enemy Base to win!',
+          summary: 'Defenders fortify the center inside 1000-HP Castle Walls (fast 0.5s rebuild / 60 HP/s repair) with 4 Archer Towers, +50% Troop HP & out-of-combat HP recovery inside. Attackers surround the map with -30% train & spawn time!',
           specs: [
-            '🏰 Defenders: <strong>Center Bases + Wall Box &amp; Gate</strong>',
-            '🗼 Prebuilt: <strong>4 Archer Towers</strong>',
+            '🏰 Castle Walls: <strong>1000 HP · Fast Rebuild &amp; Repair</strong>',
+            '🛡️ Inside Castle: <strong>+50% Troop HP · Out-of-Combat Regen</strong>',
             '⚔️ Attackers: <strong>-30% Train &amp; Villager Time</strong>',
             '🏆 Victory: <strong>Destroy All Opposing Bases</strong>',
           ],
         },
         zh: {
           label: '攻城模式',
-          desc: '守城方（居中城池 · 4 箭塔 · 围墙+城门）vs 攻城方（造兵与产村民耗时 -30%）',
+          desc: '守城方（1000 血城墙 · 4 箭塔 · 城内士兵 +50% 血且脱战回血）vs 攻城方（造兵/村民 -30% 耗时）',
           tag: '攻防要塞战',
-          summary: '守城方所有基地聚集在地图中央，开局自带方形围墙、城门缺口与 4 座已建成箭塔；攻城方分布在地图四周并享有 30% 造兵与产村民时间缩减。摧毁敌方全部基地即获胜！',
+          summary: '守城方基地居中并拥有 1000 生命城墙（原位快速 0.5 秒补建与 60 HP/秒修理）、4 座箭塔，城内守军额外 +50% 生命且脱战缓回血；攻城方外围合围并享 30% 造兵与产村民加速！',
           specs: [
-            '🏰 守城方：<strong>居中基地 + 围墙与城门</strong>',
-            '🗼 开局自带：<strong>4 座已建成箭塔</strong>',
+            '🏰 初始城墙：<strong>1000 生命 · 快速补建与修理</strong>',
+            '🛡️ 城池光环：<strong>守军 +50% 血 · 脱战缓慢回血</strong>',
             '⚔️ 攻城方：<strong>造兵与产村民耗时 -30%</strong>',
             '🏆 胜利条件：<strong>摧毁对方全部基地</strong>',
           ],
         },
         es: {
           label: 'Asedio',
-          desc: 'Defensores (Ciudadela Central · 4 Torres · Muros + Puerta) vs Atacantes (-30% Entrenamiento)',
+          desc: 'Defensores (Muros 1000 HP · 4 Torres · +50% HP y Regen) vs Atacantes (-30% Entrenamiento)',
           tag: 'Asalto a Ciudadela',
-          summary: 'Los Defensores agrupan sus bases en el centro tras muros con una Puerta abierta y 4 Torres de Arqueros preconstruidas. Los Atacantes rodean el mapa con 30% menos tiempo de entrenamiento y aldeanos.',
+          summary: 'Defensores en el centro con Muros de 1000 HP (reconstrucción 0.5s y reparación 60 HP/s), 4 Torres, +50% HP para tropas y regeneración fuera de combate dentro del castillo. ¡Atacantes con -30% de tiempo!',
           specs: [
-            '🏰 Defensores: <strong>Bases en el Centro + Muros y Puerta</strong>',
-            '🗼 Preconstruido: <strong>4 Torres de Arqueros</strong>',
+            '🏰 Muros del Castillo: <strong>1000 HP · Reparación/Reemplazo Rápido</strong>',
+            '🛡️ En el Castillo: <strong>+50% HP Tropas · Regen Fuera de Combate</strong>',
             '⚔️ Atacantes: <strong>-30% Tiempo de Tropas y Aldeanos</strong>',
             '🏆 Victoria: <strong>Destruir Todas las Bases Rivales</strong>',
           ],
@@ -2549,9 +2552,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.15.2',
+        version: 'v2.15.3',
         date: '2026-12-15',
         latest: true,
+        tag: { en: 'Siege Citadel Fortification', zh: '攻城要塞全面强化', es: 'Fortificación de Asedio' },
+        title: {
+          en: 'Siege Mode Upgrade — 1000-HP Castle Walls (Fast Repair/Rebuild), +50% Defender Troop HP & Out-of-Combat Castle Regeneration',
+          zh: '攻城模式强化：初始 1000 血城墙（原位快速修补）、城内守军 +50% 生命与脱战缓慢回血',
+          es: 'Mejora de Asedio: Muros de 1000 HP (Reparación/Reemplazo Rápido), +50% HP Defensor y Regeneración en el Castillo',
+        },
+        items: {
+          en: [
+            '<strong>1000-HP Siege Castle Walls &amp; Fast Repair / Replacement</strong>: All starting Siege Citadel walls now have <strong>1,000 HP</strong>. Repairing any starting wall tile is <strong>6× faster</strong> (<code>+60 HP/s</code> vs <code>+10 HP/s</code>), and replacing a destroyed wall on any original castle wall tile builds <strong>2× faster</strong> (<code>0.5s</code>) with a full <strong>1,000 HP</strong> (highlighted with subtle rebuild blueprints; Defender AI also repairs &amp; rebuilds breaches).',
+            '<strong>+50% Defender Troop HP Inside the Castle</strong>: All Defending players&apos; and AI&apos;s military troops receive <strong>+50% Max HP</strong> while inside the starting walled castle area (with clean proportional scaling when entering/leaving and a <code>🏰 Castle (+50% HP)</code> badge).',
+            '<strong>Out-of-Combat Castle HP Recovery</strong>: All Defending troops, villagers, miners, and buildings inside the starting castle area slowly recover HP (<code>+2.5 HP/s</code> units, <code>+6 HP/s</code> buildings) once out of combat for <code>4s</code>.',
+          ],
+          zh: [
+            '<strong>1000 血量攻城城墙 &amp; 原位快速修补</strong>：攻城模式初始城墙提升至 <strong>1,000 生命值</strong>；修理原位城墙速度提升至 <strong>6 倍</strong>（<code>+60 HP/秒</code>），城墙被毁后在原位补建仅需 <strong>0.5 秒</strong>且同样拥有 <strong>1,000 生命值</strong>（空缺位置显示淡蓝补建虚线框，守城 AI 也会自动修补）。',
+            '<strong>城内守军 +50% 生命值加成</strong>：守城玩家与 AI 的所有军事部队处于初始城池/城墙范围内时自动获得 <strong>+50% 最大生命值</strong>（进出城池按比例平滑缩放，部队弹窗显示 <code>🏰 城池守护（+50% 生命）</code>）。',
+            '<strong>城池脱战缓慢回血</strong>：处于初始城池范围内的全部守城部队、村民、矿工与建筑在脱离战斗 <code>4 秒</code> 后自动缓慢恢复生命值（单位 <code>+2.5 HP/秒</code>，建筑 <code>+6 HP/秒</code>）。',
+          ],
+          es: [
+            '<strong>Muros del Castillo de 1000 HP y Reemplazo Rápido</strong>: Los muros iniciales de Asedio ahora tienen <strong>1,000 HP</strong>, se reparan a <code>+60 HP/s</code> y se reconstruyen en <code>0.5s</code> manteniendo <strong>1,000 HP</strong> en cada casilla original.',
+            '<strong>+50% HP Defensor en el Castillo</strong>: Las tropas defensoras (jugador e IA) ganan <strong>+50% HP</strong> dentro del área del castillo.',
+            '<strong>Regeneración Fuera de Combate</strong>: Tropas, aldeanos y edificios defensores dentro del castillo recuperan HP lentamente tras <code>4s</code> sin combatir.',
+          ],
+        },
+      },
+      {
+        version: 'v2.15.2',
+        date: '2026-12-15',
+        latest: false,
         tag: { en: 'Mongolia Perk · 0-Gold Cavalry', zh: '蒙古特性 · 骑兵免金子', es: 'Ventaja Mongolia · Caballería 0 Oro' },
         title: {
           en: 'Mongolia Cavalry Requires No Gold to Train (15 Iron Only)',
