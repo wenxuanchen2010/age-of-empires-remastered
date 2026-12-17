@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.16.0] - 2026-12-17
+### Added — Live Interactive Playable Tutorial + Persistent Top-Left Exit Button
+- **Main Menu Tutorial Entry (`index.html`, `js/menu.js`, `css/styles.css`)**: Added a prominent **Tutorial** button on the Main Menu header that launches the live 7-step interactive training scenario in 1 click without overwriting saved skirmish settings.
+- **Always-Available Top-Left Exit Button (`index.html`, `css/styles.css`, `js/tutorial.js`)**: Added a dedicated high-contrast **`← Exit Tutorial`** button fixed at the top-left (`z-index: 10050`, strictly above all HUD controls, build menus, popups, banners, and modals) so players can exit cleanly to the Main Menu at any instant.
+- **Deterministic Training Valley & Passive Outpost (`js/worldGen.js`, `js/gameSim.js`, `js/aiController.js`)**: Added a curated 120×120 flat training valley with guaranteed nearby Trees, Berry Bushes, a 500-Gold Mountain, clear same-altitude building zones, accelerated tutorial build/train speeds, paused starvation upkeep, and a passive Training Outpost (2 dummy guards + 220-HP Base).
+- **Live State-Machine Tutorial, Spatial Guidance & Soft-Lock Guard (`js/tutorial.js`, `js/renderWorld.js`, `js/mapView.js`, `js/i18n.js`)**: Implemented real simulation-driven progression across 7 steps (Select Base/Villager → Gather Wood/Food → Build Hut/Farm → Continuous Wall Building + Cancel → Build Training Grounds & Train Troop → Double-Click/Box Squad + `Go`/`Attack` → Destroy Enemy Outpost), pulsing world-space beacons + off-screen directional edge arrows, non-blocking HUD spotlight rings, automatic resource/villager/squad soft-lock recovery, and full EN / 中文 / ES localization.
+
 ## [v2.15.3] - 2026-12-15
 ### Enhanced — Siege Mode Citadel Fortifications & Castle Aura
 - **1000-HP Starting Siege Castle Walls + Fast Repair & Replacement (`js/gameSim.js`, `js/renderWorld.js`, `js/mapView.js`, `js/aiController.js`)**: All starting Siege wall tiles now start with **1,000 HP**; repairing them is **6× faster** (`+60 HP/s`), and replacing any destroyed wall on an original castle wall spot builds in **0.5s** (2× faster) with a full **1,000 HP** (with subtle dashed blueprint markers on breached tiles and automatic Defender AI repair/replacement).

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=59" />
+  <link rel="stylesheet" href="css/styles.css?v=64" />
 </head>
 <body>
   <div class="bg-backdrop" aria-hidden="true"></div>
@@ -51,6 +51,13 @@
             <line x1="16" y1="17" x2="8" y2="17"></line>
           </svg>
           <span data-i18n="release_notes_btn">Release Notes</span>
+        </button>
+        <button type="button" class="btn-rules btn-tutorial-menu" id="btn-start-tutorial" data-i18n-title="tutorial_btn_title" title="Play an interactive step-by-step tutorial inside the live game">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+            <path d="M6 12v5c0 2 2.7 3 6 3s6-1 6-3v-5"></path>
+          </svg>
+          <span data-i18n="tutorial_btn">Tutorial</span>
         </button>
         <button type="button" class="btn-rules" id="btn-open-rules" data-i18n-title="rules_perks_title" title="View full game rules, units, buildings, terrain, and all 10 clan perks">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -967,21 +974,64 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=62"></script>
-  <script src="js/audio.js?v=62"></script>
-  <script src="js/fullscreen.js?v=62"></script>
-  <script src="js/data.js?v=62"></script>
-  <script src="js/state.js?v=62"></script>
-  <script src="js/worldGen.js?v=62"></script>
-  <script src="js/aiController.js?v=62"></script>
-  <script src="js/gameSim.js?v=62"></script>
-  <script src="js/vendor/peerjs.min.js?v=62"></script>
-  <script src="js/multiplayer.js?v=62"></script>
-  <script src="js/renderSprites.js?v=62"></script>
-  <script src="js/renderFx.js?v=62"></script>
-  <script src="js/renderWorld.js?v=62"></script>
-  <script src="js/mapView.js?v=62"></script>
-  <script src="js/menu.js?v=62"></script>
-  <script src="js/auditHarness.js?v=62"></script>
+  <!-- Persistent Top-Left Exit Tutorial Button (always topmost & unobstructed) -->
+  <button type="button" class="btn-tutorial-exit hidden" id="btn-exit-tutorial" data-i18n="tut_exit_btn">← Exit Tutorial</button>
+
+  <!-- Live Interactive Tutorial Objective Card -->
+  <aside class="tutorial-card hidden" id="tutorial-card" aria-live="polite" aria-label="Interactive Tutorial Guide">
+    <div class="tutorial-card-top">
+      <span class="tut-step-badge" id="tut-step-badge">Step 1 / 7</span>
+      <div class="tut-progress-bar" aria-hidden="true">
+        <div class="tut-progress-fill" id="tut-progress-fill" style="width: 14%"></div>
+      </div>
+      <div class="tut-card-actions">
+        <button type="button" class="btn-tut-mini focus" id="btn-tut-focus">◎ Focus</button>
+        <button type="button" class="btn-tut-mini skip" id="btn-tut-skip">Skip →</button>
+      </div>
+    </div>
+    <h3 class="tut-step-title" id="tut-step-title">Select Your Base or a Villager</h3>
+    <p class="tut-step-body" id="tut-step-body"></p>
+    <div class="tut-step-tip" id="tut-step-tip"></div>
+  </aside>
+
+  <!-- Tutorial Feedback / Supply Drop Toast -->
+  <div class="tutorial-toast hidden" id="tutorial-toast" role="status" aria-live="polite"></div>
+
+  <!-- Tutorial Complete Modal (stays strictly below #btn-exit-tutorial z-index) -->
+  <div class="modal-backdrop tutorial-complete-backdrop hidden" id="tutorial-complete-modal" role="dialog" aria-modal="true" aria-labelledby="tut-complete-title">
+    <div class="modal-card gameover-card tutorial-complete-card">
+      <div class="gameover-crest" aria-hidden="true">
+        <svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="28" cy="28" r="25" fill="rgba(56, 161, 105, 0.2)" stroke="#68d391" stroke-width="2.2"/>
+          <path d="M18 29 L25 36 L39 20" stroke="#9ae6b4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="eyebrow" data-i18n="tut_complete_eyebrow">Training Complete</div>
+      <h2 id="tut-complete-title" class="section-title gameover-heading">You're Ready to Conquer!</h2>
+      <p class="modal-note" id="tut-complete-body"></p>
+      <div class="exit-modal-actions gameover-actions">
+        <button type="button" class="btn-secondary" id="btn-tut-return-menu">Return to Main Menu</button>
+        <button type="button" class="btn-primary" id="btn-tut-play-classic">Play Classic Match</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/i18n.js?v=64"></script>
+  <script src="js/audio.js?v=64"></script>
+  <script src="js/fullscreen.js?v=64"></script>
+  <script src="js/data.js?v=64"></script>
+  <script src="js/state.js?v=64"></script>
+  <script src="js/worldGen.js?v=64"></script>
+  <script src="js/aiController.js?v=64"></script>
+  <script src="js/gameSim.js?v=64"></script>
+  <script src="js/vendor/peerjs.min.js?v=64"></script>
+  <script src="js/multiplayer.js?v=64"></script>
+  <script src="js/renderSprites.js?v=64"></script>
+  <script src="js/renderFx.js?v=64"></script>
+  <script src="js/renderWorld.js?v=64"></script>
+  <script src="js/mapView.js?v=64"></script>
+  <script src="js/tutorial.js?v=64"></script>
+  <script src="js/menu.js?v=64"></script>
+  <script src="js/auditHarness.js?v=64"></script>
 </body>
 </html>

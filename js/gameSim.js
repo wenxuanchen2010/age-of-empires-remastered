@@ -187,6 +187,7 @@ window.AOE_GAME_SIM = (function () {
     let nextBuildingId = 1;
     let nextProjId = 1;
 
+    const isTutorial = Boolean(config.isTutorial);
     const gameMode =
       config.gameMode === 'deathmatch'
         ? 'deathmatch'
@@ -209,7 +210,15 @@ window.AOE_GAME_SIM = (function () {
     const players = config.players.map((p, pIdx) => {
       const st = createInitialPlayerStats();
       const isKingPlayer = isRevolution && p.slot === revolutionBossSlot;
-      st.peakPop = isDeathmatch ? 10 : isKingPlayer ? REVOLUTION_BOSS_START_VILLAGERS : 2;
+      st.peakPop = isTutorial
+        ? p.slot === 1
+          ? 3
+          : 2
+        : isDeathmatch
+        ? 10
+        : isKingPlayer
+        ? REVOLUTION_BOSS_START_VILLAGERS
+        : 2;
       const siegeTeam = p.team === 2 ? 2 : p.team === 1 ? 1 : pIdx < Math.max(1, Math.floor(config.players.length / 2)) ? 1 : 2;
       return {
         slot: p.slot,
@@ -227,7 +236,11 @@ window.AOE_GAME_SIM = (function () {
         color: p.color,
         society: p.society,
         eliminated: false,
-        resources: isDeathmatch
+        resources: isTutorial
+          ? p.slot === 1
+            ? { wood: 160, iron: 140, gold: 40, food: 120 }
+            : { wood: 0, iron: 0, gold: 0, food: 50 }
+          : isDeathmatch
           ? { wood: 1000, iron: 2000, gold: 500, food: 1000 }
           : { wood: 0, iron: 0, gold: 0, food: 50 },
         stats: st,
@@ -279,6 +292,8 @@ window.AOE_GAME_SIM = (function () {
       const bx = spawn.tx + 0.5;
       const by = spawn.ty + 0.5;
 
+      const isTutorialEnemy = isTutorial && player.slot !== 1;
+      const baseHp = isTutorialEnemy ? 220 : baseDef.maxHp;
       buildings.push({
         id: `b${nextBuildingId++}`,
         type: 'base',
@@ -286,8 +301,8 @@ window.AOE_GAME_SIM = (function () {
         x: bx,
         y: by,
         radius: baseDef.radius,
-        hp: baseDef.maxHp,
-        maxHp: baseDef.maxHp,
+        hp: baseHp,
+        maxHp: baseHp,
         spawnQueue: 0,
         spawnTimer: 0,
         spawnOrders: [],
@@ -354,46 +369,75 @@ window.AOE_GAME_SIM = (function () {
         }
       }
 
-      let offsets;
-      if (isKingPlayer) {
-        // Revolution King starts with 20 Villagers arranged cleanly in 3 rows south of the Base
-        offsets = [];
-        const rows = [
-          { count: 7, dy: 2.6 },
-          { count: 7, dy: 3.9 },
-          { count: 6, dy: 5.2 },
-        ];
-        for (const r of rows) {
-          const halfSpan = (r.count - 1) * 0.5;
-          for (let c = 0; c < r.count; c++) {
-            offsets.push({ dx: (c - halfSpan) * 1.45, dy: r.dy });
-          }
-        }
-      } else if (isDeathmatch) {
-        offsets = [
-          { dx: -3.6, dy: 2.7 },
-          { dx: -1.8, dy: 2.7 },
-          { dx: 0.0, dy: 2.7 },
-          { dx: 1.8, dy: 2.7 },
-          { dx: 3.6, dy: 2.7 },
-          { dx: -3.6, dy: 4.1 },
-          { dx: -1.8, dy: 4.1 },
-          { dx: 0.0, dy: 4.1 },
-          { dx: 1.8, dy: 4.1 },
-          { dx: 3.6, dy: 4.1 },
-        ];
+      if (isTutorial && player.slot !== 1) {
+        // Passive Training Outpost: 2 lightweight dummy guards stationed west of the outpost
+        const mDef = UNIT_TYPES.melee;
+        [
+          { dx: -4.0, dy: -1.3 },
+          { dx: -4.0, dy: 1.3 },
+        ].forEach((off, mIdx) => {
+          const dummy = createUnit(
+            `u${nextUnitId++}`,
+            `Dummy Guard ${mIdx + 1}`,
+            'melee',
+            player.slot,
+            bx + off.dx,
+            by + off.dy,
+            mDef
+          );
+          dummy.hp = 45;
+          dummy.maxHp = 45;
+          dummy.facing = -1;
+          units.push(dummy);
+        });
       } else {
-        offsets = [
-          { dx: -2.5, dy: 2.9 },
-          { dx: 2.5, dy: 2.9 },
-        ];
+        let offsets;
+        if (isTutorial && player.slot === 1) {
+          offsets = [
+            { dx: -2.2, dy: 2.8 },
+            { dx: 0.0, dy: 3.1 },
+            { dx: 2.2, dy: 2.8 },
+          ];
+        } else if (isKingPlayer) {
+          // Revolution King starts with 20 Villagers arranged cleanly in 3 rows south of the Base
+          offsets = [];
+          const rows = [
+            { count: 7, dy: 2.6 },
+            { count: 7, dy: 3.9 },
+            { count: 6, dy: 5.2 },
+          ];
+          for (const r of rows) {
+            const halfSpan = (r.count - 1) * 0.5;
+            for (let c = 0; c < r.count; c++) {
+              offsets.push({ dx: (c - halfSpan) * 1.45, dy: r.dy });
+            }
+          }
+        } else if (isDeathmatch) {
+          offsets = [
+            { dx: -3.6, dy: 2.7 },
+            { dx: -1.8, dy: 2.7 },
+            { dx: 0.0, dy: 2.7 },
+            { dx: 1.8, dy: 2.7 },
+            { dx: 3.6, dy: 2.7 },
+            { dx: -3.6, dy: 4.1 },
+            { dx: -1.8, dy: 4.1 },
+            { dx: 0.0, dy: 4.1 },
+            { dx: 1.8, dy: 4.1 },
+            { dx: 3.6, dy: 4.1 },
+          ];
+        } else {
+          offsets = [
+            { dx: -2.5, dy: 2.9 },
+            { dx: 2.5, dy: 2.9 },
+          ];
+        }
+        const vDef = UNIT_TYPES.villager;
+        offsets.forEach((off, vIdx) => {
+          const vx = Math.max(2, Math.min(world.width - 3, bx + off.dx));
+          const vy = Math.max(2, Math.min(world.height - 3, by + off.dy));
+          units.push(createUnit(`u${nextUnitId++}`, `Villager ${vIdx + 1}`, 'villager', player.slot, vx, vy, vDef));
+        });
       }
-      const vDef = UNIT_TYPES.villager;
-      offsets.forEach((off, vIdx) => {
-        const vx = Math.max(2, Math.min(world.width - 3, bx + off.dx));
-        const vy = Math.max(2, Math.min(world.height - 3, by + off.dy));
-        units.push(createUnit(`u${nextUnitId++}`, `Villager ${vIdx + 1}`, 'villager', player.slot, vx, vy, vDef));
-      });
     });
 
     // Siege Mode: Prebuild the Defending team's 4 Archer Towers + surrounding Wall Box with an open southern Gate!
@@ -473,6 +517,7 @@ window.AOE_GAME_SIM = (function () {
 
     const sim = {
       world,
+      isTutorial,
       gameMode,
       revolutionBossSlot,
       revolutionEnemyCount,
@@ -755,6 +800,7 @@ window.AOE_GAME_SIM = (function () {
   }
 
   function getBaseVillagerSpawnTime(sim, slot) {
+    if (sim && sim.isTutorial) return 2.0;
     return isSiegeAttacker(sim, slot)
       ? Number((BASE_VILLAGER_SPAWN_TIME * SIEGE_ATTACKER_TIME_MULT).toFixed(2))
       : BASE_VILLAGER_SPAWN_TIME;
@@ -762,6 +808,7 @@ window.AOE_GAME_SIM = (function () {
 
   function getUnitTrainTime(sim, slot, baseTrainTime) {
     const base = Number(baseTrainTime) || 0;
+    if (sim && sim.isTutorial) return Math.min(3.0, base);
     return isSiegeAttacker(sim, slot)
       ? Number((base * SIEGE_ATTACKER_TIME_MULT).toFixed(2))
       : base;
@@ -1431,6 +1478,8 @@ window.AOE_GAME_SIM = (function () {
       : Math.max(20, Math.round(effectiveMaxHp * 0.15));
     const baseBuildDur = isCastleWallSpot
       ? SIEGE_CASTLE_WALL_REBUILD_TIME
+      : sim.isTutorial && !noVillager
+      ? 2.5
       : def.buildDuration || (noVillager ? WALL_CONSTRUCTION_TIME : BUILDING_CONSTRUCTION_TIME);
     const buildDur = isRevolutionBoss(sim, slot) ? REVOLUTION_BOSS_BUILD_TIME : baseBuildDur;
     const building = {
@@ -4124,11 +4173,11 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // 2. Minute Upkeep (Food per pop + 10 Iron per military troop every 60 seconds)
+    // 2. Minute Upkeep (Food per pop + 10 Iron per military troop every 60 seconds — paused in Tutorial so learners never starve)
     sim.upkeepTimer += clampedDt;
     if (sim.upkeepTimer >= UPKEEP_INTERVAL) {
       sim.upkeepTimer -= UPKEEP_INTERVAL;
-      if (performUpkeep(sim)) hudDirty = true;
+      if (!sim.isTutorial && performUpkeep(sim)) hudDirty = true;
     }
 
     // 2b. AI Empire Decision Loop (Easy / Medium / Hard)
@@ -5703,7 +5752,20 @@ window.AOE_GAME_SIM = (function () {
     return { worldDirty, hudDirty: true, ended };
   }
 
+  function spawnTutorialUnit(sim, slot, unitType, x, y) {
+    if (!sim || !sim.isTutorial || !sim.world) return null;
+    const def = UNIT_TYPES[unitType] || UNIT_TYPES.melee;
+    const ux = Math.max(3, Math.min(sim.world.width - 3, x));
+    const uy = Math.max(3, Math.min(sim.world.height - 3, y));
+    const label = unitType === 'villager' ? 'Villager' : def.name || 'Melee Troop';
+    const u = createUnit(`u${sim.nextUnitId++}`, label, unitType, slot, ux, uy, def);
+    sim.units.push(u);
+    updatePeakPop(sim, slot);
+    return u;
+  }
+
   return {
+    spawnTutorialUnit,
     GATHER_DURATION,
     YIELD_PER_HARVEST,
     GOLD_MINE_DURATION,

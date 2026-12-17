@@ -3452,6 +3452,13 @@ window.AOE_MAP_VIEW = (function () {
   }
 
   function showGameOverModal(gameOver) {
+    if (window.AOE_TUTORIAL && window.AOE_TUTORIAL.onGameOverIntercept && window.AOE_TUTORIAL.onGameOverIntercept(gameOver)) {
+      hideAllPopups();
+      cancelActiveMode();
+      closeBuildMenu();
+      refreshSquadUI();
+      return;
+    }
     hideAllPopups();
     cancelActiveMode();
     closeBuildMenu();
@@ -4072,6 +4079,13 @@ window.AOE_MAP_VIEW = (function () {
       positionActivePopup();
     }
 
+    if (window.AOE_TUTORIAL && window.AOE_TUTORIAL.isActive && window.AOE_TUTORIAL.isActive()) {
+      window.AOE_TUTORIAL.tick(sim, world, {
+        placingBuildingType,
+        buildMenuOpen: Boolean(elBuildMenu && !elBuildMenu.classList.contains('hidden')),
+      });
+    }
+
     const _tDraw0 = performance.now();
     if (_prof) _prof.hudMinimapRebuildMs = _tDraw0 - _tHud0;
     drawWorld();
@@ -4214,7 +4228,10 @@ window.AOE_MAP_VIEW = (function () {
     if (btnOpenTribute) btnOpenTribute.classList.add('hidden');
     elGameOverModal.classList.add('hidden');
     if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
-    if (btnNewSeed) btnNewSeed.classList.toggle('hidden', netMode !== 'single');
+    if (btnNewSeed) btnNewSeed.classList.toggle('hidden', netMode !== 'single' || Boolean(sim && sim.isTutorial));
+    if (sim && sim.isTutorial) {
+      fogEnabled = false;
+    }
     lastUpkeepDisplaySec = -1;
     lastSquadBarSig = '';
     lastPopBoardHtml = '';
@@ -4249,7 +4266,9 @@ window.AOE_MAP_VIEW = (function () {
         ? `T${me.team} · `
         : '';
       const gmPrefix =
-        currentConfig.gameMode === 'deathmatch'
+        sim && sim.isTutorial
+          ? `🎓 ${escapeHtml(t('tut_hud_badge'))} · `
+          : currentConfig.gameMode === 'deathmatch'
           ? `⚔️ ${escapeHtml(I18N && I18N.gameModeLabel ? I18N.gameModeLabel('deathmatch') : 'Deathmatch')} · `
           : isRev
           ? `👑 ${escapeHtml(I18N && I18N.gameModeLabel ? I18N.gameModeLabel('revolution') : 'Revolution')} · `
@@ -4370,6 +4389,9 @@ window.AOE_MAP_VIEW = (function () {
     elMenuScreen.classList.remove('hidden');
     if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.setGameplayShield(false);
     if (window.AOE_AUDIO) window.AOE_AUDIO.setScene('menu');
+    if (window.AOE_TUTORIAL && typeof window.AOE_TUTORIAL.onMapViewExit === 'function') {
+      window.AOE_TUTORIAL.onMapViewExit();
+    }
   }
 
   function revealArea(tx, ty, radius) {
@@ -4410,11 +4432,24 @@ window.AOE_MAP_VIEW = (function () {
     });
   }
 
+  function centerOn(wx, wy) {
+    if (!world) return;
+    camera.x = wx;
+    camera.y = wy;
+    clampCamera();
+  }
+
   return {
     open,
     revealArea,
     exitToMainMenu,
     markAllChunksDirty,
+    centerOn,
+    refreshHud: () => updateHudCounters(),
+    getUiState: () => ({
+      placingBuildingType,
+      buildMenuOpen: Boolean(elBuildMenu && !elBuildMenu.classList.contains('hidden')),
+    }),
     isOpen: () => isActive,
     getCamera: () => ({ ...camera }),
     getWorld: () => world,

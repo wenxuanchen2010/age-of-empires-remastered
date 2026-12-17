@@ -96,6 +96,10 @@ window.AOE_FULLSCREEN = (function () {
         'net-diag-modal',
         'fs-toast',
         'audit-overlay',
+        'btn-exit-tutorial',
+        'tutorial-card',
+        'tutorial-toast',
+        'tutorial-complete-modal',
       ]);
       Array.from(document.body.children).forEach((el) => {
         if (!el || el === gameScreen || keepInteractive.has(el.id)) return;

@@ -1398,6 +1398,105 @@ window.AOE_RENDER_WORLD = (function () {
     ctx.lineWidth = 2;
     ctx.strokeRect(originX, originY, width * tilePx, height * tilePx);
 
+    // Tutorial World-Space Pulsing Beacon + Off-Screen Directional Arrow
+    if (window.AOE_TUTORIAL && window.AOE_TUTORIAL.isActive && window.AOE_TUTORIAL.isActive()) {
+      const beacon = window.AOE_TUTORIAL.getWorldBeacon(sim, world, { placingBuildingType });
+      if (beacon) {
+        const bx = originX + beacon.x * tilePx;
+        const by = originY + beacon.y * tilePx;
+        const pulse = 0.5 + 0.5 * Math.sin(sim.elapsed * 5.2);
+        const col = beacon.color || '#facc15';
+        const onScreen = bx >= 36 && bx <= viewW - 36 && by >= 54 && by <= viewH - 54;
+
+        ctx.save();
+        if (onScreen) {
+          const baseR = Math.max(16, (beacon.radius || 1.8) * tilePx);
+          // Outer expanding ripple
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.25 + (1 - pulse) * 0.55;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(bx, by, baseR * (0.85 + pulse * 0.42), 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Inner crisp dashed ring
+          ctx.globalAlpha = 0.92;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([7, 5]);
+          ctx.lineDashOffset = -sim.elapsed * 22;
+          ctx.beginPath();
+          ctx.arc(bx, by, baseR * 0.78, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Floating bouncing pointer chevron & pill label
+          if (beacon.label) {
+            const bob = Math.sin(sim.elapsed * 5.5) * 4;
+            const ly = by - baseR * 0.9 - 18 + bob;
+            ctx.font = '700 12px Inter, sans-serif';
+            const tw = ctx.measureText(beacon.label).width;
+            const pw = tw + 18;
+            const ph = 24;
+            ctx.fillStyle = 'rgba(15, 13, 10, 0.92)';
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') {
+              ctx.roundRect(bx - pw / 2, ly - ph / 2, pw, ph, 12);
+            } else {
+              ctx.rect(bx - pw / 2, ly - ph / 2, pw, ph);
+            }
+            ctx.fill();
+            ctx.stroke();
+
+            // Downward triangle pointer
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(bx - 5, ly + ph / 2 + 1);
+            ctx.lineTo(bx + 5, ly + ph / 2 + 1);
+            ctx.lineTo(bx, ly + ph / 2 + 8);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#fffbeb';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(beacon.label, bx, ly + 0.5);
+          }
+        } else {
+          // Off-screen directional arrow clamped cleanly inside viewport margins (avoiding top-left Exit!)
+          const cxScreen = viewW * 0.5;
+          const cyScreen = viewH * 0.5;
+          const ang = Math.atan2(by - cyScreen, bx - cxScreen);
+          const padX = Math.min(viewW * 0.38, viewW * 0.5 - 64);
+          const padY = Math.min(viewH * 0.36, viewH * 0.5 - 84);
+          const dx = Math.cos(ang);
+          const dy = Math.sin(ang);
+          const tX = Math.abs(dx) > 1e-4 ? padX / Math.abs(dx) : Infinity;
+          const tY = Math.abs(dy) > 1e-4 ? padY / Math.abs(dy) : Infinity;
+          const scaleEdge = Math.min(tX, tY);
+          const ax = Math.max(72, Math.min(viewW - 64, cxScreen + dx * scaleEdge));
+          const ay = Math.max(76, Math.min(viewH - 120, cyScreen + dy * scaleEdge));
+
+          ctx.translate(ax, ay);
+          ctx.rotate(ang);
+          ctx.fillStyle = col;
+          ctx.strokeStyle = 'rgba(15, 13, 10, 0.92)';
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = 0.8 + pulse * 0.2;
+          ctx.beginPath();
+          ctx.moveTo(15, 0);
+          ctx.lineTo(-10, -10);
+          ctx.lineTo(-5, 0);
+          ctx.lineTo(-10, 10);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     if (isBoxSelecting && worldCanvas) {
       const rect = worldCanvas.getBoundingClientRect();
       const x1 = boxStartScreen.x - rect.left;

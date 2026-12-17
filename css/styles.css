@@ -4070,3 +4070,279 @@ body.immersive-fs .app-shell {
   border: 1px solid rgba(252, 129, 129, 0.72);
   color: #fed7d7;
 }
+
+/* ============================================================================
+   Interactive Tutorial System (v2.16.0)
+   ============================================================================ */
+
+.btn-tutorial-menu {
+  border-color: rgba(104, 211, 145, 0.65);
+  background: linear-gradient(180deg, rgba(47, 133, 90, 0.42) 0%, rgba(28, 78, 54, 0.55) 100%);
+  color: #c6f6d5;
+  box-shadow: 0 4px 14px rgba(34, 139, 84, 0.25);
+}
+
+.btn-tutorial-menu:hover {
+  border-color: #9ae6b4;
+  background: linear-gradient(180deg, rgba(56, 161, 105, 0.58) 0%, rgba(34, 96, 66, 0.68) 100%);
+  color: #f0fff4;
+  transform: translateY(-1px);
+}
+
+/* Always-accessible Top-Left Exit Tutorial Button — strictly above all overlays/modals */
+.btn-tutorial-exit {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  z-index: 10050;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #feb2b2;
+  background: linear-gradient(180deg, rgba(185, 45, 45, 0.96) 0%, rgba(126, 26, 26, 0.98) 100%);
+  color: #fff5f5;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.58), 0 0 0 2px rgba(254, 178, 178, 0.24);
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+  pointer-events: auto;
+}
+
+.btn-tutorial-exit:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 0 3px rgba(254, 178, 178, 0.38);
+}
+
+.btn-tutorial-exit:active {
+  transform: translateY(0);
+}
+
+/* During tutorial, hide standard #btn-exit-game and shift top-left HUD clear of #btn-exit-tutorial */
+body.tutorial-active #btn-exit-game {
+  display: none !important;
+}
+
+body.tutorial-active .hud-top-left {
+  left: calc(168px + env(safe-area-inset-left, 0px));
+  max-width: calc(100vw - 184px);
+}
+
+/* Bottom-center compact non-blocking Tutorial Objective Card */
+.tutorial-card {
+  position: fixed;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  width: min(490px, calc(100vw - 24px));
+  padding: 12px 15px 11px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(242, 213, 134, 0.68);
+  background: linear-gradient(180deg, rgba(28, 22, 14, 0.95) 0%, rgba(16, 13, 9, 0.97) 100%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 240, 195, 0.14);
+  color: #f5efe0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.tutorial-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tut-step-badge {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fef08a;
+  background: rgba(201, 162, 75, 0.22);
+  border: 1px solid rgba(242, 213, 134, 0.5);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.tut-progress-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.tut-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #48bb78 0%, #f6e05e 100%);
+  transition: width 0.25s ease;
+}
+
+.tut-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-tut-mini {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(242, 213, 134, 0.4);
+  background: rgba(44, 36, 24, 0.9);
+  color: #f2d586;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.btn-tut-mini:hover {
+  border-color: #fef08a;
+  background: rgba(82, 66, 38, 0.95);
+  color: #fffbeb;
+}
+
+.btn-tut-mini.skip {
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #cbd5e1;
+}
+
+.btn-tut-mini.skip:hover {
+  border-color: rgba(242, 213, 134, 0.5);
+  color: #ffffff;
+}
+
+.tut-step-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #f6e09e;
+  letter-spacing: 0.02em;
+}
+
+.tut-step-body {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.42;
+  color: #f3ece0;
+}
+
+.tut-step-tip {
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: #a7f3d0;
+  background: rgba(47, 133, 90, 0.14);
+  border-left: 2.5px solid #48bb78;
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
+/* Non-blocking HUD spotlight ring */
+@keyframes tutSpotlightPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px #fde047, 0 0 14px rgba(250, 204, 21, 0.72);
+  }
+  50% {
+    box-shadow: 0 0 0 4px #fef08a, 0 0 24px rgba(250, 204, 21, 0.95);
+  }
+}
+
+.tut-spotlight {
+  animation: tutSpotlightPulse 1.15s ease-in-out infinite !important;
+  border-color: #fde047 !important;
+  position: relative;
+}
+
+.tutorial-toast {
+  position: fixed;
+  bottom: calc(158px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 62;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: rgba(20, 44, 30, 0.96);
+  border: 1.5px solid #68d391;
+  color: #c6f6d5;
+  font-size: 0.8rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  max-width: min(92vw, 460px);
+  text-align: center;
+}
+
+.tutorial-complete-backdrop {
+  z-index: 80;
+}
+
+.tutorial-complete-card {
+  border-color: rgba(104, 211, 145, 0.75);
+}
+
+/* When Squad Panel is open at bottom-center, smoothly relocate Tutorial Card to top-center so Squad buttons stay 100% unobstructed */
+body.tutorial-active.tutorial-squad-open .tutorial-card {
+  bottom: auto;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+body.tutorial-active.tutorial-squad-open.tutorial-banner-open .tutorial-card {
+  top: calc(126px + env(safe-area-inset-top, 0px));
+}
+
+body.tutorial-active.tutorial-squad-open .tutorial-toast {
+  bottom: auto;
+  top: calc(204px + env(safe-area-inset-top, 0px));
+}
+
+@media (max-width: 820px) {
+  body.tutorial-active .hud-top-left {
+    left: calc(152px + env(safe-area-inset-left, 0px));
+    max-width: calc(100vw - 164px);
+  }
+  .btn-tutorial-exit {
+    padding: 7px 12px;
+    font-size: 0.78rem;
+  }
+  .tutorial-card {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    transform: none;
+    width: min(460px, calc(100vw - 208px));
+    padding: 10px 12px;
+    gap: 5px;
+  }
+  body.tutorial-active.tutorial-squad-open .tutorial-card {
+    top: calc(114px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(460px, calc(100vw - 24px));
+  }
+  body.tutorial-active.tutorial-squad-open.tutorial-banner-open .tutorial-card {
+    top: calc(182px + env(safe-area-inset-top, 0px));
+  }
+  .tut-step-title {
+    font-size: 0.9rem;
+  }
+  .tut-step-body {
+    font-size: 0.79rem;
+  }
+  .tutorial-toast {
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+  }
+}

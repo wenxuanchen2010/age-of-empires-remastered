@@ -963,7 +963,7 @@ window.AOE_AI = (function () {
   }
 
   function update(SIM, sim, dt) {
-    if (!sim.ai || sim.gameOver) return { worldDirty: false, hudDirty: false };
+    if (!sim.ai || sim.gameOver || sim.isTutorial) return { worldDirty: false, hudDirty: false };
     let worldDirty = false;
     let hudDirty = false;
 

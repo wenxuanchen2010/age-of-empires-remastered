@@ -51,6 +51,7 @@
   const btnPickRandomSociety = document.getElementById('btn-pick-random-society');
   const btnReset = document.getElementById('btn-reset');
   const btnStartGame = document.getElementById('btn-start-game');
+  const btnStartTutorial = document.getElementById('btn-start-tutorial');
   const btnCreateLobby = document.getElementById('btn-create-lobby');
   const btnEnterCode = document.getElementById('btn-enter-code');
   const chkTeamMode = document.getElementById('chk-team-mode');
@@ -1753,6 +1754,15 @@
   });
   btnReset.addEventListener('click', () => store.resetDefaults());
   btnStartGame.addEventListener('click', startMatch);
+  if (btnStartTutorial) {
+    btnStartTutorial.addEventListener('click', () => {
+      if (window.AOE_TUTORIAL) window.AOE_TUTORIAL.start();
+    });
+  }
+  window._aoeStartClassicFromTutorial = () => {
+    store.setGameMode('classic');
+    startMatch();
+  };
   btnCreateLobby.addEventListener('click', handleCreateLobby);
   btnEnterCode.addEventListener('click', () => openJoinModal(''));
   if (chkTeamMode) {

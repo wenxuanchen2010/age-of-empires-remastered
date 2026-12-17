@@ -247,8 +247,153 @@ window.AOE_WORLD_GEN = (function () {
     });
   }
 
+  function generateTutorialWorld(config, seed) {
+    const rng = createRng(seed);
+    const width = 120;
+    const height = 120;
+    const total = width * height;
+    const cx = 60;
+    const cy = 60;
+
+    const world = {
+      seed,
+      width,
+      height,
+      mapType: 'plains',
+      worldSize: 'small',
+      isTutorial: true,
+      terrain: new Uint8Array(total),
+      elevation: new Uint8Array(total),
+      trees: new Uint8Array(total),
+      bushes: new Uint8Array(total),
+      explored: new Uint8Array(total),
+      goldMines: [],
+      goldTileIndex: new Int16Array(total).fill(-1),
+      circles: [],
+      spawnOrigin: { tx: 46, ty: 60 },
+      playerSpawns: [
+        { tx: 46, ty: 60 },
+        { tx: 72, ty: 60 },
+      ],
+      tutorialMarkers: {
+        playerBase: { x: 46.5, y: 60.5 },
+        trees: { x: 38.5, y: 56.5 },
+        berries: { x: 41.5, y: 66.5 },
+        goldMine: { x: 54.0, y: 53.0 },
+        hutSpot: { x: 51.0, y: 57.0 },
+        wallSpot: { x: 56.5, y: 60.5 },
+        barracksSpot: { x: 52.0, y: 65.0 },
+        enemyBase: { x: 72.5, y: 60.5 },
+      },
+      config,
+    };
+
+    // Flat Altitude-1 central valley (radius 44) framed by gentle scenic hills near edges
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        const d = Math.hypot(x - cx, y - cy);
+        world.terrain[row + x] = TERRAIN.LAND;
+        if (d > 46) {
+          world.elevation[row + x] = 2;
+        } else {
+          world.elevation[row + x] = 1;
+        }
+      }
+    }
+
+    // Scenic border hills well outside the playable training valley
+    stampCircularFeature(world, 14, 16, 9, 'hill');
+    stampCircularFeature(world, 104, 18, 9, 'hill');
+    stampCircularFeature(world, 16, 102, 9, 'hill');
+    stampCircularFeature(world, 104, 102, 9, 'hill');
+
+    // Guaranteed lush Tree Grove NW of Player 1 Base (~8.5 tiles away)
+    const treeOffsets = [
+      [-2, -1], [-1, -2], [0, -2], [1, -1],
+      [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0],
+      [-2, 1], [-1, 1], [0, 1], [1, 1], [0, 2],
+    ];
+    treeOffsets.forEach(([ox, oy], i) => {
+      const tx = 38 + ox;
+      const ty = 56 + oy;
+      world.trees[ty * width + tx] = 1 + (i % 3);
+    });
+    // Secondary eastern grove near north/south flanks for visual richness
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const r = 1.2 + (i % 3) * 0.9;
+      const tx = clamp(Math.round(46 + Math.cos(a) * r), 8, width - 8);
+      const ty = clamp(Math.round(44 + Math.sin(a) * r), 8, height - 8);
+      world.trees[ty * width + tx] = 1 + (i % 3);
+    }
+
+    // Guaranteed Berry Bush cluster SW of Player 1 Base (~7.5 tiles away)
+    const bushOffsets = [
+      [-1, -1], [0, -1], [1, -1],
+      [-1, 0], [0, 0], [1, 0],
+      [0, 1], [1, 1],
+    ];
+    bushOffsets.forEach(([ox, oy]) => {
+      const tx = 41 + ox;
+      const ty = 66 + oy;
+      world.trees[ty * width + tx] = 0;
+      world.bushes[ty * width + tx] = 1;
+    });
+
+    // Guaranteed 4-tile (2x2) 500-Gold Mountain NE of Player 1 Base (~10 tiles away)
+    stampGoldMountain(world, 53, 52);
+
+    // Scatter a few decorative outer-ring tree clusters (well away from central valley)
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const cxT = clamp(Math.round(cx + Math.cos(a) * 44), 6, width - 7);
+      const cyT = clamp(Math.round(cy + Math.sin(a) * 44), 6, height - 7);
+      for (let k = 0; k < 6; k++) {
+        const tx = clamp(cxT + Math.round((rng() - 0.5) * 4), 4, width - 5);
+        const ty = clamp(cyT + Math.round((rng() - 0.5) * 4), 4, height - 5);
+        const idx = ty * width + tx;
+        if (world.terrain[idx] === TERRAIN.LAND && world.bushes[idx] === 0 && world.goldTileIndex[idx] < 0) {
+          world.trees[idx] = 1 + (k % 3);
+        }
+      }
+    }
+
+    // Ensure central valley around both bases & build spots stays completely clear & Altitude 1
+    const keepClear = [
+      { x: 46, y: 60, r: 6 },
+      { x: 51, y: 57, r: 3.5 },
+      { x: 56, y: 60, r: 3.5 },
+      { x: 52, y: 65, r: 3.5 },
+      { x: 72, y: 60, r: 6.5 },
+    ];
+    keepClear.forEach((zone) => {
+      for (let y = Math.floor(zone.y - zone.r); y <= Math.ceil(zone.y + zone.r); y++) {
+        for (let x = Math.floor(zone.x - zone.r); x <= Math.ceil(zone.x + zone.r); x++) {
+          if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2) continue;
+          if (Math.hypot(x - zone.x, y - zone.y) <= zone.r) {
+            const idx = y * width + x;
+            if (world.goldTileIndex[idx] >= 0) continue;
+            world.terrain[idx] = TERRAIN.LAND;
+            world.elevation[idx] = 1;
+            world.trees[idx] = 0;
+            world.bushes[idx] = 0;
+          }
+        }
+      }
+    });
+
+    const initialVisionRadius = 46;
+    world.initialVisionRadius = initialVisionRadius;
+    revealCircle(world, 59, 60, initialVisionRadius);
+    return world;
+  }
+
   function generateWorld(config, customSeed, localSlot = 1) {
     const seed = typeof customSeed === 'number' ? customSeed >>> 0 : Math.floor(Math.random() * 0xffffffff);
+    if (config && config.isTutorial) {
+      return generateTutorialWorld(config, seed);
+    }
     const rng = createRng(seed);
     const elevNoise = createNoise2D(seed ^ 0x9e3779b9);
     const detailNoise = createNoise2D(seed ^ 0x85ebca6b);
