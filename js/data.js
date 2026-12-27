@@ -643,14 +643,14 @@ window.AOE_DATA = (function () {
       3: { goldCost: 240, duration: 55, rankKey: 'rank_elite' },
     },
     perUnit: {
-      melee:          { hp: 20, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'shield_wall' },
-      archer:         { hp: 18, attack: 1.0,  speed: 0.15, range: 0.25, lv3Perk: 'bodkin_volley' },
-      cavalry:        { hp: 20, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'lance_charge' },
-      knight:         { hp: 22, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'plate_joust' },
-      chariot:        { hp: 25, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'scythed_wheels' },
-      spartan:        { hp: 20, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'hoplite_brace' },
-      elephant_rider: { hp: 30, attack: 1.5,  speed: 0.12, range: 0,    lv3Perk: 'siege_trample' },
-      priest:         { hp: 15, attack: 0.25, speed: 0.15, range: 0.5,  lv3Perk: 'sacred_reach' },
+      melee:          { hp: 20, attack: 2.0,  speed: 0.15, range: 0,    lv3Perk: 'shield_wall' },
+      archer:         { hp: 18, attack: 1.75, speed: 0.15, range: 0.25, lv3Perk: 'bodkin_volley' },
+      cavalry:        { hp: 20, attack: 2.0,  speed: 0.15, range: 0,    lv3Perk: 'lance_charge' },
+      knight:         { hp: 22, attack: 2.5,  speed: 0.15, range: 0,    lv3Perk: 'plate_joust' },
+      chariot:        { hp: 25, attack: 2.5,  speed: 0.15, range: 0,    lv3Perk: 'scythed_wheels' },
+      spartan:        { hp: 20, attack: 2.5,  speed: 0.15, range: 0,    lv3Perk: 'hoplite_brace' },
+      elephant_rider: { hp: 30, attack: 4.0,  speed: 0.12, range: 0,    lv3Perk: 'siege_trample' },
+      priest:         { hp: 15, attack: 0.5,  speed: 0.15, range: 0.5,  lv3Perk: 'sacred_reach' },
     },
   };
 

@@ -1781,7 +1781,7 @@
       liveMelee.level === 2 &&
       liveMelee.maxHp === 120 &&
       liveMelee.hp === 120 &&
-      SIM.getUnitAttack(sim, liveMelee) === 8.5 &&
+      SIM.getUnitAttack(sim, liveMelee) === 9.5 &&
       sim.techTimeline.length === 1
     );
 
@@ -1798,7 +1798,7 @@
       liveMelee.level === 3 &&
       liveMelee.maxHp === 140 &&
       liveMelee.hp === 140 &&
-      SIM.getUnitAttack(sim, liveMelee) === 9.5 &&
+      SIM.getUnitAttack(sim, liveMelee) === 11.5 &&
       lv4Rejected &&
       sim.techTimeline.length === 2
     );
