@@ -2723,9 +2723,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
+        version: 'v2.17.0',
+        date: '2026-12-26',
+        latest: true,
+        tag: { en: 'Battle Audio & Fallen Bodies', zh: '兵种音效与战场遗体', es: 'Audio de Batalla y Cuerpos' },
+        title: {
+          en: 'Archetype Troop Sound Effects (Click, Battle & Dying) + Persistent Fading Dead Bodies',
+          zh: '全兵种点击/战斗/阵亡音效 & 战场倒地遗体（滞留后逐渐消散）',
+          es: 'Efectos de Sonido por Tropa (Clic, Batalla y Muerte) + Cuerpos Caídos Temporales',
+        },
+        items: {
+          en: [
+            '<strong>Archetype Troop Click &amp; Selection Audio</strong>: Clicking or double-clicking any troop now plays a distinct acknowledgement sound — steel draw for Melee, bowstring pluck for Archers, hoof taps &amp; horse snort for Cavalry, armor clink &amp; brass stab for Knights, bronze shield tap for Spartans, wheel/whip for Chariots, war trumpet for Elephant Riders, mystic chime for Priests, and spectral hiss for Mummies.',
+            '<strong>Upgraded Battle &amp; Dying Sound Effects</strong>: Distinct steel clashes, spear thrusts, knight strikes, arrow release &amp; arrow-hit thuds, heavy cavalry/chariot slams, elephant stomps (fixing Elephant Rider battle audio), priest casts, plus expressive procedural dying sounds (human vocal collapse + thud, horse whinny collapse, chariot splinter crash, elephant dying bellow, and mummy dust exhale).',
+            '<strong>Persistent Ground-Layer Dead Bodies</strong>: Slain troops now topple onto the ground with faction colors and impact marks, linger on the battlefield for ~13s, and smoothly fade out and disappear (rendered strictly beneath living troops in a 220-slot zero-GC pool, with Multiplayer Guest parity).',
+          ],
+          zh: [
+            '<strong>全兵种点击反馈音效</strong>：点击或双击编组不同单位时会触发专属音效——步兵出鞘声、弓手拉弦声、骑兵马蹄与喷鼻、骑士盔甲与短号、斯巴达铜盾敲击、战车轮响与鞭声、战象低吼、波斯牧师圣铃、埃及木乃伊幽风等。',
+            '<strong>全面升级战斗与阵亡音效</strong>：新增铁剑碰撞、长矛突刺、重甲斩击、箭矢命中闷响、战象震地重击与波斯法球施法音；并为各类兵种加入差异化阵亡音效（人类倒地哀嚎与重击声、战马嘶鸣倒地、战车碎裂、战象临终低鸣及木乃伊化沙消散）。',
+            '<strong>战场倒地遗体与渐隐消散</strong>：阵亡士兵会倒在地面上并保留阵营色与地面痕迹，滞留约 13 秒后平滑渐隐消失（220 槽零 GC 池、固定渲染在活体部队下方避免遮挡穿帮，且 10 人联机客机同步可见可听）。',
+          ],
+          es: [
+            '<strong>Sonidos Únicos al Seleccionar Tropas</strong>: Cada tipo de unidad responde con su propio efecto al hacer clic o agrupar (espada, cuerda de arco, cascos de caballería, armadura y trompeta de caballero, escudo espartano, carro, trompeta de elefante, campana mística y silbido de momia).',
+            '<strong>Efectos de Batalla y Muerte Mejorados</strong>: Choques metálicos, lanzas, impactos de flecha, pisotones de elefante, hechizos y sonidos de muerte diferenciados para infantería, caballería, carros, elefantes y momias.',
+            '<strong>Cuerpos Caídos en el Campo de Batalla</strong>: Las tropas caídas permanecen en el suelo con sus colores de facción unos ~13s antes de desvanecerse suavemente, dibujadas debajo de las unidades vivas y sincronizadas también en multijugador.',
+          ],
+        },
+      },
+      {
         version: 'v2.16.0',
         date: '2026-12-17',
-        latest: true,
+        latest: false,
         tag: { en: 'Interactive Tutorial', zh: '互动新手教程', es: 'Tutorial Interactivo' },
         title: {
           en: 'Live Interactive Playable Tutorial + Always-On Top-Left Exit Button',

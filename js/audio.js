@@ -43,9 +43,24 @@ window.AOE_AUDIO = (function () {
 
   // Per-SFX cooldown timestamps (ms) to prevent audio spam in large battles
   const lastPlayedAt = Object.create(null);
+  const playCounts = Object.create(null);
+  let totalPlayed = 0;
+
   const COOLDOWNS_MS = {
     click: 45,
     select: 60,
+    select_villager: 65,
+    select_miner: 65,
+    select_melee: 65,
+    select_archer: 65,
+    select_mounted_archer: 65,
+    select_cavalry: 70,
+    select_knight: 70,
+    select_chariot: 75,
+    select_spartan: 65,
+    select_elephant_rider: 90,
+    select_priest: 80,
+    select_mummy: 80,
     command: 110,
     attack: 120,
     squad: 120,
@@ -54,14 +69,24 @@ window.AOE_AUDIO = (function () {
     mine: 190,
     build: 120,
     train: 160,
-    sword: 85,
+    sword: 80,
+    spear: 85,
+    knight_strike: 95,
     arrow: 75,
-    heavy: 110,
+    arrow_hit: 85,
+    heavy: 105,
+    elephant_stomp: 130,
+    priest_cast: 140,
     hit_building: 130,
     rubble: 180,
     convert: 240,
     mummy: 240,
-    death: 130,
+    death: 115,
+    death_human: 110,
+    death_cavalry: 140,
+    death_chariot: 160,
+    death_elephant: 210,
+    death_mummy: 140,
     error: 220,
     warn: 600,
     victory: 1500,
@@ -456,6 +481,71 @@ window.AOE_AUDIO = (function () {
     osc.stop(now + dur + 0.03);
   }
 
+  // Synthesizes an expressive vocal grunt/groan/call via dual bandpass formants (F1 + F2)
+  function playFormantVoice(now, f0Start, f0End, f1, f2, dur, vol, pan, vibHz) {
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(Math.max(35, f0Start), now);
+    if (f0End && f0End !== f0Start) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(30, f0End), now + dur);
+    }
+
+    let vib = null;
+    if (vibHz && vibHz > 0) {
+      vib = ctx.createOscillator();
+      const vg = ctx.createGain();
+      vib.frequency.setValueAtTime(vibHz, now);
+      vg.gain.setValueAtTime(f0Start * 0.035, now);
+      vib.connect(vg);
+      vg.connect(osc.frequency);
+      vib.start(now);
+      vib.stop(now + dur + 0.04);
+    }
+
+    const bp1 = ctx.createBiquadFilter();
+    bp1.type = 'bandpass';
+    bp1.frequency.setValueAtTime(f1, now);
+    bp1.frequency.exponentialRampToValueAtTime(Math.max(180, f1 * 0.78), now + dur);
+    bp1.Q.value = 5.2;
+
+    const bp2 = ctx.createBiquadFilter();
+    bp2.type = 'bandpass';
+    bp2.frequency.setValueAtTime(f2, now);
+    bp2.frequency.exponentialRampToValueAtTime(Math.max(420, f2 * 0.76), now + dur);
+    bp2.Q.value = 6.0;
+
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+    g1.gain.value = 0.72;
+    g2.gain.value = 0.45;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(vol, now + Math.min(0.025, dur * 0.18));
+    env.gain.setValueAtTime(vol * 0.78, now + Math.max(0.03, dur * 0.52));
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(bp1);
+    osc.connect(bp2);
+    bp1.connect(g1);
+    bp2.connect(g2);
+    g1.connect(env);
+    g2.connect(env);
+    connectWithPan(env, sfxGain, pan);
+
+    osc.start(now);
+    osc.stop(now + dur + 0.04);
+  }
+
+  // Layered inharmonic metallic steel/bronze clang for sword, spear, and armor clashes
+  function playMetalClang(now, baseHz, dur, vol, pan) {
+    playTone(now, 'triangle', baseHz, baseHz * 0.86, dur, vol * 0.62, pan);
+    playTone(now, 'sine', baseHz * 1.49, baseHz * 1.38, dur * 0.92, vol * 0.44, pan);
+    playTone(now + 0.004, 'sine', baseHz * 2.34, baseHz * 2.12, dur * 0.68, vol * 0.28, pan);
+    playNoiseBurst(now, Math.min(0.065, dur * 0.55), 'bandpass', Math.min(6200, baseHz * 2.6), 2.8, vol * 0.58, pan);
+  }
+
   function play(name, opts) {
     if (prefs.muted || !prefs.sfx || document.hidden) return;
     if (!unlocked) return; // Don't force AudioContext before user gesture
@@ -466,10 +556,12 @@ window.AOE_AUDIO = (function () {
     const cd = COOLDOWNS_MS[name] || 80;
     if (lastPlayedAt[name] && nowMs - lastPlayedAt[name] < cd) return;
     lastPlayedAt[name] = nowMs;
+    playCounts[name] = (playCounts[name] || 0) + 1;
+    totalPlayed += 1;
 
     const pan = opts && typeof opts.pan === 'number' ? opts.pan : 0;
     const gainScale = opts && typeof opts.gain === 'number' ? Math.max(0.15, Math.min(1.2, opts.gain)) : 1;
-    const jitter = 0.95 + Math.random() * 0.1;
+    const jitter = 0.93 + Math.random() * 0.14;
     const t = c.currentTime;
 
     switch (name) {
@@ -479,6 +571,82 @@ window.AOE_AUDIO = (function () {
 
       case 'select':
         playTone(t, 'triangle', 440 * jitter, 660 * jitter, 0.075, 0.15 * gainScale, pan);
+        break;
+
+      // Archetype Unit Selection / Click Acknowledgements
+      case 'select_villager':
+        playTone(t, 'triangle', 340 * jitter, 460 * jitter, 0.075, 0.15 * gainScale, pan);
+        playFormantVoice(t + 0.015, 168 * jitter, 205 * jitter, 520, 1420, 0.11, 0.14 * gainScale, pan, 0);
+        break;
+
+      case 'select_miner':
+        playTone(t, 'triangle', 1580 * jitter, 1180 * jitter, 0.09, 0.15 * gainScale, pan);
+        playTone(t + 0.035, 'sine', 2380 * jitter, 2120 * jitter, 0.085, 0.10 * gainScale, pan);
+        break;
+
+      case 'select_melee':
+        // Crisp steel sword draw ("shing!")
+        playNoiseBurst(t, 0.11, 'bandpass', 3600 * jitter, 3.2, 0.14 * gainScale, pan);
+        playMetalClang(t + 0.015, 1340 * jitter, 0.13, 0.19 * gainScale, pan);
+        break;
+
+      case 'select_archer':
+        // Taut bowstring pluck + arrow fletching rustle
+        playTone(t, 'triangle', 310 * jitter, 185 * jitter, 0.095, 0.18 * gainScale, pan);
+        playNoiseBurst(t + 0.02, 0.075, 'highpass', 2500 * jitter, 1.4, 0.09 * gainScale, pan);
+        break;
+
+      case 'select_mounted_archer':
+        // Bowstring pluck + crisp hoof tap
+        playTone(t, 'triangle', 325 * jitter, 195 * jitter, 0.09, 0.16 * gainScale, pan);
+        playTone(t + 0.04, 'sine', 150 * jitter, 72, 0.065, 0.18 * gainScale, pan);
+        playTone(t + 0.10, 'sine', 175 * jitter, 82, 0.06, 0.14 * gainScale, pan);
+        break;
+
+      case 'select_cavalry':
+        // Double hoof clip-clop + horse snort breath
+        playTone(t, 'sine', 148 * jitter, 68, 0.065, 0.20 * gainScale, pan);
+        playTone(t + 0.07, 'sine', 178 * jitter, 78, 0.065, 0.18 * gainScale, pan);
+        playNoiseBurst(t + 0.025, 0.12, 'bandpass', 780 * jitter, 1.8, 0.15 * gainScale, pan);
+        break;
+
+      case 'select_knight':
+        // Plate-armor clink + bold brass horn stab + hoof tap
+        playMetalClang(t, 980 * jitter, 0.14, 0.18 * gainScale, pan);
+        playHornNote(t + 0.02, 62, 0.17, 0.14 * gainScale, sfxGain);
+        playTone(t + 0.08, 'sine', 140 * jitter, 64, 0.07, 0.18 * gainScale, pan);
+        break;
+
+      case 'select_chariot':
+        // Wooden wheel rattle + crisp harness whip crack
+        playNoiseBurst(t, 0.08, 'bandpass', 620 * jitter, 1.5, 0.15 * gainScale, pan);
+        playNoiseBurst(t + 0.055, 0.055, 'highpass', 2900 * jitter, 2.0, 0.18 * gainScale, pan);
+        playTone(t + 0.06, 'triangle', 480 * jitter, 220 * jitter, 0.07, 0.13 * gainScale, pan);
+        break;
+
+      case 'select_spartan':
+        // Resonant bronze spear-on-shield double tap
+        playMetalClang(t, 860 * jitter, 0.11, 0.21 * gainScale, pan);
+        playMetalClang(t + 0.085, 940 * jitter, 0.13, 0.22 * gainScale, pan);
+        break;
+
+      case 'select_elephant_rider':
+        // Deep war-elephant trumpet puff + low rumble
+        playFormantVoice(t, 145 * jitter, 235 * jitter, 460, 1080, 0.24, 0.24 * gainScale, pan, 6.5);
+        playTone(t, 'sine', 88 * jitter, 46, 0.19, 0.26 * gainScale, pan);
+        break;
+
+      case 'select_priest':
+        // Mystical resonant bell chord
+        playTone(t, 'sine', 587 * jitter, 587 * jitter, 0.24, 0.12 * gainScale, pan);
+        playTone(t + 0.04, 'sine', 880 * jitter, 880 * jitter, 0.26, 0.10 * gainScale, pan);
+        playTone(t + 0.08, 'triangle', 1175 * jitter, 1175 * jitter, 0.22, 0.07 * gainScale, pan);
+        break;
+
+      case 'select_mummy':
+        // Eerie hollow spectral hiss
+        playNoiseBurst(t, 0.18, 'bandpass', 1450 * jitter, 3.2, 0.14 * gainScale, pan);
+        playTone(t, 'sawtooth', 196 * jitter, 164 * jitter, 0.20, 0.07 * gainScale, pan);
         break;
 
       case 'command':
@@ -524,22 +692,55 @@ window.AOE_AUDIO = (function () {
         playHornNote(t + 0.11, 69, 0.28, 0.18 * gainScale, sfxGain);
         break;
 
+      // Distinct Archetype Battle Sounds
       case 'sword':
         notifyCombat();
-        playNoiseBurst(t, 0.075, 'bandpass', 3200 * jitter, 3.0, 0.17 * gainScale, pan);
-        playTone(t, 'triangle', 1120 * jitter, 520 * jitter, 0.085, 0.13 * gainScale, pan);
+        playMetalClang(t, 1180 * jitter, 0.13, 0.24 * gainScale, pan);
+        playTone(t, 'sine', 160 * jitter, 72, 0.065, 0.16 * gainScale, pan);
+        break;
+
+      case 'spear':
+        notifyCombat();
+        playMetalClang(t, 920 * jitter, 0.15, 0.25 * gainScale, pan);
+        playNoiseBurst(t, 0.07, 'highpass', 2200 * jitter, 1.8, 0.12 * gainScale, pan);
+        break;
+
+      case 'knight_strike':
+        notifyCombat();
+        playMetalClang(t, 820 * jitter, 0.17, 0.27 * gainScale, pan);
+        playTone(t, 'sine', 132 * jitter, 48, 0.12, 0.28 * gainScale, pan);
         break;
 
       case 'arrow':
         notifyCombat();
-        playTone(t, 'triangle', 260 * jitter, 145, 0.065, 0.12 * gainScale, pan);
-        playNoiseBurst(t + 0.015, 0.085, 'bandpass', 2100 * jitter, 1.8, 0.11 * gainScale, pan);
+        playTone(t, 'triangle', 275 * jitter, 142, 0.07, 0.14 * gainScale, pan);
+        playNoiseBurst(t + 0.015, 0.09, 'bandpass', 2250 * jitter, 2.0, 0.13 * gainScale, pan);
+        break;
+
+      case 'arrow_hit':
+        notifyCombat();
+        playTone(t, 'sine', 195 * jitter, 78, 0.06, 0.18 * gainScale, pan);
+        playNoiseBurst(t, 0.045, 'bandpass', 1450 * jitter, 1.8, 0.11 * gainScale, pan);
         break;
 
       case 'heavy':
         notifyCombat();
-        playTone(t, 'sine', 120 * jitter, 42, 0.15, 0.32 * gainScale, pan);
-        playNoiseBurst(t, 0.09, 'bandpass', 900 * jitter, 1.4, 0.18 * gainScale, pan);
+        playTone(t, 'sine', 124 * jitter, 42, 0.16, 0.34 * gainScale, pan);
+        playMetalClang(t + 0.01, 740 * jitter, 0.12, 0.18 * gainScale, pan);
+        playNoiseBurst(t, 0.10, 'bandpass', 880 * jitter, 1.4, 0.20 * gainScale, pan);
+        break;
+
+      case 'elephant_stomp':
+        notifyCombat();
+        playTone(t, 'sine', 96 * jitter, 30, 0.26, 0.42 * gainScale, pan);
+        playNoiseBurst(t, 0.18, 'lowpass', 460 * jitter, 0.9, 0.28 * gainScale, pan);
+        playFormantVoice(t + 0.02, 125 * jitter, 175 * jitter, 380, 880, 0.16, 0.16 * gainScale, pan, 5.0);
+        break;
+
+      case 'priest_cast':
+        notifyCombat();
+        playTone(t, 'sine', 660 * jitter, 988 * jitter, 0.18, 0.11 * gainScale, pan);
+        playTone(t + 0.03, 'triangle', 1320 * jitter, 880 * jitter, 0.20, 0.08 * gainScale, pan);
         break;
 
       case 'hit_building':
@@ -567,8 +768,47 @@ window.AOE_AUDIO = (function () {
         playTone(t + 0.04, 'sine', 370 * jitter, 311 * jitter, 0.32, 0.11 * gainScale, pan);
         break;
 
+      // Distinct Archetype Dying Sound Effects
       case 'death':
-        playTone(t, 'triangle', 165 * jitter, 68, 0.12, 0.14 * gainScale, pan);
+      case 'death_human': {
+        // Expressive human vocal collapse + body fall thud (+ subtle armor clatter)
+        const pitchVar = 0.86 + Math.random() * 0.28;
+        playFormantVoice(t, 178 * pitchVar, 86 * pitchVar, 580 * pitchVar, 1280 * pitchVar, 0.30, 0.26 * gainScale, pan, 4.5);
+        playNoiseBurst(t + 0.02, 0.14, 'bandpass', 920 * jitter, 1.6, 0.11 * gainScale, pan);
+        playTone(t + 0.14, 'sine', 105 * jitter, 42, 0.12, 0.22 * gainScale, pan);
+        playNoiseBurst(t + 0.15, 0.075, 'lowpass', 520, 1.1, 0.14 * gainScale, pan);
+        break;
+      }
+
+      case 'death_cavalry': {
+        // Rider groan + brief descending horse whinny + heavy mount fall + armor clatter
+        const pitchVar = 0.9 + Math.random() * 0.2;
+        playFormantVoice(t, 520 * pitchVar, 240 * pitchVar, 840, 1950, 0.32, 0.20 * gainScale, pan, 9.0);
+        playFormantVoice(t + 0.05, 160 * pitchVar, 84 * pitchVar, 520, 1180, 0.26, 0.19 * gainScale, pan, 4.0);
+        playTone(t + 0.17, 'sine', 96 * jitter, 36, 0.18, 0.30 * gainScale, pan);
+        playMetalClang(t + 0.19, 760 * jitter, 0.12, 0.14 * gainScale, pan);
+        break;
+      }
+
+      case 'death_chariot':
+        // Wood splinter crash + descending horse whinny + wheel collapse
+        playNoiseBurst(t, 0.18, 'bandpass', 1100 * jitter, 1.2, 0.24 * gainScale, pan);
+        playFormantVoice(t + 0.03, 490 * jitter, 220 * jitter, 820, 1850, 0.30, 0.18 * gainScale, pan, 8.5);
+        playTone(t + 0.14, 'sine', 92 * jitter, 34, 0.22, 0.32 * gainScale, pan);
+        break;
+
+      case 'death_elephant':
+        // Deep war-elephant dying bellow + seismic ground crash
+        playFormantVoice(t, 195 * jitter, 68 * jitter, 420, 960, 0.52, 0.32 * gainScale, pan, 5.5);
+        playTone(t + 0.22, 'sine', 82 * jitter, 26, 0.32, 0.42 * gainScale, pan);
+        playNoiseBurst(t + 0.22, 0.26, 'lowpass', 380, 0.8, 0.28 * gainScale, pan);
+        break;
+
+      case 'death_mummy':
+        // Dry sandy dissipation + hollow spectral drop
+        playNoiseBurst(t, 0.34, 'bandpass', 1650 * jitter, 1.9, 0.19 * gainScale, pan);
+        playTone(t, 'sawtooth', 240 * jitter, 98 * jitter, 0.32, 0.09 * gainScale, pan);
+        playTone(t + 0.04, 'sine', 420 * jitter, 165 * jitter, 0.28, 0.08 * gainScale, pan);
         break;
 
       case 'error':
@@ -595,6 +835,53 @@ window.AOE_AUDIO = (function () {
         playHornNote(t + 0.88, 50, 0.8, 0.22, sfxGain);
         break;
     }
+  }
+
+  function playUnitSelect(unitType, opts) {
+    const o = opts || {};
+    let key = 'select';
+    if (o.undead) key = 'select_mummy';
+    else if (unitType === 'villager') key = 'select_villager';
+    else if (unitType === 'miner') key = 'select_miner';
+    else if (unitType === 'melee') key = 'select_melee';
+    else if (unitType === 'archer') key = o.isMountedArcher ? 'select_mounted_archer' : 'select_archer';
+    else if (unitType === 'cavalry') key = 'select_cavalry';
+    else if (unitType === 'knight') key = 'select_knight';
+    else if (unitType === 'chariot') key = 'select_chariot';
+    else if (unitType === 'spartan') key = 'select_spartan';
+    else if (unitType === 'elephant_rider') key = 'select_elephant_rider';
+    else if (unitType === 'priest') key = 'select_priest';
+    play(key, o);
+    return key;
+  }
+
+  function playUnitDeath(unitType, opts) {
+    const o = opts || {};
+    let key = 'death_human';
+    if (o.undead) key = 'death_mummy';
+    else if (unitType === 'elephant_rider') key = 'death_elephant';
+    else if (unitType === 'chariot') key = 'death_chariot';
+    else if (unitType === 'cavalry' || unitType === 'knight' || (unitType === 'archer' && o.isMountedArcher)) {
+      key = 'death_cavalry';
+    }
+    play(key, o);
+    return key;
+  }
+
+  function getStats() {
+    return {
+      unlocked,
+      muted: prefs.muted,
+      ctxState: ctx ? ctx.state : 'uninitialized',
+      combatHeat,
+      totalPlayed,
+      counts: Object.assign({}, playCounts),
+    };
+  }
+
+  function resetStats() {
+    totalPlayed = 0;
+    for (const k in playCounts) delete playCounts[k];
   }
 
   function notifyCombat() {
@@ -738,6 +1025,10 @@ window.AOE_AUDIO = (function () {
   return {
     unlock,
     play,
+    playUnitSelect,
+    playUnitDeath,
+    getStats,
+    resetStats,
     notifyCombat,
     setScene,
     setMuted,

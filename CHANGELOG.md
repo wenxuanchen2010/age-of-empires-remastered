@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.17.0] - 2026-12-26
+### Added — Archetype Troop Sound Effects & Persistent Ground-Layer Dead Bodies
+- **Per-Archetype Unit Click, Battle & Dying Audio (`js/audio.js`, `js/mapView.js`, `js/renderFx.js`, `js/gameSim.js`)**: Added zero-asset procedural foley & formant-synthesized SFX for every unit archetype:
+  - *Unit Click / Double-Click*: distinct cues for Villager, Miner, Melee, Archer, Mounted Archer, Cavalry, Knight, Chariot, Spartan, Elephant Rider, Priest, and Egyptian Mummy (`AOE_AUDIO.playUnitSelect`).
+  - *Battle*: layered steel sword clashes, bronze spear thrusts, heavy knight strikes, bow twang + arrow impact thuds (`arrow_hit`), cavalry/chariot slams, war-elephant stomps (fixing `'elephant'` → `'elephant_rider'`), and priest orb casts.
+  - *Dying*: expressive formant vocal collapse + body fall thud (`death_human`), descending horse whinny + armor fall (`death_cavalry`), wooden chariot crash (`death_chariot`), elephant dying bellow (`death_elephant`), and sandy mummy dissipation (`death_mummy`), all stereo-panned and cooldown-throttled through the master compressor.
+- **Persistent Fading Ground-Layer Dead Bodies (`js/renderFx.js`, `js/renderWorld.js`)**: Upgraded to a 220-slot zero-allocation corpse pool (`0.42s` fall → `12.5s` fallen body on terrain with faction colors & ground stain → `3.5s` smooth fade-out; Egyptian Mummies dissolve rapidly in teal wisps), rendered in a dedicated ground pass strictly *under* living units and buildings.
+- **Multiplayer Guest Parity (`js/gameSim.js`)**: `applySnapshot()` now infers fallen corpses, dying SFX, and melee combat slashes on Guest clients with zero extra network payload.
+
 ## [v2.16.0] - 2026-12-17
 ### Added — Live Interactive Playable Tutorial + Persistent Top-Left Exit Button
 - **Main Menu Tutorial Entry (`index.html`, `js/menu.js`, `css/styles.css`)**: Added a prominent **Tutorial** button on the Main Menu header that launches the live 7-step interactive training scenario in 1 click without overwriting saved skirmish settings.

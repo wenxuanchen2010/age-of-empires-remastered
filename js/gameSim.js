@@ -3488,7 +3488,7 @@ window.AOE_GAME_SIM = (function () {
     return 0;
   }
 
-  function applyDamageToUnit(sim, targetUnit, baseDamage, attacker, attackerTypeOverride, attackerSlotOverride) {
+  function applyDamageToUnit(sim, targetUnit, baseDamage, attacker, attackerTypeOverride, attackerSlotOverride, opts) {
     // Egyptian undead mummies stay alive at 1 HP for their full 2-second undead duration
     if (targetUnit.undead) return;
 
@@ -3513,6 +3513,7 @@ window.AOE_GAME_SIM = (function () {
       x: targetUnit.x,
       y: targetUnit.y,
       isCrit: bonus > 0,
+      isRanged: Boolean(opts && opts.isRanged),
     });
 
     // Persia Priest: mark enemy troop for 30s conversion window if it dies
@@ -4401,7 +4402,9 @@ window.AOE_GAME_SIM = (function () {
       if (dist <= step + 0.25) {
         const attacker = getUnitById(sim, proj.attackerId);
         if (tUnit && tUnit.hp > 0) {
-          applyDamageToUnit(sim, tUnit, proj.damage, attacker, proj.attackerType || null, proj.ownerSlot);
+          applyDamageToUnit(sim, tUnit, proj.damage, attacker, proj.attackerType || null, proj.ownerSlot, {
+            isRanged: proj.attackerType !== 'priest',
+          });
         } else if (tBld && tBld.hp > 0) {
           applyDamageToBuilding(sim, tBld, proj.damage, proj.ownerSlot);
         }
@@ -5119,7 +5122,7 @@ window.AOE_GAME_SIM = (function () {
               damage: def.attack,
               angle: Math.atan2(targetY - u.y, targetX - u.x),
             });
-            pushVisualEvent(sim, { kind: 'arrow_shot', x: u.x, y: u.y });
+            pushVisualEvent(sim, { kind: 'arrow_shot', x: u.x, y: u.y, attackerType: u.type });
           } else {
             const ownerP = getPlayerBySlot(sim, u.ownerSlot);
             pushVisualEvent(sim, {
@@ -5676,14 +5679,35 @@ window.AOE_GAME_SIM = (function () {
 
     // Merge units preserving smooth interpolation targets (_netX, _netY)
     const prevUnits = new Map(sim.units.map((u) => [u.id, u]));
+    const nextUnitIds = new Set();
     if (Array.isArray(snap.u)) {
       sim.units = snap.u.map((us) => {
+        nextUnitIds.add(us.id);
         const old = prevUnits.get(us.id);
         const curX = old ? old.x : us.x;
         const curY = old ? old.y : us.y;
         const jump = Math.hypot(us.x - curX, us.y - curY) > 4.5;
         const nextX = jump ? us.x : curX;
         const nextY = jump ? us.y : curY;
+        // Infer melee strike FX & SFX on Guests when a unit starts an attack swing
+        if (
+          old &&
+          (us.aa || 0) > 0.2 &&
+          (old.attackAnimTimer || 0) <= 0.14 &&
+          !isWorkerType(us.t) &&
+          us.t !== 'archer' &&
+          us.t !== 'priest'
+        ) {
+          const ownerP = getPlayerBySlot(sim, us.o);
+          pushVisualEvent(sim, {
+            kind: 'slash',
+            x: us.x + (us.fa || 1) * 0.45,
+            y: us.y,
+            angle: (us.fa || 1) >= 0 ? 0 : Math.PI,
+            unitType: us.t,
+            color: ownerP ? ownerP.color.hex : '#f8fafc',
+          });
+        }
         const uObj = {
           id: us.id,
           label: us.l,
@@ -5729,6 +5753,24 @@ window.AOE_GAME_SIM = (function () {
           }
         }
         return uObj;
+      });
+
+      // Multiplayer Guest Parity: infer fallen corpses & dying SFX for disappeared combat/damaged units
+      prevUnits.forEach((oldU, oldId) => {
+        if (nextUnitIds.has(oldId)) return;
+        // Skip villagers that were completing training into a military unit
+        if (oldU.type === 'villager' && oldU.state === 'training') return;
+        const ownerP = getPlayerBySlot(sim, oldU.ownerSlot);
+        pushVisualEvent(sim, {
+          kind: 'death',
+          x: oldU.x,
+          y: oldU.y,
+          type: oldU.type,
+          colorHex: ownerP ? ownerP.color.hex : '#888888',
+          facing: oldU.facing || 1,
+          isMountedArcher: Boolean(oldU.isMountedArcher),
+          undead: Boolean(oldU.undead),
+        });
       });
     }
 

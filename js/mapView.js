@@ -2399,8 +2399,17 @@ window.AOE_MAP_VIEW = (function () {
         hideAllPopups();
         refreshSquadUI();
         if (grouped.length > 0) {
-          if (window.AOE_AUDIO && window.AOE_AUDIO.play) {
-            window.AOE_AUDIO.play('click');
+          if (window.AOE_AUDIO) {
+            const pan = Math.max(-0.75, Math.min(0.75, (clickedOwnUnit.x - camera.x) / 14));
+            if (typeof window.AOE_AUDIO.playUnitSelect === 'function') {
+              window.AOE_AUDIO.playUnitSelect(clickedOwnUnit.type, {
+                pan,
+                gain: 0.9,
+                undead: Boolean(clickedOwnUnit.undead),
+                isMountedArcher: Boolean(clickedOwnUnit.isMountedArcher),
+              });
+            }
+            window.AOE_AUDIO.play('squad', { gain: 0.72 });
           }
           const mySocId = SIM.getPlayerSocietyId(sim, mySlot);
           const uLabel = I18N
@@ -2427,6 +2436,15 @@ window.AOE_MAP_VIEW = (function () {
       };
       unpausePrevIfGuest(clickedOwnUnit.id);
       SIM.selectUnit(sim, clickedOwnUnit.id);
+      if (window.AOE_AUDIO && typeof window.AOE_AUDIO.playUnitSelect === 'function') {
+        const pan = Math.max(-0.75, Math.min(0.75, (clickedOwnUnit.x - camera.x) / 14));
+        window.AOE_AUDIO.playUnitSelect(clickedOwnUnit.type, {
+          pan,
+          gain: 0.92,
+          undead: Boolean(clickedOwnUnit.undead),
+          isMountedArcher: Boolean(clickedOwnUnit.isMountedArcher),
+        });
+      }
       if (netMode === 'guest' && SIM.isWorkerType(clickedOwnUnit.type)) {
         window.AOE_NET.sendCommand('pause_villager', { unitId: clickedOwnUnit.id, paused: true });
       }
@@ -2446,6 +2464,19 @@ window.AOE_MAP_VIEW = (function () {
     if (clickedAnyUnit) {
       unpausePrevIfGuest(null);
       SIM.selectUnit(sim, clickedAnyUnit.id);
+      if (window.AOE_AUDIO) {
+        const pan = Math.max(-0.75, Math.min(0.75, (clickedAnyUnit.x - camera.x) / 14));
+        if (typeof window.AOE_AUDIO.playUnitSelect === 'function') {
+          window.AOE_AUDIO.playUnitSelect(clickedAnyUnit.type, {
+            pan,
+            gain: 0.62,
+            undead: Boolean(clickedAnyUnit.undead),
+            isMountedArcher: Boolean(clickedAnyUnit.isMountedArcher),
+          });
+        } else {
+          window.AOE_AUDIO.play('select', { pan, gain: 0.65 });
+        }
+      }
       hideAllPopups();
       refreshSquadUI();
       if (SIM.isWorkerType(clickedAnyUnit.type)) {
@@ -2521,6 +2552,7 @@ window.AOE_MAP_VIEW = (function () {
     if (enemyUnit) {
       if (netMode === 'guest') window.AOE_NET.sendCommand('attack_unit', { unitId: u.id, targetUnitId: enemyUnit.id });
       else SIM.commandUnitAttackUnit(sim, u.id, enemyUnit.id);
+      if (window.AOE_AUDIO) window.AOE_AUDIO.play('attack', { gain: 0.85 });
       refreshTroopPopup();
       return;
     }
@@ -2528,11 +2560,13 @@ window.AOE_MAP_VIEW = (function () {
     if (enemyBld) {
       if (netMode === 'guest') window.AOE_NET.sendCommand('attack_building', { unitId: u.id, targetBuildingId: enemyBld.id });
       else SIM.commandUnitAttackBuilding(sim, u.id, enemyBld.id);
+      if (window.AOE_AUDIO) window.AOE_AUDIO.play('attack', { gain: 0.85 });
       refreshTroopPopup();
       return;
     }
     if (netMode === 'guest') window.AOE_NET.sendCommand('move_unit', { unitId: u.id, x: tx, y: ty, mode: 'go' });
     else SIM.commandUnitMove(sim, u.id, tx, ty, 'go');
+    if (window.AOE_AUDIO) window.AOE_AUDIO.play('command', { gain: 0.82 });
     refreshTroopPopup();
   }
 
@@ -4097,6 +4131,30 @@ window.AOE_MAP_VIEW = (function () {
     window.AOE_PERF_LAST_DRAW_MS = _tEnd - _tDraw0;
     window.AOE_PERF_LAST_WORK_MS = _workMs;
     updateDynamicRes(_workMs, dt);
+
+    // Optional URL-gated Audio & Corpse telemetry readout (?debug_audio_fx=1) for automated verification
+    if (window._aoeDebugAudioFxEl || (window.location && window.location.search.includes('debug_audio_fx=1'))) {
+      if (!window._aoeDebugAudioFxEl && elGameScreen) {
+        const dEl = document.createElement('pre');
+        dEl.id = 'debug-audio-fx';
+        dEl.style.cssText =
+          'position:fixed;bottom:8px;left:8px;z-index:9990;margin:0;padding:6px 8px;' +
+          'background:rgba(10,10,12,0.86);color:#9ae6b4;font:600 10px/1.3 monospace;' +
+          'border:1px solid rgba(104,211,145,0.45);border-radius:6px;pointer-events:none;max-width:340px;white-space:pre-wrap;';
+        elGameScreen.appendChild(dEl);
+        window._aoeDebugAudioFxEl = dEl;
+      }
+      if (window._aoeDebugAudioFxEl && (!window._aoeDebugAudioFxLast || now - window._aoeDebugAudioFxLast > 150)) {
+        window._aoeDebugAudioFxLast = now;
+        const aStats = window.AOE_AUDIO && window.AOE_AUDIO.getStats ? window.AOE_AUDIO.getStats() : null;
+        const cStats = window.AOE_RENDER_FX && window.AOE_RENDER_FX.getCorpseStats ? window.AOE_RENDER_FX.getCorpseStats() : null;
+        window._aoeDebugAudioFxEl.textContent = JSON.stringify({
+          frameMs: Number(_workMs.toFixed(1)),
+          audio: aStats ? { unlocked: aStats.unlocked, state: aStats.ctxState, total: aStats.totalPlayed, counts: aStats.counts } : null,
+          corpses: cStats,
+        });
+      }
+    }
 
     rafId = requestAnimationFrame(tickFrame);
   }

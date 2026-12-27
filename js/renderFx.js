@@ -8,7 +8,14 @@ window.AOE_RENDER_FX = (function () {
   const MAX_PARTICLES = 480;
   const MAX_SLASHES = 72;
   const MAX_BEAMS = 24;
-  const MAX_DEATHS = 48;
+  const MAX_DEATHS = 220;
+
+  // Corpse lifecycle durations (seconds)
+  const CORPSE_FALL_DUR = 0.42;
+  const CORPSE_LINGER_DUR = 12.5;
+  const CORPSE_FADE_DUR = 3.5;
+  const MUMMY_LINGER_DUR = 1.1;
+  const MUMMY_FADE_DUR = 1.0;
 
   // Fixed pre-allocated pools
   const particles = new Array(MAX_PARTICLES);
@@ -67,10 +74,19 @@ window.AOE_RENDER_FX = (function () {
       x: 0,
       y: 0,
       age: 0,
-      life: 0.65,
+      fallDur: CORPSE_FALL_DUR,
+      lingerDur: CORPSE_LINGER_DUR,
+      fadeDur: CORPSE_FADE_DUR,
+      life: CORPSE_FALL_DUR + CORPSE_LINGER_DUR + CORPSE_FADE_DUR,
       visualKey: 'melee',
+      unitType: 'melee',
       colorHex: '#2b6cb0',
       facing: 1,
+      fallDir: 1,
+      rotJitter: 0,
+      isMummy: false,
+      isMounted: false,
+      isElephant: false,
     };
   }
   let dCursor = 0;
@@ -129,17 +145,70 @@ window.AOE_RENDER_FX = (function () {
     b.isMummy = Boolean(isMummy);
   }
 
+  function pickCorpseSlot() {
+    // Prefer an inactive slot first; if full (>220 simultaneous corpses), recycle the oldest one cleanly
+    for (let i = 0; i < MAX_DEATHS; i++) {
+      const idx = (dCursor + i) % MAX_DEATHS;
+      if (!deaths[idx].active) {
+        dCursor = (idx + 1) % MAX_DEATHS;
+        return deaths[idx];
+      }
+    }
+    let oldest = deaths[0];
+    for (let i = 1; i < MAX_DEATHS; i++) {
+      if (deaths[i].age > oldest.age) oldest = deaths[i];
+    }
+    return oldest;
+  }
+
   function spawnDeath(ev) {
-    const d = deaths[dCursor];
-    dCursor = (dCursor + 1) % MAX_DEATHS;
+    const d = pickCorpseSlot();
+    const isMummy = Boolean(ev.undead);
+    const uType = ev.type || 'melee';
+    const isMounted =
+      uType === 'cavalry' || uType === 'knight' || uType === 'chariot' || (uType === 'archer' && Boolean(ev.isMountedArcher));
+    const isElephant = uType === 'elephant_rider';
+    const linger = isMummy ? MUMMY_LINGER_DUR : CORPSE_LINGER_DUR;
+    const fade = isMummy ? MUMMY_FADE_DUR : CORPSE_FADE_DUR;
+    const hash = Math.sin(ev.x * 12.9898 + ev.y * 78.233) * 43758.5453;
+    const frac = hash - Math.floor(hash);
+
     d.active = true;
     d.x = ev.x;
     d.y = ev.y;
     d.age = 0;
-    d.life = 0.62;
-    d.visualKey = ev.undead ? 'mummy' : ev.type === 'archer' && ev.isMountedArcher ? 'mounted_archer' : ev.type;
+    d.fallDur = CORPSE_FALL_DUR;
+    d.lingerDur = linger;
+    d.fadeDur = fade;
+    d.life = CORPSE_FALL_DUR + linger + fade;
+    d.visualKey = isMummy ? 'mummy' : uType === 'archer' && ev.isMountedArcher ? 'mounted_archer' : uType;
+    d.unitType = uType;
     d.colorHex = ev.colorHex || '#888888';
     d.facing = ev.facing || 1;
+    d.fallDir = frac < 0.5 ? 1 : -1;
+    d.rotJitter = (frac - 0.5) * 0.34;
+    d.isMummy = isMummy;
+    d.isMounted = isMounted;
+    d.isElephant = isElephant;
+
+    // Emit brief fall dust / teal mummy wisps on impact
+    const puffCount = isElephant ? 8 : isMounted ? 5 : 4;
+    for (let k = 0; k < puffCount; k++) {
+      const a = (k / puffCount) * Math.PI * 2 + frac * 1.5;
+      const spd = (isElephant ? 1.5 : 0.9) + Math.random() * 0.9;
+      spawnParticle(
+        isMummy ? 4 : 0,
+        ev.x + (Math.random() - 0.5) * 0.35,
+        ev.y + 0.08,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd * 0.45 - (isMummy ? 1.2 : 0.45),
+        isMummy ? 0.65 : 0.48,
+        isElephant ? 0.22 : 0.13,
+        0.18,
+        isMummy ? (k % 2 === 0 ? '#34d399' : '#f2d586') : '#c9b796',
+        isMummy ? 0.85 : 0.46
+      );
+    }
   }
 
   function ingestSimEvents(sim, viewMinX, viewMaxX, viewMinY, viewMaxY) {
@@ -168,9 +237,26 @@ window.AOE_RENDER_FX = (function () {
       const ev = evs[i];
       if (ev.kind === 'slash') {
         spawnSlash(ev.x, ev.y, ev.angle, ev.unitType, ev.color);
-        const heavy = ev.unitType === 'cavalry' || ev.unitType === 'knight' || ev.unitType === 'chariot' || ev.unitType === 'elephant';
-        triggerSpatialSfx(heavy ? 'heavy' : 'sword', ev.x, ev.y, heavy ? 0.85 : 0.72);
+        let battleSfx = 'sword';
+        let battleGain = 0.78;
+        if (ev.unitType === 'elephant_rider') {
+          battleSfx = 'elephant_stomp';
+          battleGain = 0.95;
+        } else if (ev.unitType === 'knight') {
+          battleSfx = 'knight_strike';
+          battleGain = 0.88;
+        } else if (ev.unitType === 'spartan') {
+          battleSfx = 'spear';
+          battleGain = 0.84;
+        } else if (ev.unitType === 'cavalry' || ev.unitType === 'chariot') {
+          battleSfx = 'heavy';
+          battleGain = 0.88;
+        }
+        triggerSpatialSfx(battleSfx, ev.x, ev.y, battleGain);
       } else if (ev.kind === 'hit') {
+        if (ev.isRanged) {
+          triggerSpatialSfx('arrow_hit', ev.x, ev.y, 0.72);
+        }
         const count = ev.isCrit ? 5 : 3;
         for (let k = 0; k < count; k++) {
           const a = Math.random() * Math.PI * 2;
@@ -260,7 +346,28 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'death') {
-        triggerSpatialSfx('death', ev.x, ev.y, 0.65);
+        if (AUDIO && typeof AUDIO.playUnitDeath === 'function') {
+          if (hasView) {
+            const margin = 5;
+            if (ev.x >= viewMinX - margin && ev.x <= viewMaxX + margin && ev.y >= viewMinY - margin && ev.y <= viewMaxY + margin) {
+              const pan = (ev.x - viewMidX) / viewHalfW;
+              AUDIO.playUnitDeath(ev.type, {
+                pan,
+                gain: 0.9,
+                undead: Boolean(ev.undead),
+                isMountedArcher: Boolean(ev.isMountedArcher),
+              });
+            }
+          } else {
+            AUDIO.playUnitDeath(ev.type, {
+              gain: 0.85,
+              undead: Boolean(ev.undead),
+              isMountedArcher: Boolean(ev.isMountedArcher),
+            });
+          }
+        } else {
+          triggerSpatialSfx('death', ev.x, ev.y, 0.85);
+        }
         spawnDeath(ev);
       } else if (ev.kind === 'rubble') {
         triggerSpatialSfx('rubble', ev.x, ev.y, 0.95);
@@ -281,7 +388,7 @@ window.AOE_RENDER_FX = (function () {
           );
         }
       } else if (ev.kind === 'arrow_shot') {
-        triggerSpatialSfx('arrow', ev.x, ev.y, 0.62);
+        triggerSpatialSfx(ev.attackerType === 'priest' ? 'priest_cast' : 'arrow', ev.x, ev.y, 0.68);
       }
     }
     evs.length = 0;
@@ -449,19 +556,87 @@ window.AOE_RENDER_FX = (function () {
     return deaths;
   }
 
+  function getCorpseStats() {
+    let activeCount = 0;
+    let fallingCount = 0;
+    let lyingCount = 0;
+    let fadingCount = 0;
+    for (let i = 0; i < MAX_DEATHS; i++) {
+      const d = deaths[i];
+      if (!d.active) continue;
+      activeCount++;
+      if (d.age < d.fallDur) fallingCount++;
+      else if (d.age < d.fallDur + d.lingerDur) lyingCount++;
+      else fadingCount++;
+    }
+    return { activeCount, maxSlots: MAX_DEATHS, fallingCount, lyingCount, fadingCount };
+  }
+
   function drawDeathGhost(ctx, d, sx, sy, tilePx, SPR) {
-    const t = Math.min(1, d.age / d.life);
+    const fallT = Math.min(1, d.age / Math.max(0.01, d.fallDur));
+    const easeFall = 1 - (1 - fallT) * (1 - fallT);
+    const fadeStart = d.fallDur + d.lingerDur;
+    const fadeT = d.age <= fadeStart ? 0 : Math.min(1, (d.age - fadeStart) / Math.max(0.01, d.fadeDur));
+    const alpha = Math.max(0, (1 - fadeT) * (d.isMummy ? 0.78 : 0.92));
+    if (alpha <= 0.01) return;
+
     const spr = SPR.getUnitSprite(d.visualKey, d.colorHex, d.facing, 'idle0', false);
     const scale = tilePx / (SPR.BASE_PPW * SPR.SUPERSAMPLE);
     const dw = spr.canvas.width * scale;
     const dh = spr.canvas.height * scale;
+
     ctx.save();
-    ctx.globalAlpha = Math.max(0, 1 - t) * 0.85;
-    ctx.translate(sx, sy);
-    ctx.rotate(d.facing * t * 1.45);
-    ctx.scale(1, Math.max(0.25, 1 - t * 0.5));
+    ctx.globalAlpha = alpha;
+
+    // 1. Ground battlefield impact patch & soft corpse contact shadow
+    const rx = tilePx * (d.isElephant ? 0.92 : d.isMounted ? 0.68 : 0.44);
+    const ry = tilePx * (d.isElephant ? 0.42 : d.isMounted ? 0.30 : 0.21);
+    ctx.fillStyle = d.isMummy ? 'rgba(20, 120, 96, 0.32)' : 'rgba(92, 22, 22, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(sx + d.fallDir * rx * 0.18, sy + ry * 0.22, rx * (0.45 + 0.55 * easeFall), ry * (0.45 + 0.55 * easeFall), d.rotJitter * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(12, 10, 8, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(sx + d.fallDir * rx * 0.12, sy + ry * 0.14, rx * 0.88, ry * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Fallen unit body rotated flat on terrain (preserving faction tunic/armor/mount readability)
+    ctx.translate(sx, sy + tilePx * 0.08 * easeFall);
+    ctx.rotate(d.fallDir * easeFall * (1.42 + d.rotJitter));
+    ctx.scale(1, 1 - easeFall * 0.22);
     ctx.drawImage(spr.canvas, -spr.anchorX * scale, -spr.anchorY * scale, dw, dh);
+
+    // Subtle dark overlay tint once fallen so dead bodies visually recede below bright standing troops
+    if (easeFall > 0.6 && !d.isMummy) {
+      ctx.globalAlpha = alpha * 0.24;
+      ctx.fillStyle = '#1a120d';
+      ctx.beginPath();
+      ctx.ellipse(0, -tilePx * 0.15, rx * 0.65, ry * 0.85, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
+  }
+
+  // Dedicated Ground-Layer Pass: renders all active fallen bodies UNDER live buildings and units
+  function drawGroundCorpses(ctx, camX, camY, halfW, halfH, tilePx, SPR, world, fogEnabled) {
+    if (!SPR) return;
+    const width = world ? world.width : 0;
+    const height = world ? world.height : 0;
+    const explored = world ? world.explored : null;
+    for (let i = 0; i < MAX_DEATHS; i++) {
+      const d = deaths[i];
+      if (!d.active) continue;
+      if (fogEnabled && explored && width > 0) {
+        const gx = Math.min(width - 1, Math.max(0, Math.floor(d.x)));
+        const gy = Math.min(height - 1, Math.max(0, Math.floor(d.y)));
+        if (explored[gy * width + gx] === 0) continue;
+      }
+      const sx = halfW + (d.x - camX) * tilePx;
+      const sy = halfH + (d.y - camY) * tilePx;
+      if (sx < -72 || sx > halfW * 2 + 72 || sy < -72 || sy > halfH * 2 + 72) continue;
+      drawDeathGhost(ctx, d, sx, sy, tilePx, SPR);
+    }
   }
 
   function drawProjectiles(ctx, sim, camX, camY, halfW, halfH, tilePx) {
@@ -650,7 +825,9 @@ window.AOE_RENDER_FX = (function () {
     clear,
     update,
     getActiveDeaths,
+    getCorpseStats,
     drawDeathGhost,
+    drawGroundCorpses,
     drawProjectiles,
     drawOverlayFx,
   };

@@ -1181,7 +1181,14 @@ window.AOE_RENDER_WORLD = (function () {
     }
 
     // -----------------------------------------------------------------------
-    // PASS 4: PAINTER'S ALGORITHM Y-SORTED BUILDINGS, UNITS & DEATH GHOSTS
+    // PASS 3.5: GROUND-LAYER FALLEN CORPSES (drawn strictly UNDER live units & buildings)
+    // -----------------------------------------------------------------------
+    if (FX && typeof FX.drawGroundCorpses === 'function') {
+      FX.drawGroundCorpses(ctx, camera.x, camera.y, halfW, halfH, tilePx, SPR, world, fogEnabled);
+    }
+
+    // -----------------------------------------------------------------------
+    // PASS 4: PAINTER'S ALGORITHM Y-SORTED BUILDINGS & LIVING UNITS
     // -----------------------------------------------------------------------
     const _tP4 = _prof ? performance.now() : 0;
     if (_prof) {
@@ -1236,19 +1243,6 @@ window.AOE_RENDER_WORLD = (function () {
       const pad = tilePx * 2.2;
       if (sx + pad < 0 || sx - pad > viewW || sy + pad < 0 || sy - pad > viewH) continue;
       pushSortItem(3, gm, gm.y + 0.3, sx, sy);
-    }
-
-    // Collect active death ghosts
-    if (FX) {
-      const deaths = FX.getActiveDeaths();
-      for (let i = 0; i < deaths.length; i++) {
-        const d = deaths[i];
-        if (!d.active) continue;
-        const sx = originX + d.x * tilePx;
-        const sy = originY + d.y * tilePx;
-        if (sx + 50 < 0 || sx - 50 > viewW || sy + 50 < 0 || sy - 50 > viewH) continue;
-        pushSortItem(2, d, d.y - 0.1, sx, sy);
-      }
     }
 
     // Zero-allocation in-place sort directly on sortPool[0..sortCount-1]
