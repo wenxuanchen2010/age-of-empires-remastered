@@ -181,6 +181,7 @@ window.AOE_MAP_VIEW = (function () {
   let btnBpopAddVillager = null;
   let btnBpopTrain1 = null;
   let btnBpopTrain2 = null;
+  let elBpopResearchBox = null;
   let btnBpopRepair = null;
   let btnBpopMove = null;
 
@@ -569,6 +570,7 @@ window.AOE_MAP_VIEW = (function () {
     btnBpopAddVillager = document.getElementById('bpop-add-villager');
     btnBpopTrain1 = document.getElementById('bpop-train-1');
     btnBpopTrain2 = document.getElementById('bpop-train-2');
+    elBpopResearchBox = document.getElementById('bpop-research-box');
     btnBpopRepair = document.getElementById('bpop-repair');
     btnBpopMove = document.getElementById('bpop-move');
 
@@ -2893,6 +2895,15 @@ window.AOE_MAP_VIEW = (function () {
           ? t('training_busy')
           : t('available_station');
         extra = `${statusTag} · ${extra}`;
+      } else if (b.type === 'military_school') {
+        if (b.researchTask) {
+          const rem = Math.max(0, (b.researchDuration || 35) - (b.researchTimer || 0)).toFixed(1);
+          const isMA = b.researchTask === 'archer' && ownerSocId === 'mongolia';
+          const uLbl = I18N ? I18N.unitName(b.researchTask, isMA) : b.researchTask;
+          extra = t('ms_researching_status', { unit: uLbl, lvl: b.researchTargetLevel || 2, rem });
+        } else {
+          extra = `${t('ms_ready_status')} · ${extra}`;
+        }
       } else if (b.type === 'archer_tower') {
         const effRange = SIM.getTowerEffectiveRange(world, b);
         extra = t('tower_stats', { dmg: def.attack, range: effRange.toFixed(1) });
@@ -3022,6 +3033,146 @@ window.AOE_MAP_VIEW = (function () {
     bindBpopTrainBtn(btnBpopTrain1);
     bindBpopTrainBtn(btnBpopTrain2);
 
+    // 1c. Military School Troop Level Research Panel (Lv.1 -> Lv.2 Veteran -> Lv.3 Elite)
+    if (elBpopResearchBox) {
+      if (b.type === 'military_school' && !isConstructing && !isRelocating && SIM.getUpgradeableUnitTypesForPlayer) {
+        elBpopResearchBox.classList.remove('hidden');
+        const TLC = window.AOE_DATA.TROOP_LEVEL_CONFIG;
+        const unitList = SIM.getUpgradeableUnitTypesForPlayer(sim, mySlot);
+        const langNow = I18N ? I18N.getLang() : 'en';
+        const resSig = `${b.id}|${mySocId}|${langNow}|${unitList.join(',')}`;
+
+        if (elBpopResearchBox.dataset.sig !== resSig) {
+          elBpopResearchBox.dataset.sig = resSig;
+          elBpopResearchBox.innerHTML = '';
+
+          const activeWrap = document.createElement('div');
+          activeWrap.className = 'bpop-research-active hidden';
+          activeWrap.innerHTML = `
+            <div class="bpop-research-active-head">
+              <span class="bpop-res-label"></span>
+              <span class="bpop-res-rem"></span>
+            </div>
+            <div class="bpop-research-bar"><div class="bpop-research-fill" style="width:0%"></div></div>
+          `;
+          elBpopResearchBox.appendChild(activeWrap);
+
+          unitList.forEach((ut) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'bpop-upgrade-btn';
+            btn.dataset.unitType = ut;
+            btn.innerHTML = `
+              <div class="bpop-upg-row">
+                <span class="bpop-upg-name"></span>
+                <span class="lv-pill lv1">Lv.1</span>
+              </div>
+              <div class="bpop-upg-meta"></div>
+              <div class="bpop-upg-perk hidden"></div>
+            `;
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (!sim || !sim.selectedBuildingId) return;
+              if (netMode === 'guest') {
+                window.AOE_NET.sendCommand('research_unit_upgrade', {
+                  buildingId: sim.selectedBuildingId,
+                  unitType: ut,
+                });
+                return;
+              }
+              const res = SIM.startUnitLevelResearch(sim, mySlot, sim.selectedBuildingId, ut);
+              if (res.ok) {
+                refreshBasePopup();
+                updateHudCounters();
+              }
+            });
+            elBpopResearchBox.appendChild(btn);
+          });
+        }
+
+        // Patch active progress bar & per-unit upgrade button state cleanly in place (no DOM thrashing!)
+        const activeWrap = elBpopResearchBox.querySelector('.bpop-research-active');
+        if (activeWrap) {
+          if (b.researchTask) {
+            const dur = Math.max(1, b.researchDuration || 35);
+            const pct = Math.min(100, Math.round(((b.researchTimer || 0) / dur) * 100));
+            const rem = Math.max(0, dur - (b.researchTimer || 0)).toFixed(1);
+            const isMA = b.researchTask === 'archer' && mySocId === 'mongolia';
+            const uLbl = I18N ? I18N.unitName(b.researchTask, isMA) : b.researchTask;
+            activeWrap.classList.remove('hidden');
+            activeWrap.querySelector('.bpop-res-label').textContent = `${uLbl} → Lv.${b.researchTargetLevel || 2}`;
+            activeWrap.querySelector('.bpop-res-rem').textContent = `${rem}s`;
+            activeWrap.querySelector('.bpop-research-fill').style.width = `${pct}%`;
+          } else {
+            activeWrap.classList.add('hidden');
+          }
+        }
+
+        const goldNow = me ? me.resources.gold || 0 : 0;
+        const buttons = elBpopResearchBox.querySelectorAll('.bpop-upgrade-btn');
+        buttons.forEach((btn) => {
+          const ut = btn.dataset.unitType;
+          const curLvl = SIM.getUnitLevel(sim, mySlot, ut);
+          const isMA = ut === 'archer' && mySocId === 'mongolia';
+          const uLbl = I18N ? I18N.unitName(ut, isMA) : ut;
+          const perCfg = TLC && TLC.perUnit ? TLC.perUnit[ut] : null;
+          const nameEl = btn.querySelector('.bpop-upg-name');
+          const pillEl = btn.querySelector('.lv-pill');
+          const metaEl = btn.querySelector('.bpop-upg-meta');
+          const perkEl = btn.querySelector('.bpop-upg-perk');
+
+          if (pillEl) {
+            pillEl.className = `lv-pill lv${curLvl}`;
+            pillEl.textContent = curLvl >= 3 ? t('lv_max_badge') : `Lv.${curLvl}`;
+          }
+
+          if (curLvl >= 3) {
+            btn.disabled = true;
+            btn.classList.add('is-max');
+            if (nameEl) nameEl.textContent = uLbl;
+            if (metaEl && perCfg) {
+              const parts = [`+${perCfg.hp * 2} HP`, `+${perCfg.attack * 2} ${t('dmg_short')}`];
+              if (perCfg.range > 0) parts.push(`+${(perCfg.range * 2).toFixed(2)} ${t('range')}`);
+              metaEl.textContent = parts.join(' · ');
+            }
+            if (perkEl && perCfg && perCfg.lv3Perk) {
+              perkEl.classList.remove('hidden');
+              perkEl.textContent = `★ ${t(`perk_${perCfg.lv3Perk}`)}`;
+            }
+          } else {
+            btn.classList.remove('is-max');
+            const nextLvl = curLvl + 1;
+            const tierCfg = TLC && TLC.tiers ? TLC.tiers[nextLvl] : { goldCost: 120, duration: 35 };
+            const isResearchingThis = SIM.isUnitTypeResearching(sim, mySlot, ut);
+            const schoolBusy = Boolean(b.researchTask);
+            const canAfford = goldNow >= tierCfg.goldCost;
+            btn.disabled = schoolBusy || isResearchingThis || !canAfford;
+            if (nameEl) nameEl.textContent = `${uLbl} → Lv.${nextLvl}`;
+            if (metaEl && perCfg) {
+              const statParts = [`+${perCfg.hp} HP`, `+${perCfg.attack} ${t('dmg_short')}`];
+              if (perCfg.range > 0) statParts.push(`+${perCfg.range} ${t('range')}`);
+              const statusSuffix = isResearchingThis
+                ? t('ms_in_progress_short')
+                : schoolBusy
+                ? t('ms_school_busy_short')
+                : `${tierCfg.goldCost} ${gLbl} · ${tierCfg.duration}s`;
+              metaEl.textContent = `${statusSuffix} (${statParts.join(', ')})`;
+            }
+            if (perkEl) {
+              if (nextLvl === 3 && perCfg && perCfg.lv3Perk) {
+                perkEl.classList.remove('hidden');
+                perkEl.textContent = `★ Lv.3: ${t(`perk_${perCfg.lv3Perk}`)}`;
+              } else {
+                perkEl.classList.add('hidden');
+              }
+            }
+          }
+        });
+      } else {
+        elBpopResearchBox.classList.add('hidden');
+      }
+    }
+
     if (btnBpopRepair) {
         const canResume = isConstructing && !b.builderUnitId && !b.selfConstructing;
         const needsRepair = !isConstructing && !isRelocating && b.hp < b.maxHp;
@@ -3095,11 +3246,14 @@ window.AOE_MAP_VIEW = (function () {
     const ironUpkeep = SIM.getUnitIronUpkeep(sim, u);
 
     const baseName = I18N ? I18N.unitName(u.type, u.isMountedArcher) : def.name;
+    const uLevel = u.level || (SIM.getUnitLevel ? SIM.getUnitLevel(sim, u.ownerSlot, u.type) : 1);
+    const rankLabel =
+      uLevel >= 3 ? t('rank_elite') : uLevel === 2 ? t('rank_veteran') : `Lv.${uLevel}`;
     const displayName = u.undead
       ? I18N
         ? I18N.format(I18N.getLang() === 'zh' ? '亡灵木乃伊（{name}）' : I18N.getLang() === 'es' ? 'Momia No-Muerta ({name})' : 'Undead Mummy ({name})', { name: baseName })
         : `Undead Mummy (${def.name})`
-      : baseName;
+      : `${baseName} (${rankLabel})`;
 
     elTpopTitle.textContent = displayName;
     const isAlly = !isOwn && SIM.arePlayersAllied(sim, mySlot, u.ownerSlot);
@@ -3114,14 +3268,17 @@ window.AOE_MAP_VIEW = (function () {
     elTpopHpFill.style.width = `${hpPct}%`;
     elTpopHpFill.style.backgroundColor = u.undead ? '#d69e2e' : hpPct > 40 ? '#48bb78' : '#e53e3e';
     elTpopHp.textContent = `${Math.ceil(u.hp)} / ${u.maxHp}`;
-    elTpopDmg.textContent = String(def.attack);
+    const effAttack = SIM.getUnitAttack ? SIM.getUnitAttack(sim, u) : def.attack;
+    elTpopDmg.textContent = String(effAttack);
     elTpopRange.textContent = t('tiles_unit', { n: effRange.toFixed(1) });
     elTpopPop.textContent = String(def.popCost);
     const phalanxNote = u.phalanxActive ? t('phalanx_badge') : '';
     const castleBuffNote = u.siegeCastleBuff ? t('siege_castle_hp_badge') : '';
+    const lvBonus = SIM.getUnitLevelBonus ? SIM.getUnitLevelBonus(u.type, uLevel) : null;
+    const perkNote = lvBonus && lvBonus.lv3Perk ? ` · ★ ${t(`perk_${lvBonus.lv3Perk}`)}` : '';
     const cNote = I18N ? I18N.unitCounterNote(u.type) : def.counterNote;
     const counterText = cNote ? ` · ${cNote}` : '';
-    elTpopStats.textContent = `${SIM.getUnitStatusText(u, sim)}${phalanxNote}${castleBuffNote}${counterText}`;
+    elTpopStats.textContent = `${SIM.getUnitStatusText(u, sim)}${phalanxNote}${castleBuffNote}${perkNote}${counterText}`;
 
     elTpopActions.classList.toggle('hidden', !isOwn);
     elTpopHint.textContent = isOwn
@@ -3712,6 +3869,67 @@ window.AOE_MAP_VIEW = (function () {
           </tr>`
         )
         .join('');
+    } else if (activeStatsTab === 'tech') {
+      headers = [
+        t('stats_col_empire'),
+        I18N ? I18N.unitName('melee') : 'Melee',
+        I18N ? I18N.unitName('archer') : 'Archer',
+        I18N ? I18N.unitName('cavalry') : 'Cavalry',
+        t('stats_col_special'),
+      ];
+      const fmtLv = (lv) => `<span class="lv-pill lv${lv}">Lv.${lv}</span>`;
+      const specialBySoc = { france: 'knight', rome: 'chariot', greece: 'spartan', mali: 'elephant_rider', persia: 'priest' };
+      bodyRows = rows
+        .map((r) => {
+          const pl = SIM.getPlayerBySlot(sim, r.slot);
+          const ul = (pl && pl.unitLevels) || {};
+          const socId = pl && pl.society ? pl.society.id : '';
+          const spType = specialBySoc[socId] || null;
+          const spCell = spType
+            ? `${escapeHtml(I18N ? I18N.unitName(spType) : spType)} ${fmtLv(ul[spType] || 1)}`
+            : '<span class="muted">—</span>';
+          const meleeCell = socId === 'mongolia' ? '<span class="muted">—</span>' : fmtLv(ul.melee || 1);
+          return `<tr class="${r.isLocal ? 'is-local' : ''}${r.isWinner ? ' is-winner' : ''}">
+            <td>${playerCell(r)}</td>
+            <td>${meleeCell}</td>
+            <td>${fmtLv(ul.archer || 1)}</td>
+            <td>${fmtLv(ul.cavalry || 1)}</td>
+            <td>${spCell}</td>
+          </tr>`;
+        })
+        .join('');
+
+      const timeline = Array.isArray(sim.techTimeline) ? sim.techTimeline : [];
+      const tlHtml =
+        timeline.length > 0
+          ? `<div class="tech-timeline-list">
+              <div class="tribute-section-label">${escapeHtml(t('tech_timeline_heading'))}</div>
+              ${timeline
+                .map((ev) => {
+                  const uLbl = I18N ? I18N.unitName(ev.unitType) : ev.unitType;
+                  return `<div class="tech-timeline-item">
+                    <span class="tech-time-chip">${formatMatchTime(ev.time)}</span>
+                    <span class="pop-dot" style="background:${ev.colorHex || '#f2d586'}"></span>
+                    <strong>${escapeHtml(ev.name)}</strong>
+                    <span>${escapeHtml(uLbl)}</span>
+                    <span class="lv-pill lv${ev.level}">Lv.${ev.level}</span>
+                  </div>`;
+                })
+                .join('')}
+            </div>`
+          : `<div class="tech-timeline-list"><div class="muted" style="font-size:12px;">${escapeHtml(t('tech_timeline_empty'))}</div></div>`;
+
+      elStatsBody.innerHTML = `
+        ${mvpBar}
+        <div class="rules-table-wrap">
+          <table class="stats-table">
+            <thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        </div>
+        ${tlHtml}
+      `;
+      return;
     } else if (activeStatsTab === 'empire') {
       headers = [
         t('stats_col_empire'),

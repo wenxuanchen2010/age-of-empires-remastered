@@ -3,7 +3,7 @@
  * Purely structural & visual metadata — no gameplay mechanics yet.
  */
 window.AOE_DATA = (function () {
-  const APP_VERSION = 'v2.17.0';
+  const APP_VERSION = 'v2.18.0';
   const MAX_PLAYERS = 10;
   const MIN_PLAYERS = 1;
 
@@ -396,6 +396,17 @@ window.AOE_DATA = (function () {
       summary: 'Trains Cavalry (15s · 15 Iron · 20 Gold · 2 Pop)',
     },
     {
+      id: 'military_school',
+      name: 'Military School',
+      woodCost: 350,
+      ironCost: 0,
+      maxHp: 680,
+      radius: 1.0,
+      requiresBuilding: 'training_grounds',
+      exemptSocieties: ['mongolia'],
+      summary: 'Researches Lv.2 & Lv.3 Troop Upgrades with Gold (+HP, Dmg, Speed & Lv.3 Doctrine)',
+    },
+    {
       id: 'archer_tower',
       name: 'Archer Tower',
       woodCost: 50,
@@ -623,6 +634,26 @@ window.AOE_DATA = (function () {
     },
   };
 
+  // Balanced Troop Level System (Lv.1 -> Lv.2 Veteran -> Lv.3 Elite · Max 3)
+  // Designed so Lv.3 grants a clear tactical edge without breaking counters or making troops auto-OP.
+  const TROOP_LEVEL_CONFIG = {
+    maxLevel: 3,
+    tiers: {
+      2: { goldCost: 120, duration: 35, rankKey: 'rank_veteran' },
+      3: { goldCost: 240, duration: 55, rankKey: 'rank_elite' },
+    },
+    perUnit: {
+      melee:          { hp: 20, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'shield_wall' },
+      archer:         { hp: 18, attack: 1.0,  speed: 0.15, range: 0.25, lv3Perk: 'bodkin_volley' },
+      cavalry:        { hp: 20, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'lance_charge' },
+      knight:         { hp: 22, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'plate_joust' },
+      chariot:        { hp: 25, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'scythed_wheels' },
+      spartan:        { hp: 20, attack: 1.0,  speed: 0.15, range: 0,    lv3Perk: 'hoplite_brace' },
+      elephant_rider: { hp: 30, attack: 1.5,  speed: 0.12, range: 0,    lv3Perk: 'siege_trample' },
+      priest:         { hp: 15, attack: 0.25, speed: 0.15, range: 0.5,  lv3Perk: 'sacred_reach' },
+    },
+  };
+
   return {
     APP_VERSION,
     MIN_PLAYERS,
@@ -635,5 +666,6 @@ window.AOE_DATA = (function () {
     SOCIETIES,
     BUILDINGS,
     UNIT_TYPES,
+    TROOP_LEVEL_CONFIG,
   };
 })();

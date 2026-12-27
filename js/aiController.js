@@ -465,6 +465,7 @@ window.AOE_AI = (function () {
     const aas = SIM.getOwnedBuildings(sim, slot, 'archery_academy');
     const hfs = SIM.getOwnedBuildings(sim, slot, 'horse_field');
     const towers = SIM.getOwnedBuildings(sim, slot, 'archer_tower');
+    const schools = SIM.getOwnedBuildings(sim, slot, 'military_school');
     const specialBuildingType = SOCIETY_SPECIAL_BUILDING[socId] || null;
     const specialBuildings = specialBuildingType ? SIM.getOwnedBuildings(sim, slot, specialBuildingType) : [];
 
@@ -614,6 +615,21 @@ window.AOE_AI = (function () {
           (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'archer_tower'))
         ) {
           builtThisIter = tryBuild(SIM, sim, player, mem, 'archer_tower', anchorX, anchorY, true);
+        }
+
+        // Priority 8: Military School (350 Wood) for Medium/Hard AI & Revolution King once economy is running
+        const curSchools = schools.length;
+        if (
+          !builtThisIter &&
+          curSchools < 1 &&
+          (isKing || sim.ai.difficulty !== 'easy') &&
+          curMines >= 1 &&
+          curGoldMines >= 1 &&
+          troops.length >= 3 &&
+          player.resources.wood >= 350 &&
+          (!SIM.getMissingBuildingPrerequisite || !SIM.getMissingBuildingPrerequisite(sim, slot, 'military_school'))
+        ) {
+          builtThisIter = tryBuild(SIM, sim, player, mem, 'military_school', anchorX, anchorY, false);
         }
 
         if (builtThisIter) {
@@ -833,6 +849,35 @@ window.AOE_AI = (function () {
 
       if (trainedAny) {
         mem.trainCooldown = isSiegeAtk ? profile.trainCooldown * 0.7 : profile.trainCooldown;
+      }
+    }
+
+    // 5b. Military School Troop Level Research (Lv.2 / Lv.3 using surplus Gold)
+    if (SIM.startUnitLevelResearch && SIM.getUpgradeableUnitTypesForPlayer) {
+      const readySchools = schools.filter(
+        (b) => !b.underConstruction && !b.relocating && !b.researchTask
+      );
+      if (readySchools.length > 0 && (player.resources.gold || 0) >= 140) {
+        const allowedTypes = SIM.getUpgradeableUnitTypesForPlayer(sim, slot);
+        const countsByType = {};
+        for (let i = 0; i < troops.length; i++) {
+          const ut = troops[i].type;
+          countsByType[ut] = (countsByType[ut] || 0) + 1;
+        }
+        const candidates = allowedTypes
+          .map((ut) => ({ ut, lvl: SIM.getUnitLevel(sim, slot, ut), count: countsByType[ut] || 0 }))
+          .filter((c) => c.lvl < 3 && !SIM.isUnitTypeResearching(sim, slot, c.ut))
+          .sort((a, b) => a.lvl - b.lvl || b.count - a.count);
+
+        for (let s = 0; s < readySchools.length && candidates.length > 0; s++) {
+          const pick = candidates.shift();
+          const needGold = pick.lvl === 1 ? 140 : 260;
+          if ((player.resources.gold || 0) >= needGold) {
+            if (SIM.startUnitLevelResearch(sim, slot, readySchools[s].id, pick.ut).ok) {
+              hudDirty = true;
+            }
+          }
+        }
       }
     }
 

@@ -510,7 +510,7 @@ window.AOE_RENDER_WORLD = (function () {
     const colorHex = owner ? owner.color.hex : '#2b6cb0';
     const hpRatio = b.maxHp > 0 ? b.hp / b.maxHp : 1;
     const dmgTier = hpRatio < 0.3 ? 2 : hpRatio < 0.6 ? 1 : 0;
-    const isProducing = (b.spawnQueue || 0) > 0 || (busyBuildingSet && busyBuildingSet.has(b.id));
+    const isProducing = (b.spawnQueue || 0) > 0 || Boolean(b.researchTask) || (busyBuildingSet && busyBuildingSet.has(b.id));
     const scale = tilePx / (SPR.BASE_PPW * SPR.SUPERSAMPLE);
     const half = b.radius * tilePx;
 
@@ -620,6 +620,8 @@ window.AOE_RENDER_WORLD = (function () {
         drawWavingFlag(ctx, bx - tilePx * 0.44, by - tilePx * 2.26, colorHex, sim.elapsed, false, flagScale * 0.85);
       } else if (b.type === 'training_grounds' || b.type === 'cart_grounds' || b.type === 'agoge' || b.type === 'gold_mine') {
         drawWavingFlag(ctx, bx + tilePx * 0.72, by - tilePx * 1.15, colorHex, sim.elapsed, isProducing, flagScale * 0.85);
+      } else if (b.type === 'military_school') {
+        drawWavingFlag(ctx, bx + tilePx * 0.74, by - tilePx * 1.12, colorHex, sim.elapsed, isProducing, flagScale * 0.92);
       }
     }
 
@@ -633,7 +635,7 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.fillText(owner.name, bx, by + half + tilePx * 0.52);
     }
 
-    // 6. Base Villager Spawn Progress Bar
+    // 6. Base Villager Spawn Progress Bar & Military School Research Progress Bar
     if (b.type === 'base' && b.spawnQueue > 0) {
       const spawnDur = SIM.getBaseVillagerSpawnTime ? SIM.getBaseVillagerSpawnTime(sim, b.ownerSlot) : SIM.BASE_VILLAGER_SPAWN_TIME;
       const pct = Math.min(1, (b.spawnTimer || 0) / spawnDur);
@@ -643,6 +645,25 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.fillRect(bx - bw / 2 - 1, barY - 1, bw + 2, 7);
       ctx.fillStyle = '#f2d586';
       ctx.fillRect(bx - bw / 2, barY, bw * pct, 5);
+    } else if (b.type === 'military_school' && b.researchTask && !b.underConstruction) {
+      const dur = Math.max(1, b.researchDuration || 35);
+      const pct = Math.min(1, (b.researchTimer || 0) / dur);
+      const rem = Math.max(0, Math.ceil(dur - (b.researchTimer || 0)));
+      const bw = Math.max(40, half * 1.65);
+      const barY = by + half + tilePx * 0.36;
+      ctx.fillStyle = 'rgba(14, 12, 9, 0.9)';
+      ctx.fillRect(bx - bw / 2 - 1, barY - 1, bw + 2, 7);
+      ctx.fillStyle = (b.researchTargetLevel || 2) >= 3 ? '#facc15' : '#cbd5e1';
+      ctx.fillRect(bx - bw / 2, barY, bw * pct, 5);
+      if (tilePx >= 13) {
+        ctx.font = '700 10px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        const lbl = `Lv.${b.researchTargetLevel || 2} · ${rem}s`;
+        ctx.fillStyle = 'rgba(14, 12, 9, 0.88)';
+        ctx.fillText(lbl, bx + 1, barY + 18);
+        ctx.fillStyle = (b.researchTargetLevel || 2) >= 3 ? '#fde047' : '#e2e8f0';
+        ctx.fillText(lbl, bx, barY + 17);
+      }
     }
 
     // 7. Building HP Bar when damaged
@@ -797,7 +818,26 @@ window.AOE_RENDER_WORLD = (function () {
       ctx.fillRect(vx - bw / 2, by, bw * pct, 4);
     }
 
-    // 9. Squad Hotkey Badge
+    // 9. Squad Hotkey Badge & Troop Level Rank Pip (Silver II for Lv.2, Gold III for Lv.3)
+    if ((u.level || 1) >= 2 && !SIM.isWorkerType(u.type) && u.hp > 0 && !u.undead) {
+      const isLv3 = u.level >= 3;
+      const rx = vx - Math.max(10, tilePx * 0.5);
+      const ry = vy - Math.max(11, tilePx * 0.64);
+      const rw = isLv3 ? 17 : 14;
+      const rh = 12;
+      ctx.save();
+      ctx.fillStyle = isLv3 ? 'rgba(62, 42, 8, 0.94)' : 'rgba(26, 32, 44, 0.92)';
+      ctx.strokeStyle = isLv3 ? '#fde047' : '#cbd5e1';
+      ctx.lineWidth = isLv3 ? 1.4 : 1.1;
+      ctx.fillRect(rx - rw / 2, ry - rh / 2, rw, rh);
+      ctx.strokeRect(rx - rw / 2, ry - rh / 2, rw, rh);
+      ctx.font = '800 8.5px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isLv3 ? '#fef08a' : '#f1f5f9';
+      ctx.fillText(isLv3 ? 'III' : 'II', rx, ry + 0.5);
+      ctx.restore();
+    }
     if (u.ownerSlot === mySlot) {
       const sqNum = SIM.getUnitSquadNumber(sim, u.id);
       if (sqNum !== null) {

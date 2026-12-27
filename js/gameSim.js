@@ -10,7 +10,7 @@
  */
 window.AOE_GAME_SIM = (function () {
   const { TERRAIN, revealCircle, regenerateTrees, stampGoldMountain, spawnNewGoldMountain } = window.AOE_WORLD_GEN;
-  const { BUILDINGS, UNIT_TYPES } = window.AOE_DATA;
+  const { BUILDINGS, UNIT_TYPES, TROOP_LEVEL_CONFIG } = window.AOE_DATA;
   const tr = (k, v) => (window.AOE_I18N ? window.AOE_I18N.t(k, v) : k);
   const bName = (id, fb) => (window.AOE_I18N ? window.AOE_I18N.buildingName(id) : fb || id);
   const uName = (id, isMA, fb) => (window.AOE_I18N ? window.AOE_I18N.unitName(id, isMA) : fb || id);
@@ -146,6 +146,208 @@ window.AOE_GAME_SIM = (function () {
     return BUILDINGS.find((b) => b.id === typeId) || null;
   }
 
+  const MILITARY_UNIT_IDS = ['melee', 'archer', 'cavalry', 'knight', 'chariot', 'spartan', 'elephant_rider', 'priest'];
+
+  function createDefaultUnitLevels() {
+    return {
+      melee: 1,
+      archer: 1,
+      cavalry: 1,
+      knight: 1,
+      chariot: 1,
+      spartan: 1,
+      elephant_rider: 1,
+      priest: 1,
+    };
+  }
+
+  function getUnitLevel(sim, slot, unitType) {
+    if (!unitType || isWorkerType(unitType)) return 1;
+    const p = sim ? getPlayerBySlot(sim, slot) : null;
+    const lv = p && p.unitLevels ? p.unitLevels[unitType] : 1;
+    return Math.max(1, Math.min(TROOP_LEVEL_CONFIG ? TROOP_LEVEL_CONFIG.maxLevel : 3, lv || 1));
+  }
+
+  function getUnitLevelBonus(unitType, level) {
+    const steps = Math.max(0, (level || 1) - 1);
+    const cfg = TROOP_LEVEL_CONFIG && TROOP_LEVEL_CONFIG.perUnit ? TROOP_LEVEL_CONFIG.perUnit[unitType] : null;
+    if (!cfg || steps === 0) {
+      return { hp: 0, attack: 0, speed: 0, range: 0, lv3Perk: null };
+    }
+    return {
+      hp: cfg.hp * steps,
+      attack: Number((cfg.attack * steps).toFixed(2)),
+      speed: Number((cfg.speed * steps).toFixed(2)),
+      range: Number((cfg.range * steps).toFixed(2)),
+      lv3Perk: (level || 1) >= 3 ? cfg.lv3Perk : null,
+    };
+  }
+
+  function getUnitEffectiveBaseMaxHp(sim, slot, unitType, phalanxActive) {
+    const def = UNIT_TYPES[unitType];
+    if (!def) return 100;
+    const lvl = getUnitLevel(sim, slot, unitType);
+    const bonus = getUnitLevelBonus(unitType, lvl);
+    return (
+      def.maxHp +
+      getRevolutionTroopHpBonus(sim, slot, unitType) +
+      bonus.hp +
+      (phalanxActive ? SPARTAN_PHALANX_HP_BONUS : 0)
+    );
+  }
+
+  function getUnitAttack(sim, u) {
+    if (!u) return 0;
+    const def = UNIT_TYPES[u.type];
+    if (!def) return 0;
+    const lvl = u.level || (sim ? getUnitLevel(sim, u.ownerSlot, u.type) : 1);
+    const bonus = getUnitLevelBonus(u.type, lvl);
+    return Number((def.attack + bonus.attack).toFixed(2));
+  }
+
+  function getUpgradeableUnitTypesForPlayer(sim, slot) {
+    const soc = getPlayerSocietyId(sim, slot);
+    const out = [];
+    if (soc !== 'mongolia') out.push('melee');
+    out.push('archer');
+    out.push('cavalry');
+    if (soc === 'france') out.push('knight');
+    else if (soc === 'rome') out.push('chariot');
+    else if (soc === 'greece') out.push('spartan');
+    else if (soc === 'mali') out.push('elephant_rider');
+    else if (soc === 'persia') out.push('priest');
+    return out;
+  }
+
+  function isUnitTypeResearching(sim, slot, unitType) {
+    if (!sim || !unitType) return false;
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (b.ownerSlot === slot && b.hp > 0 && b.type === 'military_school' && b.researchTask === unitType) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function startUnitLevelResearch(sim, slot, buildingId, unitType) {
+    if (!sim || !slot || !buildingId || !unitType) return { ok: false, reason: 'Invalid request' };
+    const b = getBuildingById(sim, buildingId);
+    const player = getPlayerBySlot(sim, slot);
+    if (!b || !player || b.ownerSlot !== slot || b.type !== 'military_school') {
+      return { ok: false, reason: 'Invalid Military School' };
+    }
+    if (b.underConstruction || b.relocating || b.hp <= 0) {
+      return { ok: false, reason: 'Military School is not ready' };
+    }
+    if (b.researchTask) {
+      return { ok: false, reason: 'Already researching' };
+    }
+    const allowed = getUpgradeableUnitTypesForPlayer(sim, slot);
+    if (!allowed.includes(unitType)) {
+      return { ok: false, reason: tr('err_not_avail_soc') };
+    }
+    if (!player.unitLevels) player.unitLevels = createDefaultUnitLevels();
+    const curLvl = getUnitLevel(sim, slot, unitType);
+    const maxLvl = TROOP_LEVEL_CONFIG ? TROOP_LEVEL_CONFIG.maxLevel : 3;
+    if (curLvl >= maxLvl) {
+      return { ok: false, reason: 'Max level reached' };
+    }
+    if (isUnitTypeResearching(sim, slot, unitType)) {
+      return { ok: false, reason: 'Already researching at another school' };
+    }
+    const nextLvl = curLvl + 1;
+    const tierCfg = TROOP_LEVEL_CONFIG && TROOP_LEVEL_CONFIG.tiers ? TROOP_LEVEL_CONFIG.tiers[nextLvl] : null;
+    if (!tierCfg) return { ok: false, reason: 'Invalid tier' };
+    const goldCost = tierCfg.goldCost || 120;
+    if ((player.resources.gold || 0) < goldCost) {
+      return { ok: false, reason: tr('err_need_gold', { n: goldCost }) };
+    }
+
+    player.resources.gold -= goldCost;
+    b.researchTask = unitType;
+    b.researchTargetLevel = nextLvl;
+    b.researchTimer = 0;
+    b.researchDuration = tierCfg.duration || 35;
+    b.researchGoldPaid = goldCost;
+
+    const isMA = unitType === 'archer' && getPlayerSocietyId(sim, slot) === 'mongolia';
+    sim.floatingTexts.push({
+      x: b.x,
+      y: b.y - b.radius - 0.6,
+      text: `${uName(unitType, isMA, UNIT_TYPES[unitType]?.name || unitType)} Lv.${nextLvl}...`,
+      color: '#f6e05e',
+      age: 0,
+      duration: 1.8,
+    });
+    if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('research_start', { gain: 0.85 });
+    }
+    return { ok: true, targetLevel: nextLvl, goldCost, duration: b.researchDuration };
+  }
+
+  function completeUnitLevelResearch(sim, b) {
+    if (!sim || !b || !b.researchTask) return;
+    const slot = b.ownerSlot;
+    const unitType = b.researchTask;
+    const nextLvl = b.researchTargetLevel || (getUnitLevel(sim, slot, unitType) + 1);
+    const player = getPlayerBySlot(sim, slot);
+
+    b.researchTask = null;
+    b.researchTargetLevel = 0;
+    b.researchTimer = 0;
+    b.researchDuration = 0;
+    b.researchGoldPaid = 0;
+
+    if (!player) return;
+    if (!player.unitLevels) player.unitLevels = createDefaultUnitLevels();
+    const prevLvl = getUnitLevel(sim, slot, unitType);
+    if (nextLvl <= prevLvl) return;
+
+    player.unitLevels[unitType] = nextLvl;
+    const prevBonus = getUnitLevelBonus(unitType, prevLvl);
+    const nextBonus = getUnitLevelBonus(unitType, nextLvl);
+    const hpGainBase = Math.max(0, nextBonus.hp - prevBonus.hp);
+
+    // Upgrade ALL existing living troops of this class immediately!
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
+      if (u.ownerSlot !== slot || u.type !== unitType || u.hp <= 0) continue;
+      u.level = nextLvl;
+      const mult = u.siegeCastleBuff ? SIEGE_CASTLE_TROOP_HP_MULT : 1;
+      const desiredMax = Math.round(getUnitEffectiveBaseMaxHp(sim, slot, unitType, u.phalanxActive) * mult);
+      const hpDelta = Math.max(0, Math.round(hpGainBase * mult));
+      u.maxHp = desiredMax;
+      if (!u.undead) {
+        u.hp = Math.min(desiredMax, u.hp + hpDelta);
+      }
+    }
+
+    if (!Array.isArray(sim.techTimeline)) sim.techTimeline = [];
+    sim.techTimeline.push({
+      time: Math.round(sim.elapsed || 0),
+      slot,
+      name: player.name,
+      colorHex: player.color ? player.color.hex : '#f2d586',
+      unitType,
+      level: nextLvl,
+    });
+
+    const isMA = unitType === 'archer' && getPlayerSocietyId(sim, slot) === 'mongolia';
+    const unitLbl = uName(unitType, isMA, UNIT_TYPES[unitType]?.name || unitType);
+    sim.floatingTexts.push({
+      x: b.x,
+      y: b.y - b.radius - 0.7,
+      text: tr('ft_research_done', { unit: unitLbl, lvl: nextLvl }),
+      color: '#fde047',
+      age: 0,
+      duration: 2.5,
+    });
+    if (window.AOE_AUDIO && slot === (sim.localSlot || 1)) {
+      window.AOE_AUDIO.play('research_done', { gain: 0.92 });
+    }
+  }
+
   function createInitialPlayerStats() {
     return {
       kills: 0,
@@ -243,6 +445,7 @@ window.AOE_GAME_SIM = (function () {
           : isDeathmatch
           ? { wood: 1000, iron: 2000, gold: 500, food: 1000 }
           : { wood: 0, iron: 0, gold: 0, food: 50 },
+        unitLevels: createDefaultUnitLevels(),
         stats: st,
       };
     });
@@ -530,6 +733,7 @@ window.AOE_GAME_SIM = (function () {
       floatingTexts: [],
       visualEvents: [],
       tributeLog: [],
+      techTimeline: [],
       nextTributeId: 1,
       dirtyTiles: [],
       dirtyFloraTiles: [],
@@ -575,6 +779,9 @@ window.AOE_GAME_SIM = (function () {
       hp: def.maxHp,
       maxHp: def.maxHp,
       popCost: def.popCost,
+      level: 1,
+      _chargeDist: 0,
+      _lastChargeTime: -99,
       // Villager task state
       assignedTask: null, // null | 'chop' | 'berries' | 'farm' | 'mine' | 'train_melee' | 'train_archer' | 'train_cavalry'
       state: 'idle', // 'idle' | 'moving_to_resource' | 'gathering' | 'returning' | 'moving_to_building' | 'working_farm' | 'working_mine' | 'training' | 'moving' | 'attacking'
@@ -870,11 +1077,13 @@ window.AOE_GAME_SIM = (function () {
 
   function getUnitSpeed(sim, u) {
     const def = UNIT_TYPES[u.type];
+    const lvl = u.level || (sim ? getUnitLevel(sim, u.ownerSlot, u.type) : 1);
+    const speedBonus = getUnitLevelBonus(u.type, lvl).speed;
     // Mongolia: Archers are mounted on horses, making them faster
     if (u.type === 'archer' && (u.isMountedArcher || getPlayerSocietyId(sim, u.ownerSlot) === 'mongolia')) {
-      return 5.0;
+      return Number((5.0 + speedBonus).toFixed(2));
     }
-    return def ? def.speed : 4.0;
+    return Number(((def ? def.speed : 4.0) + speedBonus).toFixed(2));
   }
 
   function getUnitById(sim, id) {
@@ -2620,7 +2829,7 @@ window.AOE_GAME_SIM = (function () {
 
   function getEffectiveRange(world, u) {
     const def = UNIT_TYPES[u.type];
-    let r = def.range;
+    let r = def.range + getUnitLevelBonus(u.type, u.level || 1).range;
     if (u.type === 'archer') {
       const gx = Math.max(0, Math.min(world.width - 1, Math.floor(u.x)));
       const gy = Math.max(0, Math.min(world.height - 1, Math.floor(u.y)));
@@ -3438,6 +3647,9 @@ window.AOE_GAME_SIM = (function () {
       u.x = nx;
       u.y = ny;
       u.walkPhase = ((u.walkPhase || 0) + moved * 3.9) % (Math.PI * 2);
+      if ((u.type === 'cavalry' || u.type === 'knight') && (u.level || 1) >= 3) {
+        u._chargeDist = Math.min(6, (u._chargeDist || 0) + moved);
+      }
       movedAny = true;
       break;
     }
@@ -3498,7 +3710,41 @@ window.AOE_GAME_SIM = (function () {
     if (atkSlot && arePlayersAllied(sim, atkSlot, targetUnit.ownerSlot)) return;
 
     const bonus = atkType ? getCounterBonusDamage(atkType, targetUnit.type) : 0;
-    const totalDmg = baseDamage + bonus;
+    let totalDmg = baseDamage + bonus;
+
+    // Balanced Lv.3 Elite Doctrines (situational tactical edges, never auto-OP)
+    const atkLevel = attacker ? (attacker.level || getUnitLevel(sim, atkSlot, atkType)) : (atkSlot && atkType ? getUnitLevel(sim, atkSlot, atkType) : 1);
+    const tgtLevel = targetUnit.level || getUnitLevel(sim, targetUnit.ownerSlot, targetUnit.type);
+    const isRangedHit = Boolean(opts && opts.isRanged);
+    let isDoctrineCrit = false;
+
+    // Lv.3 Archer Bodkin Volley: +1.0 anti-armor damage vs high-HP targets (maxHp >= 180)
+    if (atkType === 'archer' && atkLevel >= 3 && targetUnit.maxHp >= 180) {
+      totalDmg += 1.0;
+      isDoctrineCrit = true;
+    }
+    // Lv.3 Cavalry Lance Charge (+3.5) & France Knight Plate Joust (+4.5) after moving >= 3 tiles (6s CD)
+    if (
+      attacker &&
+      (atkType === 'cavalry' || atkType === 'knight') &&
+      atkLevel >= 3 &&
+      (attacker._chargeDist || 0) >= 3.0 &&
+      (sim.elapsed - (attacker._lastChargeTime || -99)) >= 6.0
+    ) {
+      totalDmg += atkType === 'knight' ? 4.5 : 3.5;
+      attacker._chargeDist = 0;
+      attacker._lastChargeTime = sim.elapsed;
+      isDoctrineCrit = true;
+    }
+    // Lv.3 Melee Shield Wall: -1.0 flat damage from arrows & archer towers (min 1)
+    if (targetUnit.type === 'melee' && tgtLevel >= 3 && isRangedHit) {
+      totalDmg = Math.max(1, totalDmg - 1.0);
+    }
+    // Lv.3 Spartan Hoplite Brace: -12% incoming damage when holding ground / attacking
+    if (targetUnit.type === 'spartan' && tgtLevel >= 3 && (targetUnit.state === 'attacking' || targetUnit.state === 'idle')) {
+      totalDmg = Math.max(1, Number((totalDmg * 0.88).toFixed(2)));
+    }
+
     const applied = Math.min(Math.max(0, targetUnit.hp), totalDmg);
     targetUnit.hp -= totalDmg;
     targetUnit._lastCombatTime = sim.elapsed;
@@ -3512,9 +3758,27 @@ window.AOE_GAME_SIM = (function () {
       kind: 'hit',
       x: targetUnit.x,
       y: targetUnit.y,
-      isCrit: bonus > 0,
-      isRanged: Boolean(opts && opts.isRanged),
+      isCrit: bonus > 0 || isDoctrineCrit,
+      isRanged: isRangedHit,
     });
+
+    // Lv.3 Rome Chariot Scythed Wheels: 2.5 minor splash damage to up to 2 adjacent enemy units within 1.6 tiles
+    if (attacker && atkType === 'chariot' && atkLevel >= 3 && !opts?.isSplash) {
+      let splashed = 0;
+      for (let i = 0; i < sim.units.length && splashed < 2; i++) {
+        const other = sim.units[i];
+        if (other.id === targetUnit.id || other.hp <= 0 || other.undead) continue;
+        if (arePlayersAllied(sim, atkSlot, other.ownerSlot)) continue;
+        if (Math.hypot(other.x - targetUnit.x, other.y - targetUnit.y) <= 1.6) {
+          other.hp -= 2.5;
+          other._lastAttackerSlot = atkSlot;
+          other._lastCombatTime = sim.elapsed;
+          other.hitFlashTimer = 0.12;
+          recordStat(sim, atkSlot, 'damageDealt', 2.5);
+          splashed++;
+        }
+      }
+    }
 
     // Persia Priest: mark enemy troop for 30s conversion window if it dies
     if (
@@ -3666,7 +3930,7 @@ window.AOE_GAME_SIM = (function () {
 
     for (const u of sim.units) {
       if (u.hp <= 0 || u.type !== 'spartan') continue;
-      const baseSpartanHp = UNIT_TYPES.spartan.maxHp + getRevolutionTroopHpBonus(sim, u.ownerSlot, 'spartan');
+      const baseSpartanHp = getUnitEffectiveBaseMaxHp(sim, u.ownerSlot, 'spartan', false);
       const qualifies =
         getPlayerSocietyId(sim, u.ownerSlot) === 'greece' &&
         (counts[u.ownerSlot] || 0) >= SPARTAN_PHALANX_THRESHOLD;
@@ -3702,11 +3966,7 @@ window.AOE_GAME_SIM = (function () {
       const inCastle = isDef && isInsideSiegeCastle(sim, u.x, u.y);
 
       if (!isWorkerType(u.type)) {
-        const def = UNIT_TYPES[u.type];
-        const baseMax =
-          (def ? def.maxHp : u.maxHp) +
-          getRevolutionTroopHpBonus(sim, u.ownerSlot, u.type) +
-          (u.phalanxActive ? SPARTAN_PHALANX_HP_BONUS : 0);
+        const baseMax = getUnitEffectiveBaseMaxHp(sim, u.ownerSlot, u.type, u.phalanxActive);
         const wantBuff = inCastle;
         const desiredMax = wantBuff ? Math.round(baseMax * SIEGE_CASTLE_TROOP_HP_MULT) : baseMax;
         if (Boolean(u.siegeCastleBuff) !== wantBuff || u.maxHp !== desiredMax) {
@@ -3756,7 +4016,8 @@ window.AOE_GAME_SIM = (function () {
     for (const [slotStr, markTime] of Object.entries(u.priestMarks)) {
       const pSlot = Number(slotStr);
       if (arePlayersAllied(sim, pSlot, u.ownerSlot)) continue;
-      if (sim.elapsed - markTime > PRIEST_CONVERSION_WINDOW) continue;
+      const convWindow = getUnitLevel(sim, pSlot, 'priest') >= 3 ? PRIEST_CONVERSION_WINDOW + 10.0 : PRIEST_CONVERSION_WINDOW;
+      if (sim.elapsed - markTime > convWindow) continue;
       const persia = getPlayerBySlot(sim, pSlot);
       if (!persia || persia.eliminated || getPlayerSocietyId(sim, pSlot) !== 'persia') continue;
       // Only works if population is not capped
@@ -3772,9 +4033,10 @@ window.AOE_GAME_SIM = (function () {
     if (bestSlot === null) return false;
 
     u.ownerSlot = bestSlot;
+    u.level = getUnitLevel(sim, bestSlot, u.type);
     const convDef = UNIT_TYPES[u.type];
     if (convDef) {
-      u.maxHp = convDef.maxHp + getRevolutionTroopHpBonus(sim, bestSlot, u.type);
+      u.maxHp = getUnitEffectiveBaseMaxHp(sim, bestSlot, u.type, false);
     }
     u.hp = Math.max(1, Math.round(u.maxHp * 0.65));
     u.undead = false;
@@ -3971,6 +4233,13 @@ window.AOE_GAME_SIM = (function () {
           refundAllBaseSpawnOrders(sim, b);
         } else {
           refundBaseSpawnOrdersForTarget(sim, b.id);
+        }
+        // Refund 50% Gold if a Military School is destroyed mid-research
+        if (b.type === 'military_school' && b.researchTask && b.researchGoldPaid > 0) {
+          const ownP = getPlayerBySlot(sim, b.ownerSlot);
+          if (ownP) ownP.resources.gold = (ownP.resources.gold || 0) + Math.floor(b.researchGoldPaid * 0.5);
+          b.researchTask = null;
+          b.researchGoldPaid = 0;
         }
         // Release any villagers working/training/building/repairing at this destroyed building
         for (const u of sim.units) {
@@ -4215,6 +4484,14 @@ window.AOE_GAME_SIM = (function () {
         continue;
       }
       if (b.underConstruction || b.relocating) continue;
+      if (b.type === 'military_school' && b.researchTask) {
+        b.researchTimer = (b.researchTimer || 0) + clampedDt;
+        if (b.researchTimer >= (b.researchDuration || 35)) {
+          completeUnitLevelResearch(sim, b);
+          hudDirty = true;
+        }
+        continue;
+      }
       if (b.type === 'archer_tower') {
         if (b.attackCooldownTimer > 0) {
           b.attackCooldownTimer = Math.max(0, b.attackCooldownTimer - clampedDt);
@@ -4811,13 +5088,17 @@ window.AOE_GAME_SIM = (function () {
         const def = UNIT_TYPES[newType];
         const soc = getPlayerSocietyId(sim, v.ownerSlot);
 
-        // Transform villager into trained troop or Miner!
-        const revHpBonus = getRevolutionTroopHpBonus(sim, v.ownerSlot, newType);
+        // Transform villager into trained troop or Miner (applying current empire Troop Level!)
+        const trainedLevel = getUnitLevel(sim, v.ownerSlot, newType);
+        const trainedMaxHp = isWorkerType(newType)
+          ? def.maxHp
+          : getUnitEffectiveBaseMaxHp(sim, v.ownerSlot, newType, false);
         v.type = newType;
+        v.level = trainedLevel;
         v.isMountedArcher = newType === 'archer' && soc === 'mongolia';
         v.label = v.isMountedArcher ? 'Mounted Archer' : def.name;
-        v.hp = def.maxHp + revHpBonus;
-        v.maxHp = def.maxHp + revHpBonus;
+        v.hp = trainedMaxHp;
+        v.maxHp = trainedMaxHp;
         v.popCost = def.popCost;
         v.assignedTask = null;
         v.targetBuildingId = null;
@@ -5104,6 +5385,7 @@ window.AOE_GAME_SIM = (function () {
           u.attackAnimTimer = 0.34;
           u._lastCombatTime = sim.elapsed;
 
+          const effAttack = getUnitAttack(sim, u);
           if (u.type === 'archer' || u.type === 'priest') {
             sim.projectiles.push({
               id: sim.nextProjId++,
@@ -5119,7 +5401,7 @@ window.AOE_GAME_SIM = (function () {
               targetUnitId: tUnit ? tUnit.id : null,
               targetBuildingId: tBld ? tBld.id : null,
               speed: u.type === 'priest' ? 11 : 14,
-              damage: def.attack,
+              damage: effAttack,
               angle: Math.atan2(targetY - u.y, targetX - u.x),
             });
             pushVisualEvent(sim, { kind: 'arrow_shot', x: u.x, y: u.y, attackerType: u.type });
@@ -5133,8 +5415,13 @@ window.AOE_GAME_SIM = (function () {
               unitType: u.type,
               color: ownerP ? ownerP.color.hex : '#f8fafc',
             });
-            if (tUnit) applyDamageToUnit(sim, tUnit, def.attack, u, u.type, u.ownerSlot);
-            else if (tBld) applyDamageToBuilding(sim, tBld, def.attack, u.ownerSlot);
+            if (tUnit) {
+              applyDamageToUnit(sim, tUnit, effAttack, u, u.type, u.ownerSlot);
+            } else if (tBld) {
+              // Lv.3 Mali Elephant Rider Siege Trample: +4.0 bonus damage vs Buildings & Walls
+              const bldBonus = u.type === 'elephant_rider' && (u.level || 1) >= 3 ? 4.0 : 0;
+              applyDamageToBuilding(sim, tBld, effAttack + bldBonus, u.ownerSlot);
+            }
           }
         }
       }
@@ -5256,6 +5543,9 @@ window.AOE_GAME_SIM = (function () {
 
       case 'queue_building_train':
         return queueBuildingTrain(sim, senderSlot, data.buildingId, data.task);
+
+      case 'research_unit_upgrade':
+        return startUnitLevelResearch(sim, senderSlot, data.buildingId, data.unitType);
 
       case 'assign_villager': {
         const v = getUnitById(sim, data.unitId);
@@ -5443,6 +5733,7 @@ window.AOE_GAME_SIM = (function () {
       mwt: sim.matchWinningTeam,
       mr: sim.matchWinReason || '',
       tn: (sim.tributeLog || []).slice(-4),
+      tl: Array.isArray(sim.techTimeline) ? sim.techTimeline : [],
       p: sim.players.map((pl) => {
         const st = pl.stats || createInitialPlayerStats();
         return {
@@ -5452,6 +5743,7 @@ window.AOE_GAME_SIM = (function () {
           g: pl.resources.gold || 0,
           f: pl.resources.food,
           el: pl.eliminated ? 1 : 0,
+          ul: pl.unitLevels || createDefaultUnitLevels(),
           st: [
             st.kills || 0,
             st.deaths || 0,
@@ -5496,6 +5788,12 @@ window.AOE_GAME_SIM = (function () {
         if (b.relocating) o.rl = 1;
         if (b.repairerUnitId) o.rp = 1;
         if (b.builderUnitId) o.bi = 1;
+        if (b.researchTask) {
+          o.rt = b.researchTask;
+          o.rlv = b.researchTargetLevel || 2;
+          o.rtm = r2(b.researchTimer || 0);
+          o.rdu = r2(b.researchDuration || 35);
+        }
         return o;
       }),
       u: sim.units.map((u) => {
@@ -5531,6 +5829,7 @@ window.AOE_GAME_SIM = (function () {
         }
         if (u.phalanxActive) o.ph = 1;
         if (u.siegeCastleBuff) o.scb = 1;
+        if ((u.level || 1) > 1) o.lv = u.level;
         if (u.moveMode && u.moveMode !== 'go') o.mm = u.moveMode;
         return o;
       }),
@@ -5565,7 +5864,10 @@ window.AOE_GAME_SIM = (function () {
       sim.tributeLog = snap.tn;
     }
 
-    // Apply player resources & elimination state
+    // Apply player resources, troop levels & elimination state
+    if (Array.isArray(snap.tl)) {
+      sim.techTimeline = snap.tl;
+    }
     if (Array.isArray(snap.p)) {
       for (const ps of snap.p) {
         const pl = getPlayerBySlot(sim, ps.s);
@@ -5575,6 +5877,9 @@ window.AOE_GAME_SIM = (function () {
         pl.resources.gold = ps.g || 0;
         pl.resources.food = ps.f;
         pl.eliminated = Boolean(ps.el);
+        if (ps.ul && typeof ps.ul === 'object') {
+          pl.unitLevels = Object.assign(createDefaultUnitLevels(), ps.ul);
+        }
         if (Array.isArray(ps.st) && ps.st.length >= 14) {
           pl.stats = {
             kills: ps.st[0],
@@ -5673,6 +5978,10 @@ window.AOE_GAME_SIM = (function () {
           relocating: Boolean(bs.rl),
           repairerUnitId: bs.rp ? 'remote' : null,
           builderUnitId: bs.bi ? 'remote' : null,
+          researchTask: bs.rt || null,
+          researchTargetLevel: bs.rlv || 0,
+          researchTimer: bs.rtm || 0,
+          researchDuration: bs.rdu || 0,
         };
       });
     }
@@ -5740,6 +6049,7 @@ window.AOE_GAME_SIM = (function () {
           undeadTimer: us.ut || 0,
           phalanxActive: Boolean(us.ph),
           siegeCastleBuff: Boolean(us.scb),
+          level: us.lv || 1,
           moveMode: us.mm || 'go',
         };
         if (arePlayersAllied(sim, uObj.ownerSlot, localSlot)) {
@@ -5855,6 +6165,13 @@ window.AOE_GAME_SIM = (function () {
     getPlayerMaxPopCap,
     getUnitIronUpkeep,
     getUnitSpeed,
+    getUnitLevel,
+    getUnitLevelBonus,
+    getUnitEffectiveBaseMaxHp,
+    getUnitAttack,
+    getUpgradeableUnitTypesForPlayer,
+    isUnitTypeResearching,
+    startUnitLevelResearch,
     getUnitById,
     getBuildingById,
     getPlayerPopulation,

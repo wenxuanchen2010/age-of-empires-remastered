@@ -1709,6 +1709,197 @@
     body.innerHTML = `<pre id="bldtrain-json" style="margin:0;font-size:11px;">${JSON.stringify(report, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:${pass ? '#9ae6b4' : '#feb2b2'};font-weight:700;">${pass ? 'BLDTRAIN_PASS' : 'BLDTRAIN_FAIL'}</div>`;
   }
 
+  function runLv3BalanceAudit() {
+    const DATA = window.AOE_DATA;
+    const GEN = window.AOE_WORLD_GEN;
+    const SIM = window.AOE_GAME_SIM;
+    const body = createOverlay('v2.18.0 MILITARY SCHOOL & LV.3 BALANCE MATRIX AUDIT');
+
+    const makeSim = (soc1, soc2, modeId) => {
+      const s1 = DATA.SOCIETIES.find((s) => s.id === soc1) || DATA.SOCIETIES[0];
+      const s2 = DATA.SOCIETIES.find((s) => s.id === soc2) || DATA.SOCIETIES[1];
+      const cfg = {
+        gameMode: modeId || 'deathmatch',
+        playerCount: 2,
+        worldSize: 'small',
+        aiDifficulty: 'medium',
+        mapType: 'plains',
+        teamMode: modeId === 'siege',
+        localSlot: 1,
+        players: [
+          { slot: 1, name: 'P1', control: 'human', team: modeId === 'siege' ? 1 : null, color: DATA.PLAYER_COLORS[0], society: s1 },
+          { slot: 2, name: 'P2', control: 'human', team: modeId === 'siege' ? 2 : null, color: DATA.PLAYER_COLORS[1], society: s2 },
+        ],
+      };
+      const world = GEN.generateWorld(cfg, 12345, 1);
+      const sim = SIM.createSimulation(world, cfg);
+      sim.ai = null;
+      return sim;
+    };
+
+    const checks = {};
+    const sim = makeSim('china', 'rome', 'deathmatch');
+    const p1 = sim.players[0];
+    const base1 = sim.buildings.find((b) => b.ownerSlot === 1 && b.type === 'base');
+    checks.prereqRequired = SIM.getMissingBuildingPrerequisite(sim, 1, 'military_school') === 'training_grounds';
+
+    const simMon = makeSim('mongolia', 'rome', 'deathmatch');
+    checks.mongoliaExempt =
+      SIM.getMissingBuildingPrerequisite(simMon, 1, 'military_school') === null &&
+      !SIM.getUpgradeableUnitTypesForPlayer(simMon, 1).includes('melee');
+
+    const tgRes = SIM.placeBuilding(sim, 1, 'training_grounds', base1.x + 6, base1.y);
+    if (tgRes.ok) {
+      tgRes.building.underConstruction = false;
+      tgRes.building.hp = tgRes.building.maxHp;
+    }
+    const woodBefore = p1.resources.wood;
+    const msRes = SIM.placeBuilding(sim, 1, 'military_school', base1.x + 9, base1.y);
+    checks.schoolCost350Wood = Boolean(msRes.ok && woodBefore - p1.resources.wood === 350);
+    const school = msRes.building;
+    school.underConstruction = false;
+    school.hp = school.maxHp;
+
+    const liveMelee = {
+      id: 'audit_m1', label: 'Melee Troop', type: 'melee', ownerSlot: 1,
+      x: base1.x, y: base1.y + 5, lastTileX: Math.floor(base1.x), lastTileY: Math.floor(base1.y + 5),
+      facing: 1, hp: 100, maxHp: 100, popCost: 1, level: 1,
+      state: 'idle', moveMode: 'go', attackCooldownTimer: 0, attackAnimTimer: 0, hitFlashTimer: 0,
+      _chargeDist: 0, _lastChargeTime: -99, priestMarks: {},
+    };
+    sim.units.push(liveMelee);
+
+    const g0 = p1.resources.gold;
+    const r2 = SIM.startUnitLevelResearch(sim, 1, school.id, 'melee');
+    const busyReject = !SIM.startUnitLevelResearch(sim, 1, school.id, 'archer').ok;
+    for (let i = 0; i < 355; i++) SIM.update(sim, 0.1);
+    checks.lv2Research = Boolean(
+      r2.ok &&
+      g0 - p1.resources.gold === 120 &&
+      busyReject &&
+      SIM.getUnitLevel(sim, 1, 'melee') === 2 &&
+      liveMelee.level === 2 &&
+      liveMelee.maxHp === 120 &&
+      liveMelee.hp === 120 &&
+      SIM.getUnitAttack(sim, liveMelee) === 8.5 &&
+      sim.techTimeline.length === 1
+    );
+
+    const g1 = p1.resources.gold;
+    const r3 = SIM.startUnitLevelResearch(sim, 1, school.id, 'melee');
+    const goldSpentLv3 = g1 - p1.resources.gold;
+    for (let i = 0; i < 555; i++) SIM.update(sim, 0.1);
+    p1.resources.gold = 999;
+    const lv4Rejected = !SIM.startUnitLevelResearch(sim, 1, school.id, 'melee').ok;
+    checks.lv3ResearchAndCap = Boolean(
+      r3.ok &&
+      goldSpentLv3 === 240 &&
+      SIM.getUnitLevel(sim, 1, 'melee') === 3 &&
+      liveMelee.level === 3 &&
+      liveMelee.maxHp === 140 &&
+      liveMelee.hp === 140 &&
+      SIM.getUnitAttack(sim, liveMelee) === 9.5 &&
+      lv4Rejected &&
+      sim.techTimeline.length === 2
+    );
+
+    // 50% Gold refund when destroyed mid-research
+    const rArch = SIM.startUnitLevelResearch(sim, 1, school.id, 'archer');
+    const gAfterStart = p1.resources.gold;
+    school.hp = 0;
+    SIM.update(sim, 0.1);
+    checks.destroyRefund50Pct = Boolean(rArch.ok && p1.resources.gold === gAfterStart + 60);
+
+    // Siege Castle 1.5x stacking with Lv.3 Melee (140 * 1.5 = 210 HP)
+    const simSiege = makeSim('china', 'rome', 'siege');
+    simSiege.players[0].unitLevels.melee = 3;
+    const f = simSiege.world.siegeFortress;
+    const sUnit = {
+      id: 'sm1', label: 'Melee Troop', type: 'melee', ownerSlot: 1,
+      x: f.cx, y: f.cy, lastTileX: f.cx, lastTileY: f.cy,
+      facing: 1, hp: 140, maxHp: 140, popCost: 1, level: 3,
+      state: 'idle', moveMode: 'go', attackCooldownTimer: 0, attackAnimTimer: 0, hitFlashTimer: 0,
+      _chargeDist: 0, _lastChargeTime: -99, priestMarks: {},
+    };
+    simSiege.units.push(sUnit);
+    SIM.update(simSiege, 0.1);
+    checks.siegeCastleStack210Hp = Boolean(sUnit.siegeCastleBuff && sUnit.maxHp === 210);
+
+    // Part 2: Combat Counter-Matrix (Anti-Auto-OP verification)
+    const runDuel = (name, aSpec, bSpec) => {
+      const dSim = makeSim(aSpec.soc || 'china', bSpec.soc || 'rome', 'classic');
+      dSim.units = [];
+      const cx = 60, cy = 60;
+      for (let y = cy - 10; y <= cy + 10; y++) {
+        for (let x = cx - 15; x <= cx + 15; x++) {
+          const idx = y * dSim.world.width + x;
+          dSim.world.terrain[idx] = 0;
+          dSim.world.elevation[idx] = 1;
+          dSim.world.trees[idx] = 0;
+          dSim.world.bushes[idx] = 0;
+        }
+      }
+      dSim.players[0].unitLevels[aSpec.type] = aSpec.lvl;
+      dSim.players[1].unitLevels[bSpec.type] = bSpec.lvl;
+      const spawn = (slot, spec, sx) => {
+        const def = DATA.UNIT_TYPES[spec.type];
+        const maxHp = SIM.getUnitEffectiveBaseMaxHp(dSim, slot, spec.type, false);
+        for (let i = 0; i < spec.count; i++) {
+          dSim.units.push({
+            id: `u_${slot}_${i}`, label: def.name, type: spec.type, ownerSlot: slot,
+            x: sx, y: cy + (i - (spec.count - 1) / 2) * 1.1,
+            lastTileX: Math.floor(sx), lastTileY: cy, facing: slot === 1 ? 1 : -1,
+            hp: maxHp, maxHp, popCost: def.popCost, level: spec.lvl,
+            state: 'moving', moveDest: { x: slot === 1 ? cx + 4 : cx - 4, y: cy }, moveMode: 'go',
+            attackCooldownTimer: 0, attackAnimTimer: 0, hitFlashTimer: 0,
+            _chargeDist: 0, _lastChargeTime: -99, priestMarks: {},
+          });
+        }
+      };
+      const gap = aSpec.type === 'archer' || bSpec.type === 'archer' ? 3.4 : 2.2;
+      spawn(1, aSpec, cx - gap);
+      spawn(2, bSpec, cx + gap);
+      for (let step = 0; step < 900; step++) {
+        SIM.update(dSim, 0.05);
+        const a1 = dSim.units.filter((u) => u.ownerSlot === 1 && u.hp > 0);
+        const a2 = dSim.units.filter((u) => u.ownerSlot === 2 && u.hp > 0);
+        if (a1.length === 0 || a2.length === 0) break;
+      }
+      const a1 = dSim.units.filter((u) => u.ownerSlot === 1 && u.hp > 0);
+      const a2 = dSim.units.filter((u) => u.ownerSlot === 2 && u.hp > 0);
+      const hp1 = Math.round(a1.reduce((s, u) => s + u.hp, 0));
+      const hp2 = Math.round(a2.reduce((s, u) => s + u.hp, 0));
+      const winner = a1.length > a2.length ? 'A' : a2.length > a1.length ? 'B' : 'Draw';
+      return { name, winner, aLeft: a1.length, aHp: hp1, bLeft: a2.length, bHp: hp2 };
+    };
+
+    const duels = [
+      runDuel('1x Lv3 Melee vs 1x Lv1 Melee (mirror)', { type: 'melee', lvl: 3, count: 1 }, { type: 'melee', lvl: 1, count: 1 }),
+      runDuel('1x Lv3 Melee vs 2x Lv1 Melee (numbers)', { type: 'melee', lvl: 3, count: 1 }, { type: 'melee', lvl: 1, count: 2 }),
+      runDuel('1x Lv3 Melee vs 1x Lv1 Cavalry (counter)', { type: 'melee', lvl: 3, count: 1 }, { type: 'cavalry', lvl: 1, count: 1 }),
+      runDuel('1x Lv3 Melee vs 1x Lv1 Chariot (counter)', { type: 'melee', lvl: 3, count: 1 }, { type: 'chariot', lvl: 1, count: 1, soc: 'rome' }),
+      runDuel('1x Lv3 Archer vs 2x Lv1 Melee (numbers)', { type: 'archer', lvl: 3, count: 1 }, { type: 'melee', lvl: 1, count: 2 }),
+      runDuel('1x Lv3 Cavalry vs 3x Lv1 Archers (counter)', { type: 'cavalry', lvl: 3, count: 1 }, { type: 'archer', lvl: 1, count: 3 }),
+      runDuel('1x Lv3 Spartan vs 1x Lv1 Spartan (mirror)', { type: 'spartan', lvl: 3, count: 1, soc: 'greece' }, { type: 'spartan', lvl: 1, count: 1, soc: 'greece' }),
+      runDuel('1x Lv3 Spartan vs 2x Lv1 Cavalry (counter)', { type: 'spartan', lvl: 3, count: 1, soc: 'greece' }, { type: 'cavalry', lvl: 1, count: 2 }),
+    ];
+
+    const balancePass =
+      duels[0].winner === 'A' &&
+      duels[1].winner === 'B' &&
+      duels[2].winner === 'B' &&
+      duels[3].winner === 'B' &&
+      duels[4].winner === 'B' &&
+      duels[5].winner === 'B' &&
+      duels[6].winner === 'A' &&
+      duels[7].winner === 'B';
+
+    const allMechanicsPass = Object.values(checks).every(Boolean);
+    const pass = allMechanicsPass && balancePass;
+    const report = { version: DATA.APP_VERSION, mechanics: checks, duels, allMechanicsPass, balancePass, PASS: pass };
+    body.innerHTML = `<pre id="lv3balance-json" style="margin:0;font-size:10.5px;max-height:70vh;overflow:auto;">${JSON.stringify(report, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:${pass ? '#9ae6b4' : '#feb2b2'};font-weight:700;">${pass ? 'LV3BALANCE_PASS' : 'LV3BALANCE_FAIL'}</div>`;
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
@@ -1721,6 +1912,7 @@
       else if (mode === 'dblsquad') runDblSquadAudit();
       else if (mode === 'gameover') runGameOverAudit();
       else if (mode === 'bldtrain') runBldTrainAudit();
+      else if (mode === 'lv3balance') runLv3BalanceAudit();
     }, 180);
   });
 })();

@@ -1069,6 +1069,126 @@ window.AOE_RENDER_SPRITES = (function () {
         break;
       }
 
+      case 'military_school': {
+        // GRAND WAR COLLEGE / MILITARY SCHOOL (Terraced stone academy + crimson/gold roof + gilded cupola + twin heraldic banners)
+        drawCastShadow(ctx, ax + u * 0.28, ay + u * 0.24, u * 1.48, u * 0.78, 0.12);
+
+        // Stepped marble-stone plinth courtyard
+        drawIsoBox(ctx, ax - u * 1.16, ay + u * 0.14, u * 2.32, u * 0.66, u * 0.22, '#e2d8c5', '#c8bca6', '#9b8f7a', ink);
+
+        // Twin flanking stone academy wings
+        drawIsoBox(ctx, ax - u * 1.08, ay - u * 0.2, u * 0.66, u * 0.56, u * 0.66, '#d9ceba', '#bfb39d', '#8e826e', ink);
+        drawIsoBox(ctx, ax + u * 0.42, ay - u * 0.2, u * 0.66, u * 0.56, u * 0.66, '#d9ceba', '#bfb39d', '#8e826e', ink);
+
+        // Elevated central vaulted war hall
+        drawIsoBox(ctx, ax - u * 0.58, ay - u * 0.26, u * 1.16, u * 0.66, u * 0.94, '#ede4d2', '#d4c8b2', '#9e917b', ink);
+
+        // Crimson-and-gold pitched academic roof over central hall
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.72, ay - u * 1.12);
+        ctx.lineTo(ax - u * 0.46, ay - u * 1.66);
+        ctx.lineTo(ax + u * 0.46, ay - u * 1.66);
+        ctx.lineTo(ax + u * 0.72, ay - u * 1.12);
+        ctx.closePath();
+        ctx.fillStyle = '#8b2635';
+        ctx.fill();
+        ctx.fillStyle = '#a83244';
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.72, ay - u * 1.12);
+        ctx.lineTo(ax - u * 0.46, ay - u * 1.66);
+        ctx.lineTo(ax + u * 0.22, ay - u * 1.66);
+        ctx.lineTo(ax + u * 0.34, ay - u * 1.12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.72, ay - u * 1.12);
+        ctx.lineTo(ax - u * 0.46, ay - u * 1.66);
+        ctx.lineTo(ax + u * 0.46, ay - u * 1.66);
+        ctx.lineTo(ax + u * 0.72, ay - u * 1.12);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Gold roof eaves trim + side wing pitched caps
+        ctx.strokeStyle = '#f2d586';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.7, ay - u * 1.13);
+        ctx.lineTo(ax + u * 0.7, ay - u * 1.13);
+        ctx.stroke();
+        for (const wx of [-0.75, 0.75]) {
+          ctx.fillStyle = team;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.1;
+          ctx.beginPath();
+          ctx.moveTo(ax + (wx - 0.38) * u, ay - u * 0.78);
+          ctx.lineTo(ax + wx * u, ay - u * 1.14);
+          ctx.lineTo(ax + (wx + 0.38) * u, ay - u * 0.78);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Gilded dome cupola & war-star finial atop central roof
+        ctx.fillStyle = '#f2d586';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(ax, ay - u * 1.66, u * 0.26, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay - u * 1.92);
+        ctx.lineTo(ax, ay - u * 2.18);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(ax, ay - u * 2.2, u * 0.08, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Grand arched portico entrance & golden war-crest shield
+        ctx.fillStyle = '#291f17';
+        ctx.strokeStyle = '#f2d586';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.24, ay + u * 0.36);
+        ctx.lineTo(ax - u * 0.24, ay - u * 0.16);
+        ctx.arc(ax, ay - u * 0.16, u * 0.24, Math.PI, 0);
+        ctx.lineTo(ax + u * 0.24, ay + u * 0.36);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f2d586';
+        ctx.strokeStyle = '#5c3a1e';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(ax - u * 0.16, ay - u * 0.88);
+        ctx.lineTo(ax + u * 0.16, ay - u * 0.88);
+        ctx.lineTo(ax + u * 0.14, ay - u * 0.64);
+        ctx.lineTo(ax, ay - u * 0.52);
+        ctx.lineTo(ax - u * 0.14, ay - u * 0.64);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Twin faction banners flanking entrance
+        for (const bxOff of [-0.46, 0.46]) {
+          ctx.fillStyle = team;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(ax + bxOff * u - u * 0.08, ay - u * 0.62, u * 0.16, u * 0.56);
+          ctx.strokeRect(ax + bxOff * u - u * 0.08, ay - u * 0.62, u * 0.16, u * 0.56);
+          ctx.fillStyle = '#f2d586';
+          ctx.fillRect(ax + bxOff * u - u * 0.08, ay - u * 0.62, u * 0.16, u * 0.09);
+        }
+        break;
+      }
+
       case 'archery_academy': {
         // ASYMMETRIC SHOOTING GALLERY PAVILION (left) + 3 STANDING BULLSEYE TARGETS (right)
         drawCastShadow(ctx, ax - u * 0.45, ay + u * 0.24, u * 0.82, u * 0.56, 0.1);

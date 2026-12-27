@@ -69,6 +69,8 @@ window.AOE_AUDIO = (function () {
     mine: 190,
     build: 120,
     train: 160,
+    research_start: 160,
+    research_done: 300,
     sword: 80,
     spear: 85,
     knight_strike: 95,
@@ -690,6 +692,19 @@ window.AOE_AUDIO = (function () {
       case 'train':
         playHornNote(t, 62, 0.18, 0.15 * gainScale, sfxGain);
         playHornNote(t + 0.11, 69, 0.28, 0.18 * gainScale, sfxGain);
+        break;
+
+      case 'research_start':
+        playMetalClang(t, 1260 * jitter, 0.12, 0.18 * gainScale, pan);
+        playLuteNote(t + 0.04, 62, 0.22, 0.16 * gainScale, sfxGain);
+        playLuteNote(t + 0.12, 69, 0.24, 0.18 * gainScale, sfxGain);
+        break;
+
+      case 'research_done':
+        playHornNote(t, 62, 0.2, 0.18 * gainScale, sfxGain);
+        playHornNote(t + 0.12, 69, 0.24, 0.21 * gainScale, sfxGain);
+        playHornNote(t + 0.25, 74, 0.42, 0.24 * gainScale, sfxGain);
+        playLuteNote(t + 0.25, 78, 0.45, 0.18 * gainScale, sfxGain);
         break;
 
       // Distinct Archetype Battle Sounds
