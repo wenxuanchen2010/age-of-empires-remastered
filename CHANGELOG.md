@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.19.0] - 2026-12-27
+### Added — True Cross-Device Cloud WSS Multiplayer Relay (NAT/Firewall-Proof)
+- **Zero-Dependency MQTT 3.1.1 over Secure WebSocket Client (`js/mqttWss.js`)**:
+  - Solves why two separate physical devices (PC + iPad/Phone/Chromebook, Symmetric NAT, Wi-Fi AP/Client Isolation, Windows Firewall, or Cellular + Wi-Fi) failed to discover and connect over STUN-only WebRTC P2P while two tabs on the same PC worked.
+  - Uses standard TLS WebSockets (`wss://broker.emqx.io:8084/mqtt` primary with automatic failover to `wss://test.mosquitto.org:8081/mqtt` and PeerJS P2P fallback), full stream framing, UTF-8 support, Web Worker keep-alive pings, and MQTT Last-Will-and-Testament (LWT) auto-cleanup on tab crash/close.
+- **Instant Cross-Device Room Scanning & Full Match Relay (`js/multiplayer.js`, `js/menu.js`, `index.html`, `js/i18n.js`)**:
+  - Hosts publish retained room summaries (`aoe25d/remastered/v2/rooms/<CODE>`) that any other device worldwide discovers in ~1s via `Active Hosts → Scan`, showing a `Cloud` transport tag alongside Game Mode, Map, and Players.
+  - O(1) Host broadcast channel (`bcast`) + targeted guest channels (`g/<cid>`) with automatic 28 KB chunking, 64 KB backpressure gating, full Host lobby option sync (including Team & Siege role assignments), Ready Gate, live gameplay commands/snapshots, and automatic mid-match reconnect.
+
 ## [v2.18.1] - 2026-12-27
 ### Fixed — Multiplayer Host Options & Cross-Device P2P Active Host Scanning
 - **4-Slot Dedicated P2P Directory Hub Mesh (`js/multiplayer.js`)**:

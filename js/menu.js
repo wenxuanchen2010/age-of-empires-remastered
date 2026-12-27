@@ -1105,7 +1105,7 @@
       const modeId = normalizeGameMode(room.gameMode);
       const modeLabel = I18N && I18N.gameModeLabel ? I18N.gameModeLabel(modeId) : modeId;
       const statusTag = room.inGame ? t('host_status_ingame') : t('host_status_lobby');
-      const trTag = room.transport === 'ws' ? 'LAN/WS' : 'P2P';
+      const trTag = room.transport === 'ws' ? 'LAN/WS' : room.transport === 'relay' ? 'Cloud' : 'P2P';
       item.innerHTML = `
         <div class="host-item-info">
           <div class="host-item-top">
@@ -1720,6 +1720,9 @@
   async function handleCreateLobby() {
     if (!NET) return;
     btnCreateLobby.disabled = true;
+    const labelSpan = btnCreateLobby.querySelector('span');
+    const origText = labelSpan ? labelSpan.textContent : '';
+    if (labelSpan) labelSpan.textContent = t('creating_lobby_short');
     const st = store.getState();
     const p1 = st.players[0];
     try {
@@ -1742,6 +1745,7 @@
       alert(err.message || t('err_create_lobby'));
     } finally {
       btnCreateLobby.disabled = false;
+      if (labelSpan && origText) labelSpan.textContent = t('create_lobby');
     }
   }
 

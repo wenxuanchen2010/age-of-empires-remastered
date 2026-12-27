@@ -10,6 +10,9 @@
 window.AOE_NET = (function () {
   const MAX_PLAYERS = 10;
   const PEER_PREFIX = 'aoe25d-room-';
+  const RELAY_PREFIX = 'aoe25d/remastered/v2';
+  const RELAY_ROOM_TTL_MS = 95000;
+  const MAX_RELAY_CHUNK_CHARS = 28000;
   const DIR_HUB_IDS = [
     'aoe25d-beta-hub-0',
     'aoe25d-beta-hub-1',
@@ -60,7 +63,7 @@ window.AOE_NET = (function () {
     iceCandidatePoolSize: 2,
   };
 
-  let transport = null; // 'ws' | 'p2p'
+  let transport = null; // 'ws' | 'relay' | 'p2p'
   let ws = null;
   let connectPromise = null;
   let workerTicker = null;
@@ -71,6 +74,15 @@ window.AOE_NET = (function () {
   let connEpoch = 0; // Monotonic generation counter to prevent stale close/error races
   let chunkSeq = 1;
   let matchTimeProvider = () => '00:00';
+
+  // Cloud WSS Relay (MQTT 3.1.1 over WSS) state — 100% cross-device, NAT/firewall-proof!
+  let relayClient = null;
+  let relayBrokerUrl = null;
+  let relayClientId = '';
+  let relayGuestConns = new Map(); // cid -> virtual conn adapter
+  let relayKeepAliveWorker = null;
+  let relayReconnectTimer = null;
+  const discoveredBrokerByCode = new Map(); // code -> wss broker url
 
   // P2P (PeerJS) state
   let peer = null;
@@ -294,7 +306,7 @@ window.AOE_NET = (function () {
 
   function isStaticHost() {
     const forced = (getQueryParam('transport') || '').toLowerCase();
-    if (forced === 'p2p') return true;
+    if (forced === 'p2p' || forced === 'relay') return true;
     if (forced === 'ws') return false;
     if (getQueryParam('server')) return false;
     const host = (window.location.hostname || '').toLowerCase();
@@ -415,13 +427,55 @@ window.AOE_NET = (function () {
     }
   }
 
+  function relayPublishJson(topic, obj, droppable, wrapCid) {
+    if (!relayClient || !relayClient.isOpen()) return false;
+    try {
+      const bufAmt = relayClient.getBufferedAmount();
+      metrics.bufferedAmount = bufAmt;
+      if (droppable && bufAmt > MAX_DC_BUFFERED_BYTES) {
+        metrics.droppedStateFrames += 1;
+        return false;
+      }
+      const raw = JSON.stringify(obj);
+      const byteLen = raw.length;
+      if (obj.type === 'state') {
+        metrics.lastSnapBytes = byteLen;
+        if (byteLen > metrics.maxSnapBytes) metrics.maxSnapBytes = byteLen;
+      }
+      const emitObj = (payloadObj) => {
+        const text = wrapCid ? JSON.stringify({ cid: wrapCid, msg: payloadObj }) : JSON.stringify(payloadObj);
+        return relayClient.publish(topic, text, false);
+      };
+      if (byteLen <= MAX_RELAY_CHUNK_CHARS) {
+        if (byteLen > metrics.maxChunkBytes) metrics.maxChunkBytes = byteLen;
+        return emitObj(obj);
+      }
+      const total = Math.ceil(byteLen / MAX_RELAY_CHUNK_CHARS);
+      const cid = chunkSeq++;
+      for (let i = 0; i < total; i++) {
+        const slice = raw.slice(i * MAX_RELAY_CHUNK_CHARS, (i + 1) * MAX_RELAY_CHUNK_CHARS);
+        const chunkObj = { type: '__chunk', id: cid, idx: i, total, data: slice };
+        metrics.chunksSent += 1;
+        if (!emitObj(chunkObj)) return false;
+      }
+      return true;
+    } catch (err) {
+      recordEvent('err', 'relay_send_error', { type: obj && obj.type, err: String((err && err.message) || err) });
+      return false;
+    }
+  }
+
   /**
-   * Sends JSON over PeerJS DataChannel with:
+   * Sends JSON over PeerJS DataChannel OR Cloud WSS Relay virtual connection with:
    * 1. 64 KB bufferedAmount backpressure gate for replaceable `state` snapshots.
-   * 2. Automatic <= 12 KB chunking so NO frame ever exceeds WebRTC sctp.maxMessageSize!
+   * 2. Automatic chunking so NO frame ever exceeds transport limits!
    */
   function p2pSendToConn(conn, obj, droppable) {
     if (!conn || !conn.open) return false;
+    if (conn.isRelay) {
+      const targetTopic = conn.toHostTopic || `${RELAY_PREFIX}/r/${roomCode}/g/${conn.cid}`;
+      return relayPublishJson(targetTopic, obj, droppable, conn.wrapCid || null);
+    }
     try {
       const dc = conn.dataChannel || conn._dc;
       if (dc && typeof dc.bufferedAmount === 'number') {
@@ -516,6 +570,15 @@ window.AOE_NET = (function () {
   }
 
   async function sampleWebRtcStats() {
+    if (transport === 'relay') {
+      const ok = Boolean(relayClient && relayClient.isOpen());
+      metrics.candidateType = ok ? 'wss-relay' : 'offline';
+      metrics.iceState = ok ? 'connected' : 'closed';
+      metrics.connState = ok ? 'connected' : 'closed';
+      metrics.bufferedAmount = relayClient ? relayClient.getBufferedAmount() : 0;
+      emitDiagnostics();
+      return;
+    }
     if (transport !== 'p2p') {
       metrics.candidateType = ws && ws.readyState === WebSocket.OPEN ? 'ws' : 'offline';
       metrics.iceState = ws && ws.readyState === WebSocket.OPEN ? 'connected' : 'closed';
@@ -640,11 +703,11 @@ window.AOE_NET = (function () {
         return;
       }
 
-      if (transport === 'p2p') {
+      if (transport === 'p2p' || transport === 'relay') {
         if (isHost && p2pHostRoom) {
           for (const s of p2pHostRoom.slots) {
             if (s.conn && s.conn.open) {
-              if (s.lastRxAt && now - s.lastRxAt > 22000) {
+              if (s.lastRxAt && now - s.lastRxAt > 24000) {
                 recordEvent('warn', 'host_reap_stale_guest', { slot: s.slot, silentMs: now - s.lastRxAt });
                 try {
                   s.conn.close();
@@ -656,11 +719,19 @@ window.AOE_NET = (function () {
             }
           }
         } else if (!isHost && roomCode && !reconnecting && !intentionalLeave) {
-          if (p2pHostConn && p2pHostConn.open) {
-            p2pSendToConn(p2pHostConn, { type: 'ping', t: now }, false);
+          const guestAlive =
+            transport === 'relay'
+              ? Boolean(relayClient && relayClient.isOpen())
+              : Boolean(p2pHostConn && p2pHostConn.open);
+          if (guestAlive) {
+            if (transport === 'relay') {
+              relayPublishJson(`${RELAY_PREFIX}/r/${roomCode}/h`, { type: 'ping', t: now }, false, relayClientId);
+            } else {
+              p2pSendToConn(p2pHostConn, { type: 'ping', t: now }, false);
+            }
             const sinceVisible = now - lastVisibleAt;
-            if (inGame && !document.hidden && sinceVisible > 3000 && lastHostRxAt > 0 && now - lastHostRxAt > FREEZE_TIMEOUT_MS) {
-              recordEvent('warn', 'p2p_freeze_timeout', {
+            if (inGame && !document.hidden && sinceVisible > 3000 && lastHostRxAt > 0 && now - lastHostRxAt > FREEZE_TIMEOUT_MS + 2500) {
+              recordEvent('warn', `${transport}_freeze_timeout`, {
                 silentMs: now - lastHostRxAt,
                 ice: metrics.iceState,
                 buf: metrics.bufferedAmount,
@@ -668,7 +739,7 @@ window.AOE_NET = (function () {
               triggerGuestAutoReconnect('Connection timed out');
             }
           } else if (inGame) {
-            recordEvent('warn', 'p2p_channel_not_open', { ice: metrics.iceState });
+            recordEvent('warn', `${transport}_channel_not_open`, { ice: metrics.iceState });
             triggerGuestAutoReconnect('Connection lost');
           }
         }
@@ -686,6 +757,51 @@ window.AOE_NET = (function () {
           } catch (_) {}
         }
       }, 12000);
+    }
+  }
+
+  function publishRelayRoomListing() {
+    if (transport !== 'relay' || !isHost || !p2pHostRoom || !relayClient || !relayClient.isOpen()) return false;
+    const sum = getMyRoomSummary();
+    if (!sum) return false;
+    sum.transport = 'relay';
+    sum.broker = relayBrokerUrl || relayClient.url;
+    sum.updatedAt = Date.now();
+    writeLocalRoomCache(sum);
+    return relayClient.publish(`${RELAY_PREFIX}/rooms/${p2pHostRoom.code}`, JSON.stringify(sum), true);
+  }
+
+  function destroyRelay(clearListing) {
+    if (relayReconnectTimer) {
+      clearTimeout(relayReconnectTimer);
+      relayReconnectTimer = null;
+    }
+    if (relayKeepAliveWorker) {
+      relayKeepAliveWorker.stop();
+      relayKeepAliveWorker = null;
+    }
+    const oldCode = roomCode || (p2pHostRoom && p2pHostRoom.code) || null;
+    if (oldCode) removeLocalRoomCache(oldCode);
+    if (clearListing && oldCode && relayClient && relayClient.isOpen()) {
+      try {
+        relayClient.publish(`${RELAY_PREFIX}/rooms/${oldCode}`, '', true);
+      } catch (_) {}
+    }
+    relayGuestConns.forEach((c) => {
+      c.open = false;
+    });
+    relayGuestConns.clear();
+    if (relayClient) {
+      try {
+        relayClient.close(true);
+      } catch (_) {}
+      relayClient = null;
+    }
+    relayBrokerUrl = null;
+    relayClientId = '';
+    if (transport === 'relay') {
+      p2pHostRoom = null;
+      setDirectoryStatus('idle');
     }
   }
 
@@ -748,7 +864,8 @@ window.AOE_NET = (function () {
         maxPlayers: MAX_PLAYERS,
         inGame: p2pHostRoom.inGame,
         teamMode: p2pHostRoom.teamMode,
-        transport: 'p2p',
+        transport: transport === 'relay' ? 'relay' : 'p2p',
+        broker: transport === 'relay' ? relayBrokerUrl : undefined,
         updatedAt: Date.now(),
       };
     }
@@ -1087,6 +1204,14 @@ window.AOE_NET = (function () {
         dirRegistry.set(sum.code, { summary: sum, updatedAt: Date.now() });
       }
     }
+    if (transport === 'relay' && p2pHostRoom) {
+      if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
+      dirRefreshTimer = setTimeout(() => {
+        dirRefreshTimer = null;
+        publishRelayRoomListing();
+      }, 120);
+      return;
+    }
     if (transport !== 'p2p' || !p2pHostRoom) return;
     if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
     dirRefreshTimer = setTimeout(() => {
@@ -1119,7 +1244,9 @@ window.AOE_NET = (function () {
 
   async function discoverLobbies(options) {
     const onUpdate = options && typeof options.onUpdate === 'function' ? options.onUpdate : null;
-    const skipLocal = Boolean(options && options.p2pOnly) || getQueryParam('scan') === 'p2ponly';
+    const scanMode = (getQueryParam('scan') || '').toLowerCase();
+    const skipLocal = Boolean(options && options.p2pOnly) || scanMode === 'p2ponly' || scanMode === 'relayonly';
+    const forceP2PScan = Boolean(options && options.p2pOnly) || scanMode === 'p2ponly' || (getQueryParam('transport') || '').toLowerCase() === 'p2p';
     const found = new Map();
 
     const getSorted = () =>
@@ -1130,10 +1257,14 @@ window.AOE_NET = (function () {
 
     const addRoom = (r) => {
       if (!r || !r.code) return;
+      if (r.transport === 'relay' && r.broker) {
+        discoveredBrokerByCode.set(String(r.code).toUpperCase(), r.broker);
+      }
       const prev = found.get(r.code);
       const shouldReplace =
         !prev ||
         (r.transport === 'ws' && prev.transport !== 'ws') ||
+        (r.transport === 'relay' && prev.transport === 'p2p') ||
         ((r.updatedAt || 0) >= (prev.updatedAt || 0) && r.transport === prev.transport);
       if (shouldReplace) {
         found.set(r.code, r);
@@ -1180,7 +1311,7 @@ window.AOE_NET = (function () {
                   ch.close();
                 } catch (_) {}
                 resolve();
-              }, 300);
+              }, 260);
             } catch (_) {
               resolve();
             }
@@ -1189,130 +1320,192 @@ window.AOE_NET = (function () {
       }
     }
 
-    // 3. Query ALL Serverless P2P Directory Hub Slots in parallel (works on GitHub Pages across devices/networks!)
-    tasks.push(
-      ensurePeerLib()
-        .then(
-          () =>
-            new Promise((resolve) => {
-              let done = false;
-              let tempPeer = null;
-              const slotResolvers = new Map();
-              let pendingSlots = DIR_HUB_IDS.length;
-
-              const finish = () => {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
-                slotResolvers.clear();
-                if (tempPeer) {
-                  try {
-                    tempPeer.destroy();
-                  } catch (_) {}
-                  tempPeer = null;
-                }
-                resolve();
-              };
-
-              // Generous 7.5s ceiling for cross-device Wi-Fi/internet STUN + ICE + DTLS;
-              // resolves early as soon as all 4 slots reply or report peer-unavailable!
-              const timer = setTimeout(finish, 7500);
-
-              const markSlotDone = (hid) => {
-                if (!slotResolvers.has(hid)) return;
-                const entry = slotResolvers.get(hid);
-                slotResolvers.delete(hid);
-                if (entry && entry.cleanup) entry.cleanup();
-                pendingSlots -= 1;
-                if (pendingSlots <= 0) finish();
-              };
-
-              const queryAllHubs = (pObj, isTemp) => {
-                if (done) return;
-                DIR_HUB_IDS.forEach((hid) => {
-                  // If THIS tab is currently hosting that hub slot, read locally unless p2pOnly test
-                  if (!skipLocal && dirHubPeer && dirHubId === hid) {
-                    const mySum = getMyRoomSummary();
-                    if (mySum) dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
-                    pruneDirRegistry();
-                    Array.from(dirRegistry.values()).forEach((x) => addRoom(x.summary));
-                    pendingSlots -= 1;
-                    if (pendingSlots <= 0) finish();
+    // 3. Query Cloud WSS Relay (Live scan_req -> scan_res ping-pong + Retained rooms backup)
+    // Works 100% across separate devices/networks, immune to clock skew & broker retained limits!
+    if (!forceP2PScan && window.AOE_MQTT_WSS) {
+      tasks.push(
+        (async () => {
+          const MQTT = window.AOE_MQTT_WSS;
+          const scanBroker = async (brokerUrl, timeoutMs) => {
+            let client = null;
+            try {
+              const sid = Math.random().toString(36).slice(2, 10);
+              const scanReqTopic = `${RELAY_PREFIX}/scan_req`;
+              const scanResTopic = `${RELAY_PREFIX}/scan_res/${sid}`;
+              client = await MQTT.connectOne(brokerUrl, {
+                clientId: `aoe_scan_${sid}`,
+                timeoutMs: timeoutMs || 4500,
+              });
+              const now = Date.now();
+              client.onMessage((topic, text) => {
+                if (!topic || !text) return;
+                const isLiveReply = topic === scanResTopic;
+                const isRetainedRoom = topic.startsWith(`${RELAY_PREFIX}/rooms/`);
+                if (!isLiveReply && !isRetainedRoom) return;
+                try {
+                  const room = JSON.parse(text);
+                  if (!room || !room.code) return;
+                  // Live scan_res replies are proven online right now (zero clock-skew risk!).
+                  // For retained backups, allow generous 10m window for cross-device clock skew.
+                  if (!isLiveReply && room.updatedAt && now - room.updatedAt > 600000) {
                     return;
                   }
-
-                  let c = null;
-                  let offSharedWaiter = null;
-                  const cleanup = () => {
-                    if (offSharedWaiter) {
-                      offSharedWaiter();
-                      offSharedWaiter = null;
-                    }
-                    if (c) {
-                      try {
-                        c.close();
-                      } catch (_) {}
-                      c = null;
-                    }
-                  };
-                  slotResolvers.set(hid, { cleanup });
-
-                  if (!isTemp) {
-                    offSharedWaiter = addPeerUnavailableWaiter(hid, () => markSlotDone(hid));
-                  }
-
-                  try {
-                    c = pObj.connect(hid, {
-                      reliable: true,
-                      serialization: 'json',
-                      metadata: { purpose: 'dir_list' },
-                    });
-                    c.on('open', () => {
-                      if (done || !slotResolvers.has(hid)) return;
-                      try {
-                        c.send({ type: 'dir_list' });
-                      } catch (_) {}
-                    });
-                    c.on('data', (msg) => {
-                      if (msg && msg.type === 'dir_rooms' && Array.isArray(msg.lobbies)) {
-                        msg.lobbies.forEach(addRoom);
-                      }
-                      markSlotDone(hid);
-                    });
-                    c.on('error', () => markSlotDone(hid));
-                    c.on('close', () => markSlotDone(hid));
-                  } catch (_) {
-                    markSlotDone(hid);
-                  }
-                });
-              };
-
-              const useExistingPeer = !skipLocal && peer && !peer.destroyed && peer.open ? peer : null;
-              if (useExistingPeer) {
-                queryAllHubs(useExistingPeer, false);
-              } else {
-                tempPeer = new window.Peer(undefined, {
-                  debug: 0,
-                  config: PEER_RTC_CONFIG,
-                });
-                tempPeer.on('open', () => queryAllHubs(tempPeer, true));
-                tempPeer.on('error', (err) => {
-                  // CRITICAL: peer-unavailable for ONE empty hub slot must ONLY finish that slot,
-                  // NEVER kill tempPeer or abort the other 3 active hub probes!
-                  if (err && err.type === 'peer-unavailable') {
-                    const missingId = extractUnavailablePeerId(err);
-                    if (missingId && slotResolvers.has(missingId)) {
-                      markSlotDone(missingId);
-                    }
-                    return;
-                  }
-                  finish();
-                });
+                  room.transport = 'relay';
+                  room.broker = room.broker || brokerUrl;
+                  room.updatedAt = Date.now();
+                  addRoom(room);
+                } catch (_) {}
+              });
+              await client.subscribe([scanResTopic, `${RELAY_PREFIX}/rooms/+`], 2500);
+              // Broadcast live discovery ping (with 1 fast retry at 550ms)
+              client.publish(scanReqTopic, JSON.stringify({ sid }), false);
+              await new Promise((r) => setTimeout(r, 550));
+              if (client.isOpen()) {
+                client.publish(scanReqTopic, JSON.stringify({ sid }), false);
               }
-            })
-        )
-        .catch(() => {})
-    );
+              await new Promise((r) => setTimeout(r, 850));
+            } catch (_) {
+            } finally {
+              if (client) {
+                try {
+                  client.close(true);
+                } catch (_) {}
+              }
+            }
+          };
+
+          const brokers = MQTT.BROKERS || [];
+          if (brokers.length > 0) {
+            await scanBroker(brokers[0], 4500);
+            if (found.size === 0 && brokers.length > 1) {
+              await scanBroker(brokers[1], 5500);
+            }
+          }
+        })()
+      );
+    }
+
+    // 4. Query Legacy Serverless P2P Directory Hub Slots only when P2P mode is explicitly requested
+    if (forceP2PScan) {
+      tasks.push(
+        ensurePeerLib()
+          .then(
+            () =>
+              new Promise((resolve) => {
+                let done = false;
+                let tempPeer = null;
+                const slotResolvers = new Map();
+                let pendingSlots = DIR_HUB_IDS.length;
+
+                const finish = () => {
+                  if (done) return;
+                  done = true;
+                  clearTimeout(timer);
+                  slotResolvers.clear();
+                  if (tempPeer) {
+                    try {
+                      tempPeer.destroy();
+                    } catch (_) {}
+                    tempPeer = null;
+                  }
+                  resolve();
+                };
+
+                const timer = setTimeout(finish, 7500);
+
+                const markSlotDone = (hid) => {
+                  if (!slotResolvers.has(hid)) return;
+                  const entry = slotResolvers.get(hid);
+                  slotResolvers.delete(hid);
+                  if (entry && entry.cleanup) entry.cleanup();
+                  pendingSlots -= 1;
+                  if (pendingSlots <= 0) finish();
+                };
+
+                const queryAllHubs = (pObj, isTemp) => {
+                  if (done) return;
+                  DIR_HUB_IDS.forEach((hid) => {
+                    if (!skipLocal && dirHubPeer && dirHubId === hid) {
+                      const mySum = getMyRoomSummary();
+                      if (mySum) dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
+                      pruneDirRegistry();
+                      Array.from(dirRegistry.values()).forEach((x) => addRoom(x.summary));
+                      pendingSlots -= 1;
+                      if (pendingSlots <= 0) finish();
+                      return;
+                    }
+
+                    let c = null;
+                    let offSharedWaiter = null;
+                    const cleanup = () => {
+                      if (offSharedWaiter) {
+                        offSharedWaiter();
+                        offSharedWaiter = null;
+                      }
+                      if (c) {
+                        try {
+                          c.close();
+                        } catch (_) {}
+                        c = null;
+                      }
+                    };
+                    slotResolvers.set(hid, { cleanup });
+
+                    if (!isTemp) {
+                      offSharedWaiter = addPeerUnavailableWaiter(hid, () => markSlotDone(hid));
+                    }
+
+                    try {
+                      c = pObj.connect(hid, {
+                        reliable: true,
+                        serialization: 'json',
+                        metadata: { purpose: 'dir_list' },
+                      });
+                      c.on('open', () => {
+                        if (done || !slotResolvers.has(hid)) return;
+                        try {
+                          c.send({ type: 'dir_list' });
+                        } catch (_) {}
+                      });
+                      c.on('data', (msg) => {
+                        if (msg && msg.type === 'dir_rooms' && Array.isArray(msg.lobbies)) {
+                          msg.lobbies.forEach(addRoom);
+                        }
+                        markSlotDone(hid);
+                      });
+                      c.on('error', () => markSlotDone(hid));
+                      c.on('close', () => markSlotDone(hid));
+                    } catch (_) {
+                      markSlotDone(hid);
+                    }
+                  });
+                };
+
+                const useExistingPeer = !skipLocal && peer && !peer.destroyed && peer.open ? peer : null;
+                if (useExistingPeer) {
+                  queryAllHubs(useExistingPeer, false);
+                } else {
+                  tempPeer = new window.Peer(undefined, {
+                    debug: 0,
+                    config: PEER_RTC_CONFIG,
+                  });
+                  tempPeer.on('open', () => queryAllHubs(tempPeer, true));
+                  tempPeer.on('error', (err) => {
+                    if (err && err.type === 'peer-unavailable') {
+                      const missingId = extractUnavailablePeerId(err);
+                      if (missingId && slotResolvers.has(missingId)) {
+                        markSlotDone(missingId);
+                      }
+                      return;
+                    }
+                    finish();
+                  });
+                }
+              })
+          )
+          .catch(() => {})
+      );
+    }
 
     await Promise.all(tasks);
     return getSorted();
@@ -1336,7 +1529,14 @@ window.AOE_NET = (function () {
     recordEvent('recon', 'auto_reconnect_start', { reason, targetCode, targetSlot });
 
     stopHeartbeat();
-    if (transport === 'p2p') {
+    if (transport === 'relay') {
+      if (relayClient) {
+        try {
+          relayClient.close(false);
+        } catch (_) {}
+        relayClient = null;
+      }
+    } else if (transport === 'p2p') {
       if (p2pHostConn) {
         try {
           p2pHostConn.close();
@@ -1647,6 +1847,13 @@ window.AOE_NET = (function () {
   }
 
   function p2pBroadcastGuests(room, obj, excludeConn, droppable) {
+    if (transport === 'relay' && !excludeConn) {
+      const hasAny = room.slots.some((s) => s.conn && s.conn.open);
+      if (hasAny) {
+        relayPublishJson(`${RELAY_PREFIX}/r/${room.code}/b`, obj, droppable, null);
+      }
+      return;
+    }
     for (const s of room.slots) {
       if (s.conn && s.conn !== excludeConn && s.conn.open) {
         p2pSendToConn(s.conn, obj, droppable);
@@ -2244,10 +2451,359 @@ window.AOE_NET = (function () {
   }
 
   // =========================================================================
+  // Cloud WSS Relay Room Engine (MQTT 3.1.1 over WSS — 100% Cross-Device!)
+  // =========================================================================
+
+  function createRelayGuestConn(cid) {
+    const dataFns = new Set();
+    const closeFns = new Set();
+    const c = {
+      open: true,
+      isRelay: true,
+      cid,
+      peer: cid,
+      on(ev, fn) {
+        if (ev === 'data') dataFns.add(fn);
+        else if (ev === 'close') closeFns.add(fn);
+      },
+      _emitData(raw) {
+        dataFns.forEach((fn) => {
+          try {
+            fn(raw);
+          } catch (_) {}
+        });
+      },
+      close() {
+        if (!c.open) return;
+        c.open = false;
+        relayGuestConns.delete(cid);
+        closeFns.forEach((fn) => {
+          try {
+            fn();
+          } catch (_) {}
+        });
+      },
+    };
+    return c;
+  }
+
+  async function relayCreateLobby(hostName, settings) {
+    if (!window.AOE_MQTT_WSS) throw new Error('Cloud multiplayer relay module not loaded.');
+    intentionalLeave = false;
+    const myEpoch = ++connEpoch;
+    stopHeartbeat();
+    destroyP2P(false);
+    destroyRelay(false);
+    clearRoomState();
+    transport = 'relay';
+    myPlayerName = String(hostName || 'Player 1').trim().slice(0, 24) || 'Player 1';
+
+    const code = generateRoomCode();
+    const hostCid = `aoeh_${code}_${Math.random().toString(36).slice(2, 8)}`;
+    const roomTopic = `${RELAY_PREFIX}/rooms/${code}`;
+    const toHostTopic = `${RELAY_PREFIX}/r/${code}/h`;
+    const scanReqTopic = `${RELAY_PREFIX}/scan_req`;
+
+    setDirectoryStatus('registering');
+    const client = await window.AOE_MQTT_WSS.connect({
+      clientId: hostCid,
+      willTopic: roomTopic,
+      willPayload: '',
+      willRetain: true,
+      timeoutMs: 5500,
+    });
+
+    if (myEpoch !== connEpoch) {
+      client.close(true);
+      throw new Error('Lobby creation cancelled.');
+    }
+
+    relayClient = client;
+    relayBrokerUrl = client.url;
+    relayClientId = hostCid;
+    p2pHostRoom = createP2PRoomObject(code, myPlayerName, settings);
+    roomCode = code;
+    mySlot = 1;
+    isHost = true;
+    inGame = false;
+    lobby = p2pSerializeRoom(p2pHostRoom);
+    metrics.candidateType = 'wss-relay';
+    metrics.iceState = 'connected';
+    metrics.connState = 'connected';
+
+    const attachHostClient = (cObj) => {
+      cObj.onMessage((topic, text) => {
+        if (myEpoch !== connEpoch || !p2pHostRoom || !text) return;
+        // Answer live cross-device Active Host scans immediately (<60ms)!
+        if (topic === scanReqTopic) {
+          try {
+            const req = JSON.parse(text);
+            if (req && req.sid && cObj.isOpen()) {
+              const sum = getMyRoomSummary();
+              if (sum) {
+                sum.transport = 'relay';
+                sum.broker = relayBrokerUrl || cObj.url;
+                cObj.publish(`${RELAY_PREFIX}/scan_res/${req.sid}`, JSON.stringify(sum), false);
+              }
+            }
+          } catch (_) {}
+          return;
+        }
+        if (topic !== toHostTopic) return;
+        let env = null;
+        try {
+          env = JSON.parse(text);
+        } catch (_) {
+          return;
+        }
+        if (!env || !env.cid || !env.msg) return;
+        let gConn = relayGuestConns.get(env.cid);
+        if (!gConn) {
+          gConn = createRelayGuestConn(env.cid);
+          relayGuestConns.set(env.cid, gConn);
+          p2pBindGuestConnection(p2pHostRoom, gConn);
+        }
+        gConn._emitData(env.msg);
+      });
+
+      cObj.onClose(() => {
+        if (myEpoch !== connEpoch || intentionalLeave || !isHost || !p2pHostRoom) return;
+        recordEvent('relay', 'host_relay_closed_reconnecting');
+        setDirectoryStatus('registering');
+        relayReconnectTimer = setTimeout(async () => {
+          if (myEpoch !== connEpoch || intentionalLeave || !isHost || !p2pHostRoom) return;
+          try {
+            const nextClient = await window.AOE_MQTT_WSS.connect({
+              preferredUrl: relayBrokerUrl,
+              clientId: `aoeh_${code}_${Math.random().toString(36).slice(2, 8)}`,
+              willTopic: roomTopic,
+              willPayload: '',
+              willRetain: true,
+              timeoutMs: 6000,
+            });
+            if (myEpoch !== connEpoch || intentionalLeave || !p2pHostRoom) {
+              nextClient.close(true);
+              return;
+            }
+            relayClient = nextClient;
+            relayBrokerUrl = nextClient.url;
+            attachHostClient(nextClient);
+            await nextClient.subscribe([toHostTopic, scanReqTopic], 3000);
+            publishRelayRoomListing();
+            setDirectoryStatus('ready');
+            recordEvent('relay', 'host_relay_reconnected', { url: nextClient.url });
+          } catch (_) {}
+        }, 1500);
+      });
+    };
+
+    attachHostClient(client);
+    await client.subscribe([toHostTopic, scanReqTopic], 3000);
+    saveSession();
+    publishRelayRoomListing();
+    setDirectoryStatus('ready');
+    recordEvent('relay', 'host_lobby_created', { code, url: client.url });
+    startHeartbeat();
+
+    relayKeepAliveWorker = createWorkerInterval(20000, () => {
+      if (myEpoch !== connEpoch || !isHost || !p2pHostRoom || transport !== 'relay') return;
+      publishRelayRoomListing();
+    });
+
+    handlers.lobbyState.forEach((fn) => fn(lobby, { code: roomCode, mySlot, isHost }));
+    return { code: roomCode, mySlot, isHost, lobby };
+  }
+
+  async function relayJoinLobby(cleanCode, playerName, rejoinSlot) {
+    if (!window.AOE_MQTT_WSS) throw new Error('Cloud multiplayer relay module not loaded.');
+    intentionalLeave = false;
+    const isAutoRejoin = Boolean(rejoinSlot && inGame);
+    const myEpoch = ++connEpoch;
+    guestChunkAsm.clear();
+
+    if (!isAutoRejoin) {
+      stopHeartbeat();
+      destroyP2P(false);
+      destroyRelay(false);
+      clearRoomState();
+    } else if (relayClient) {
+      try {
+        relayClient.close(false);
+      } catch (_) {}
+      relayClient = null;
+    }
+
+    transport = 'relay';
+    myPlayerName = String(playerName || myPlayerName || '').trim().slice(0, 24);
+    const preferred = discoveredBrokerByCode.get(cleanCode) || null;
+    const brokersToTry = [];
+    if (preferred) brokersToTry.push(preferred);
+    (window.AOE_MQTT_WSS.BROKERS || []).forEach((u) => {
+      if (!brokersToTry.includes(u)) brokersToTry.push(u);
+    });
+
+    const attemptOnBroker = async (brokerUrl, waitMs) => {
+      const myCid = `aoeg_${Math.random().toString(36).slice(2, 10)}`;
+      const toHostTopic = `${RELAY_PREFIX}/r/${cleanCode}/h`;
+      const bcastTopic = `${RELAY_PREFIX}/r/${cleanCode}/b`;
+      const directTopic = `${RELAY_PREFIX}/r/${cleanCode}/g/${myCid}`;
+
+      const client = await window.AOE_MQTT_WSS.connectOne(brokerUrl, {
+        clientId: myCid,
+        timeoutMs: 5500,
+      });
+
+      if (myEpoch !== connEpoch) {
+        client.close(true);
+        throw new Error('Join cancelled.');
+      }
+
+      relayClient = client;
+      relayBrokerUrl = client.url;
+      relayClientId = myCid;
+      metrics.candidateType = 'wss-relay';
+      metrics.iceState = 'connected';
+      metrics.connState = 'connected';
+
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        let retryTimer = null;
+        const fail = (msg) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearTimeout(retryTimer);
+          pendingJoinResolve = null;
+          pendingJoinReject = null;
+          if (relayClient === client) {
+            try {
+              client.close(true);
+            } catch (_) {}
+            relayClient = null;
+          }
+          reject(new Error(msg));
+        };
+
+        const timer = setTimeout(() => {
+          fail(`Lobby '${cleanCode}' not found or host is offline. Check the code and try again.`);
+        }, waitMs);
+
+        pendingJoinResolve = (data) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearTimeout(retryTimer);
+          discoveredBrokerByCode.set(cleanCode, brokerUrl);
+          saveSession();
+          startHeartbeat();
+          recordEvent('relay', isAutoRejoin ? 'guest_rejoined' : 'guest_joined', { code: cleanCode, url: brokerUrl });
+          resolve(data);
+        };
+
+        pendingJoinReject = (err) => {
+          fail((err && err.message) || 'Could not join lobby.');
+        };
+
+        client.onMessage((topic, text) => {
+          if (myEpoch !== connEpoch || !text) return;
+          if (topic !== bcastTopic && topic !== directTopic) return;
+          lastHostRxAt = Date.now();
+          let raw = null;
+          try {
+            raw = JSON.parse(text);
+          } catch (_) {
+            return;
+          }
+          ingestMaybeChunk(raw, guestChunkAsm, (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'ping') {
+              relayPublishJson(toHostTopic, { type: 'pong', t: msg.t || Date.now() }, false, myCid);
+              return;
+            }
+            if (msg.type === 'pong') {
+              if (typeof msg.t === 'number') {
+                metrics.rttMs = Math.max(1, Date.now() - msg.t);
+                emitDiagnostics();
+              }
+              return;
+            }
+            handleMessage(msg);
+          });
+        });
+
+        client.onClose(() => {
+          if (myEpoch !== connEpoch) return;
+          if (!settled) {
+            fail(`Connection to lobby '${cleanCode}' closed.`);
+            return;
+          }
+          if (intentionalLeave || client !== relayClient) return;
+          if (inGame && !isHost) {
+            triggerGuestAutoReconnect('Connection to cloud relay interrupted.');
+          } else if (roomCode && !reconnecting) {
+            stopHeartbeat();
+            destroyRelay(false);
+            clearRoomState();
+            handlers.lobbyLeft.forEach((fn) => fn('Connection to lobby closed.'));
+          }
+        });
+
+        client
+          .subscribe([bcastTopic, directTopic], 3000)
+          .then((ok) => {
+            if (settled || myEpoch !== connEpoch) return;
+            if (!ok) {
+              fail('Could not subscribe to lobby channel.');
+              return;
+            }
+            const sendJoin = () => {
+              if (settled || myEpoch !== connEpoch || !client.isOpen()) return;
+              relayPublishJson(
+                toHostTopic,
+                {
+                  type: 'join_lobby',
+                  code: cleanCode,
+                  name: myPlayerName,
+                  rejoinSlot: rejoinSlot || null,
+                },
+                false,
+                myCid
+              );
+            };
+            sendJoin();
+            retryTimer = setTimeout(sendJoin, 2200);
+          })
+          .catch(() => fail('Could not subscribe to lobby channel.'));
+      });
+    };
+
+    let lastErr = null;
+    for (let i = 0; i < brokersToTry.length; i++) {
+      try {
+        return await attemptOnBroker(brokersToTry[i], i === 0 ? 5500 : 5000);
+      } catch (err) {
+        lastErr = err;
+        // If Host explicitly rejected (e.g., Lobby is full), do not retry other brokers
+        if (err && /full|rejoin|rejected/i.test(String(err.message || ''))) break;
+      }
+    }
+    if (!isAutoRejoin && myEpoch === connEpoch) {
+      destroyRelay(false);
+      clearRoomState();
+    }
+    throw lastErr || new Error(`Lobby '${cleanCode}' not found. Check the code and try again.`);
+  }
+
+  // =========================================================================
   // Shared Message Handler & Public API
   // =========================================================================
 
   function sendRaw(obj) {
+    if (transport === 'relay') {
+      if (isHost && p2pHostRoom) return true;
+      if (!roomCode || !relayClientId) return false;
+      return relayPublishJson(`${RELAY_PREFIX}/r/${roomCode}/h`, obj, false, relayClientId);
+    }
     if (transport === 'p2p') {
       if (isHost && p2pHostRoom) return true;
       return p2pSendToConn(p2pHostConn, obj, false);
@@ -2352,7 +2908,8 @@ window.AOE_NET = (function () {
       case 'host_disconnected': {
         recordEvent('room', 'host_disconnected', { msg: msg.message });
         stopHeartbeat();
-        if (transport === 'p2p') destroyP2P();
+        if (transport === 'relay') destroyRelay(false);
+        if (transport === 'p2p') destroyP2P(false);
         clearRoomState();
         clearSavedSession();
         handlers.hostDisconnected.forEach((fn) => fn(msg.message || 'The host left the match.'));
@@ -2375,16 +2932,25 @@ window.AOE_NET = (function () {
   }
 
   async function ensureTransport() {
-    if (isStaticHost()) {
+    const forced = (getQueryParam('transport') || '').toLowerCase();
+    if (forced === 'p2p') {
       transport = 'p2p';
       return 'p2p';
+    }
+    if (forced === 'relay') {
+      transport = window.AOE_MQTT_WSS ? 'relay' : 'p2p';
+      return transport;
+    }
+    if (isStaticHost()) {
+      transport = window.AOE_MQTT_WSS ? 'relay' : 'p2p';
+      return transport;
     }
     try {
       await connectWs(2400);
       return 'ws';
     } catch (_) {
-      transport = 'p2p';
-      return 'p2p';
+      transport = window.AOE_MQTT_WSS ? 'relay' : 'p2p';
+      return transport;
     }
   }
 
@@ -2397,6 +2963,14 @@ window.AOE_NET = (function () {
 
   async function createLobby(hostName, settings) {
     const mode = await ensureTransport();
+    if (mode === 'relay') {
+      try {
+        return await relayCreateLobby(hostName, settings);
+      } catch (err) {
+        recordEvent('warn', 'relay_create_fallback_p2p', { err: String((err && err.message) || err) });
+        return p2pCreateLobby(hostName, settings);
+      }
+    }
     if (mode === 'p2p') {
       return p2pCreateLobby(hostName, settings);
     }
@@ -2426,6 +3000,9 @@ window.AOE_NET = (function () {
       }
     }
     const mode = await ensureTransport();
+    if (mode === 'relay') {
+      return relayJoinLobby(cleanCode, playerName, resolvedSlot);
+    }
     if (mode === 'p2p') {
       return p2pJoinLobby(cleanCode, playerName, resolvedSlot);
     }
@@ -2454,6 +3031,24 @@ window.AOE_NET = (function () {
     stopHeartbeat();
     cancelReconnectLoop();
     clearSavedSession();
+    if (transport === 'relay') {
+      if (isHost && p2pHostRoom) {
+        p2pBroadcastGuests(
+          p2pHostRoom,
+          {
+            type: 'host_disconnected',
+            message: 'The host left the lobby.',
+          },
+          null,
+          false
+        );
+      } else if (roomCode && relayClient && relayClient.isOpen() && relayClientId) {
+        relayPublishJson(`${RELAY_PREFIX}/r/${roomCode}/h`, { type: 'leave_lobby' }, false, relayClientId);
+      }
+      destroyRelay(isHost && Boolean(p2pHostRoom));
+      clearRoomState();
+      return;
+    }
     if (transport === 'p2p') {
       if (isHost && p2pHostRoom) {
         p2pBroadcastGuests(
@@ -2479,9 +3074,13 @@ window.AOE_NET = (function () {
     clearRoomState();
   }
 
+  function isLocalAuthoritativeHost() {
+    return (transport === 'p2p' || transport === 'relay') && isHost && Boolean(p2pHostRoom);
+  }
+
   function setReady(isReady) {
     const val = Boolean(isReady);
-    if (transport === 'p2p' && isHost && p2pHostRoom) return;
+    if (isLocalAuthoritativeHost()) return;
     sendRaw({ type: 'set_ready', ready: val });
   }
 
@@ -2491,7 +3090,7 @@ window.AOE_NET = (function () {
       myPlayerName = String(patch.name).trim().slice(0, 24);
       saveSession();
     }
-    if (transport === 'p2p' && isHost && p2pHostRoom) {
+    if (isLocalAuthoritativeHost()) {
       p2pApplyUpdatePlayer(p2pHostRoom, mySlot, payload);
       return;
     }
@@ -2500,7 +3099,7 @@ window.AOE_NET = (function () {
 
   function updateSettings(patch) {
     const payload = Object.assign({ type: 'update_settings' }, patch || {});
-    if (transport === 'p2p' && isHost && p2pHostRoom) {
+    if (isLocalAuthoritativeHost()) {
       p2pApplyUpdateSettings(p2pHostRoom, payload);
       return;
     }
@@ -2508,7 +3107,7 @@ window.AOE_NET = (function () {
   }
 
   function startMatch(seed, config) {
-    if (transport === 'p2p' && isHost && p2pHostRoom) {
+    if (isLocalAuthoritativeHost()) {
       if (p2pHostRoom.inGame) return false;
       if (!p2pAllHumansReady(p2pHostRoom)) {
         handlers.error.forEach((fn) => fn("Waiting for all players to click I'm Ready."));
@@ -2535,7 +3134,7 @@ window.AOE_NET = (function () {
   }
 
   function sendCommand(action, payload) {
-    if (transport === 'p2p' && isHost && p2pHostRoom) {
+    if (isLocalAuthoritativeHost()) {
       if (!p2pHostRoom.inGame) return false;
       handlers.command.forEach((fn) => fn(mySlot, action, payload || {}));
       return true;
@@ -2544,7 +3143,7 @@ window.AOE_NET = (function () {
   }
 
   function sendState(snapshot) {
-    if (transport === 'p2p' && isHost && p2pHostRoom) {
+    if (isLocalAuthoritativeHost()) {
       if (!p2pHostRoom.inGame) return false;
       p2pBroadcastGuests(p2pHostRoom, { type: 'state', snapshot }, null, true);
       return true;
@@ -2564,7 +3163,7 @@ window.AOE_NET = (function () {
   }
 
   function sendStateToSlot(targetSlot, snapshot) {
-    if (transport === 'p2p' && isHost && p2pHostRoom) {
+    if (isLocalAuthoritativeHost()) {
       const s = p2pHostRoom.slots[targetSlot - 1];
       if (s && s.conn && s.conn.open) {
         return p2pSendToConn(s.conn, { type: 'state', snapshot }, false);
@@ -2577,12 +3176,14 @@ window.AOE_NET = (function () {
   function getDiagnostics() {
     return {
       matchTime: getMatchTimeStr(),
-      transport: transport || (isStaticHost() ? 'p2p' : 'ws'),
+      transport: transport || (isStaticHost() ? (window.AOE_MQTT_WSS ? 'relay' : 'p2p') : 'ws'),
       role: isHost ? 'host' : roomCode ? 'guest' : 'idle',
       roomCode,
       mySlot,
       connected:
-        transport === 'p2p'
+        transport === 'relay'
+          ? Boolean(relayClient && relayClient.isOpen())
+          : transport === 'p2p'
           ? Boolean(peer && !peer.destroyed && (isHost || (p2pHostConn && p2pHostConn.open)))
           : Boolean(ws && ws.readyState === WebSocket.OPEN),
       reconnecting,
@@ -2662,10 +3263,16 @@ window.AOE_NET = (function () {
     if (roomCode || inGame) recordEvent('env', 'network_offline');
   });
 
-  // Cleanly release PeerJS hub ID & local room cache on tab close/reload so we never leave zombie hubs!
+  // Cleanly release Relay retained room, PeerJS hub ID & local room cache on tab close/reload!
   function cleanupOnPageExit() {
     const oldCode = roomCode || (p2pHostRoom && p2pHostRoom.code) || null;
     if (oldCode) removeLocalRoomCache(oldCode);
+    if (relayClient && isHost && oldCode && relayClient.isOpen()) {
+      try {
+        relayClient.publish(`${RELAY_PREFIX}/rooms/${oldCode}`, '', true);
+        relayClient.close(true);
+      } catch (_) {}
+    }
     if (dirHubPeer) {
       try {
         dirHubPeer.destroy();
@@ -2712,12 +3319,14 @@ window.AOE_NET = (function () {
     setMatchTimeProvider,
     on,
     _debugDropGuestConn,
-    getTransport: () => transport || (isStaticHost() ? 'p2p' : 'ws'),
+    getTransport: () => transport || (isStaticHost() ? (window.AOE_MQTT_WSS ? 'relay' : 'p2p') : 'ws'),
     getDirectoryStatus: () => dirStatus,
-    getDirectoryHubId: () => dirHubId,
+    getDirectoryHubId: () => dirHubId || relayBrokerUrl,
     isReconnecting: () => reconnecting,
     isConnected: () =>
-      transport === 'p2p'
+      transport === 'relay'
+        ? Boolean(relayClient && relayClient.isOpen())
+        : transport === 'p2p'
         ? Boolean(peer && !peer.destroyed && (isHost || (p2pHostConn && p2pHostConn.open)))
         : Boolean(ws && ws.readyState === WebSocket.OPEN),
     isInLobby: () => Boolean(roomCode),

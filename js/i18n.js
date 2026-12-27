@@ -493,6 +493,7 @@ window.AOE_I18N = (function () {
       host_status_ingame: 'In Game',
       join_now: 'Join',
       joining_short: 'Joining...',
+      creating_lobby_short: 'Creating...',
       dir_status_ready: '● Live for Scan',
       dir_status_registering: '○ Publishing...',
       net_diag_eyebrow: 'Network Telemetry',
@@ -1025,6 +1026,7 @@ window.AOE_I18N = (function () {
       host_status_ingame: '对战中',
       join_now: '加入',
       joining_short: '加入中…',
+      creating_lobby_short: '创建中…',
       dir_status_ready: '● 可被扫描加入',
       dir_status_registering: '○ 正在广播房间…',
       net_diag_eyebrow: '联机底层遥测',
@@ -1556,6 +1558,7 @@ window.AOE_I18N = (function () {
       host_status_ingame: 'En Partida',
       join_now: 'Unirse',
       joining_short: 'Uniendo...',
+      creating_lobby_short: 'Creando...',
       dir_status_ready: '● Visible al Escanear',
       dir_status_registering: '○ Publicando...',
       net_diag_eyebrow: 'Telemetría de Red',
@@ -2803,9 +2806,37 @@ window.AOE_I18N = (function () {
   function getReleaseNotesHtml(escapeHtml) {
     const RELEASES = [
       {
-        version: 'v2.18.1',
+        version: 'v2.19.0',
         date: '2026-12-27',
         latest: true,
+        tag: { en: 'True Cross-Device Cloud Relay', zh: '真跨设备云中继联机', es: 'Relé en la Nube Multidispositivo' },
+        title: {
+          en: 'Cloud WSS Multiplayer Relay (NAT & Firewall-Proof Cross-Device Scanning & Gameplay on GitHub Pages)',
+          zh: '全天候云 WSS 中继联机：彻底解决不同设备（PC / iPad / 手机 / 校园网）无法扫描和联机的问题',
+          es: 'Relé WSS en la Nube: Escaneo y Conexión Confiable Entre Distintos Dispositivos en GitHub Pages',
+        },
+        items: {
+          en: [
+            '<strong>True Cross-Device Cloud WSS Relay (<code>js/mqttWss.js</code>)</strong>: Upgraded GitHub Pages multiplayer from STUN-only WebRTC P2P (which worked between two tabs on the same PC but failed between separate devices due to Symmetric NAT, Wi-Fi Client Isolation, Windows Firewall, and iPad/Safari mDNS restrictions) to a zero-dependency <strong>TLS WebSocket Cloud Relay</strong> (MQTT 3.1.1 over WSS with automatic broker failover and WebRTC fallback).',
+            '<strong>Instant Cross-Device Room Discovery (~1s)</strong>: Hosts publish retained room listings with automatic Last-Will cleanup on disconnect/tab close; any second device (PC, iPad, phone, Chromebook, even on different Wi-Fi or 5G) discovers open rooms in ~1 second via <strong>Enter Code → Active Hosts</strong>.',
+            '<strong>O(1) Host Broadcast &amp; Full Lobby/Match Sync</strong>: Up to 10 separate devices can join by Scan or 6-character code, sync all Host lobby options (Game Mode, Map, World Size, Teams, Siege Roles, Ready Gate), and play full real-time matches with automatic mid-match reconnect.',
+          ],
+          zh: [
+            '<strong>真跨设备云 WSS 中继（<code>js/mqttWss.js</code>）</strong>：彻底替代原先依赖 STUN 穿透的纯 WebRTC P2P（同机双开可用但两台不同设备常被对称 NAT、Wi-Fi 客户端隔离、防火墙与 iPad Safari 拦截），升级为基于标准 TLS WebSocket 的零依赖云中继传输（多节点自动容灾 + P2P 兜底）。',
+            '<strong>跨设备秒级扫描（~1 秒）</strong>：房主发布持久房间广播并绑定断线遗嘱自动清除；任何第二台设备（电脑、iPad、手机、不同 Wi-Fi 或 5G）打开<strong>输入房间码 → 在线主机列表</strong>约 1 秒即可扫出房间。',
+            '<strong>10 人跨设备流畅对战</strong>：支持主机 O(1) 单次广播快照，所有房主选项（模式、地图、队伍、围城攻防、准备确认）与实时战斗指令跨设备全量同步并支持断线重连。',
+          ],
+          es: [
+            '<strong>Relé WSS en la Nube Multidispositivo (<code>js/mqttWss.js</code>)</strong>: Reemplaza WebRTC solo-STUN (bloqueado entre dispositivos distintos por NAT simétrico, aislamiento Wi-Fi, cortafuegos y Safari iOS) por un relé seguro TLS WebSocket con conmutación automática.',
+            '<strong>Escaneo Instantáneo (~1s)</strong>: Cualquier dispositivo separado (PC, iPad, teléfono o Chromebook en distinta red) encuentra las salas abiertas en ~1 segundo desde <strong>Anfitriones Activos</strong> con limpieza automática al salir.',
+            '<strong>Sincronización Completa hasta 10 Jugadores</strong>: Todos los ajustes del anfitrión, equipos, roles de Asedio, confirmación de listo y partidas completas en tiempo real.',
+          ],
+        },
+      },
+      {
+        version: 'v2.18.1',
+        date: '2026-12-27',
+        latest: false,
         tag: { en: 'Multiplayer Host & Scan Fix', zh: '联机房主选项与扫描修复', es: 'Corrección de Anfitrión y Escaneo' },
         title: {
           en: 'Reliable Multi-Slot P2P Room Discovery + Host Lobby Team/Role Controls & Live Scan Status',
