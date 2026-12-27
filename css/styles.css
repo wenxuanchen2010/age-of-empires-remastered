@@ -2843,9 +2843,36 @@ body.immersive-fs .app-shell {
 .lobby-code-group {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding-right: 10px;
+  gap: 2px;
+  padding-right: 12px;
   border-right: 1px solid var(--gold-border);
+}
+
+.lobby-code-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-dir-status {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.lobby-dir-status.is-ready {
+  background: rgba(47, 133, 90, 0.25);
+  border: 1px solid rgba(104, 211, 145, 0.55);
+  color: #9ae6b4;
+}
+
+.lobby-dir-status.is-registering {
+  background: rgba(214, 158, 46, 0.2);
+  border: 1px solid rgba(242, 213, 134, 0.5);
+  color: #faf089;
 }
 
 .lobby-code-label {

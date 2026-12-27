@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.18.1] - 2026-12-27
+### Fixed — Multiplayer Host Options & Cross-Device P2P Active Host Scanning
+- **4-Slot Dedicated P2P Directory Hub Mesh (`js/multiplayer.js`)**:
+  - Replaced single hardcoded `aoe25d-directory-hub-v1` (which caused 60s zombie lockouts after tab closes, NAT single-point failures, and Astro 3D collisions) with a 4-slot Beta 2.5D hub mesh (`aoe25d-beta-hub-0..3`) with immediate slot claiming, cross-registration, ACK-verified `dir_register`, proactive `dir_rooms` push on hub open, Web Worker 15s keep-alive (immune to Chrome background-tab throttling), 65s TTL, and `pagehide`/`beforeunload` cleanup.
+  - Fixed `discoverLobbies()` bug where a single `peer-unavailable` error on `tempPeer` aborted the entire scan; each hub slot now fails fast independently while parallel probes complete up to a `7.5s` cross-device WebRTC ceiling and stream results live via `onUpdate`.
+  - Added immediate directory refresh whenever the Host changes lobby settings or players join/leave, plus `gameMode` in room summaries and `localStorage` live room fallback.
+- **Host Lobby Options & Live Scan UI (`js/menu.js`, `server.py`, `index.html`, `css/styles.css`, `js/i18n.js`)**:
+  - Enabled the Host to assign **Team Mode teams (1–5)** and **Siege Defender/Attacker roles** for ALL slots (including human guests) in both P2P and WebSocket modes, and auto-balanced Siege teams on mode switch.
+  - Added a live **`● Live for Scan`** / **`○ Publishing...`** status pill next to the Join Code so the Host knows immediately when their room is discoverable, plus progressive scan rendering, game mode display on host cards, join button double-click protection, and automatic `gameplayShield` / `inert` safety clear on lobby/modal open.
+
 ## [v2.18.0] - 2026-12-26
 ### Added — Military School Building, Balanced Troop Levels (Lv.1–3), Elite Doctrines & Tech Timeline
 - **Military School Building (`js/data.js`, `js/renderSprites.js`, `js/renderWorld.js`)**: Added `military_school` (`350 Wood`, `0 Iron`, `680 HP`, 2×2 footprint, requires `training_grounds`, Mongolia exempt) with a custom 2.5D grand war-college sprite, animated banner, and live golden research progress bar.

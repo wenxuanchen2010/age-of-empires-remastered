@@ -10,7 +10,15 @@
 window.AOE_NET = (function () {
   const MAX_PLAYERS = 10;
   const PEER_PREFIX = 'aoe25d-room-';
-  const DIR_HUB_ID = 'aoe25d-directory-hub-v1';
+  const DIR_HUB_IDS = [
+    'aoe25d-beta-hub-0',
+    'aoe25d-beta-hub-1',
+    'aoe25d-beta-hub-2',
+    'aoe25d-beta-hub-3',
+  ];
+  const DIR_ROOM_TTL_MS = 65000;
+  const DIR_ANNOUNCE_MS = 15000;
+  const LOCAL_ROOMS_KEY = 'aoe25d_local_rooms_v1';
   const SESSION_KEY = 'aoe_mp_session_v1';
   const FLIGHT_LOG_KEY = 'aoe_net_flight_log_v1';
   const MAX_FLIGHT_EVENTS = 400;
@@ -44,9 +52,13 @@ window.AOE_NET = (function () {
   const ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:global.stun.twilio.com:3478' },
   ];
+  const PEER_RTC_CONFIG = {
+    iceServers: ICE_SERVERS,
+    iceCandidatePoolSize: 2,
+  };
 
   let transport = null; // 'ws' | 'p2p'
   let ws = null;
@@ -66,10 +78,15 @@ window.AOE_NET = (function () {
   let p2pHostConn = null;
   let guestChunkAsm = new Map(); // chunkId -> { parts, received, total, ts }
 
-  // Serverless P2P Directory Hub state
+  // Serverless P2P Multi-Slot Directory Hub Mesh state
   let dirHubPeer = null;
+  let dirHubId = null;
+  let dirHubClaiming = false;
+  let dirStatus = 'idle'; // 'idle' | 'registering' | 'ready'
   let dirRegistry = new Map(); // code -> { summary, updatedAt }
-  let dirAnnounceTimer = null;
+  let dirAnnounceWorker = null;
+  let dirRefreshTimer = null;
+  let peerUnavailableWaiters = new Map(); // peerId -> Set<fn>
   let broadcastChan = null;
 
   let roomCode = null;
@@ -130,9 +147,56 @@ window.AOE_NET = (function () {
     reconnecting: new Set(),
     reconnected: new Set(),
     diagnostics: new Set(),
+    directoryStatus: new Set(),
     error: new Set(),
     lobbyLeft: new Set(),
   };
+
+  function setDirectoryStatus(next) {
+    const val = next || 'idle';
+    if (dirStatus === val) return;
+    dirStatus = val;
+    handlers.directoryStatus.forEach((fn) => {
+      try {
+        fn(dirStatus, { hubId: dirHubId, transport });
+      } catch (_) {}
+    });
+  }
+
+  function extractUnavailablePeerId(err) {
+    if (!err || err.type !== 'peer-unavailable') return null;
+    const msg = String(err.message || '');
+    const m = msg.match(/peer\s+([a-zA-Z0-9_-]+)/i);
+    return m ? m[1] : null;
+  }
+
+  function addPeerUnavailableWaiter(targetId, fn) {
+    let set = peerUnavailableWaiters.get(targetId);
+    if (!set) {
+      set = new Set();
+      peerUnavailableWaiters.set(targetId, set);
+    }
+    set.add(fn);
+    return () => {
+      const s = peerUnavailableWaiters.get(targetId);
+      if (!s) return;
+      s.delete(fn);
+      if (s.size === 0) peerUnavailableWaiters.delete(targetId);
+    };
+  }
+
+  function notifyPeerUnavailable(targetId) {
+    if (!targetId) return;
+    const set = peerUnavailableWaiters.get(targetId);
+    if (!set) return;
+    const list = Array.from(set);
+    peerUnavailableWaiters.delete(targetId);
+    list.forEach((fn) => {
+      try {
+        fn();
+      } catch (_) {}
+    });
+  }
 
   function getMatchTimeStr() {
     try {
@@ -625,8 +689,8 @@ window.AOE_NET = (function () {
     }
   }
 
-  function destroyP2P() {
-    stopDirectoryAnnounce();
+  function destroyP2P(sendUnregister) {
+    stopDirectoryAnnounce(Boolean(sendUnregister));
     if (p2pHostRoom) {
       p2pHostRoom.slots.forEach((s) => {
         if (s.conn) {
@@ -667,7 +731,7 @@ window.AOE_NET = (function () {
   }
 
   // =========================================================================
-  // Active Host Discovery (LAN /api/lobbies + BroadcastChannel + Serverless P2P Directory Hub)
+  // Active Host Discovery (LAN /api/lobbies + BroadcastChannel/localStorage + Multi-Slot P2P Directory Mesh)
   // =========================================================================
 
   function getMyRoomSummary() {
@@ -676,6 +740,7 @@ window.AOE_NET = (function () {
       return {
         code: p2pHostRoom.code,
         hostName: hostSlotObj ? hostSlotObj.name : myPlayerName || 'Host',
+        gameMode: p2pHostRoom.gameMode || 'classic',
         worldSize: p2pHostRoom.worldSize,
         mapType: p2pHostRoom.mapType,
         humanCount: p2pHumanCount(p2pHostRoom),
@@ -684,6 +749,7 @@ window.AOE_NET = (function () {
         inGame: p2pHostRoom.inGame,
         teamMode: p2pHostRoom.teamMode,
         transport: 'p2p',
+        updatedAt: Date.now(),
       };
     }
     if (isHost && lobby && roomCode) {
@@ -691,6 +757,7 @@ window.AOE_NET = (function () {
       return {
         code: roomCode,
         hostName: hostP ? hostP.name : myPlayerName || 'Host',
+        gameMode: lobby.gameMode || 'classic',
         worldSize: lobby.worldSize,
         mapType: lobby.mapType,
         humanCount: lobby.humanCount || 1,
@@ -699,9 +766,49 @@ window.AOE_NET = (function () {
         inGame: Boolean(lobby.inGame),
         teamMode: Boolean(lobby.teamMode),
         transport: transport || 'ws',
+        updatedAt: Date.now(),
       };
     }
     return null;
+  }
+
+  function writeLocalRoomCache(sum) {
+    if (!sum || !sum.code) return;
+    try {
+      const now = Date.now();
+      const map = JSON.parse(localStorage.getItem(LOCAL_ROOMS_KEY) || '{}') || {};
+      Object.keys(map).forEach((k) => {
+        if (!map[k] || now - (map[k].updatedAt || 0) > 35000) delete map[k];
+      });
+      map[sum.code] = Object.assign({}, sum, { updatedAt: now });
+      localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function removeLocalRoomCache(code) {
+    if (!code) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(LOCAL_ROOMS_KEY) || '{}') || {};
+      if (code in map) {
+        delete map[code];
+        localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(map));
+      }
+    } catch (_) {}
+  }
+
+  function readLocalRoomCache() {
+    const out = [];
+    try {
+      const now = Date.now();
+      const map = JSON.parse(localStorage.getItem(LOCAL_ROOMS_KEY) || '{}') || {};
+      Object.keys(map).forEach((k) => {
+        const entry = map[k];
+        if (entry && entry.code && now - (entry.updatedAt || 0) <= 35000) {
+          out.push(entry);
+        }
+      });
+    } catch (_) {}
+    return out;
   }
 
   function initBroadcastChannel() {
@@ -724,138 +831,324 @@ window.AOE_NET = (function () {
   }
   initBroadcastChannel();
 
-  function stopDirectoryAnnounce() {
-    if (dirAnnounceTimer) {
-      clearInterval(dirAnnounceTimer);
-      dirAnnounceTimer = null;
+  function pruneDirRegistry() {
+    const cutoff = Date.now() - DIR_ROOM_TTL_MS;
+    for (const [k, v] of dirRegistry.entries()) {
+      if (!v || v.updatedAt < cutoff) dirRegistry.delete(k);
     }
+  }
+
+  function stopDirectoryAnnounce(sendUnregister) {
+    if (dirRefreshTimer) {
+      clearTimeout(dirRefreshTimer);
+      dirRefreshTimer = null;
+    }
+    if (dirAnnounceWorker) {
+      dirAnnounceWorker.stop();
+      dirAnnounceWorker = null;
+    }
+    const oldCode = roomCode || (p2pHostRoom && p2pHostRoom.code) || null;
+    if (oldCode) removeLocalRoomCache(oldCode);
+
+    if (sendUnregister && oldCode && peer && !peer.destroyed && peer.open) {
+      DIR_HUB_IDS.forEach((hid) => {
+        if (hid === dirHubId) return;
+        try {
+          const c = peer.connect(hid, {
+            reliable: true,
+            serialization: 'json',
+            metadata: { purpose: 'dir_unregister' },
+          });
+          c.on('open', () => {
+            try {
+              c.send({ type: 'dir_unregister', code: oldCode });
+            } catch (_) {}
+            setTimeout(() => {
+              try {
+                c.close();
+              } catch (_) {}
+            }, 250);
+          });
+        } catch (_) {}
+      });
+    }
+
     if (dirHubPeer) {
       try {
         dirHubPeer.destroy();
       } catch (_) {}
       dirHubPeer = null;
     }
+    dirHubId = null;
+    dirHubClaiming = false;
+    peerUnavailableWaiters.clear();
     dirRegistry.clear();
+    setDirectoryStatus('idle');
   }
 
-  function startDirectoryAnnounce() {
-    stopDirectoryAnnounce();
-    if (transport !== 'p2p' || !isHost || !p2pHostRoom) return;
+  function claimFreeHubSlot(startIdx) {
+    if (dirHubPeer || dirHubClaiming || !isHost || !p2pHostRoom || typeof window.Peer !== 'function') return;
+    const idx = startIdx || 0;
+    if (idx >= DIR_HUB_IDS.length) return;
+    dirHubClaiming = true;
+    const candidateId = DIR_HUB_IDS[idx];
+    let settled = false;
 
-    const announceOnce = () => {
-      const sum = getMyRoomSummary();
-      if (!sum || !peer || peer.destroyed) return;
-
-      // If this host IS currently serving as the serverless directory hub, update locally
-      if (dirHubPeer && !dirHubPeer.destroyed && dirHubPeer.open) {
-        dirRegistry.set(sum.code, { summary: sum, updatedAt: Date.now() });
-        const cutoff = Date.now() - 28000;
-        for (const [k, v] of dirRegistry.entries()) {
-          if (v.updatedAt < cutoff) dirRegistry.delete(k);
-        }
-        return;
-      }
-
-      // Otherwise try registering with existing directory hub, or self-elect if none exists
-      try {
-        const conn = peer.connect(DIR_HUB_ID, { reliable: true, serialization: 'json' });
-        let opened = false;
-        const failTimer = setTimeout(() => {
-          if (!opened) {
-            try {
-              conn.close();
-            } catch (_) {}
-            tryBecomeDirectoryHub(sum);
-          }
-        }, 3000);
-
-        conn.on('open', () => {
-          opened = true;
-          clearTimeout(failTimer);
-          try {
-            conn.send({ type: 'dir_register', room: sum });
-          } catch (_) {}
-          setTimeout(() => {
-            try {
-              conn.close();
-            } catch (_) {}
-          }, 350);
-        });
-        conn.on('error', () => {
-          clearTimeout(failTimer);
-          if (!opened) tryBecomeDirectoryHub(sum);
-        });
-      } catch (_) {}
-    };
-
-    announceOnce();
-    dirAnnounceTimer = setInterval(announceOnce, 12000);
-  }
-
-  function tryBecomeDirectoryHub(initialSummary) {
-    if (dirHubPeer || !isHost || !p2pHostRoom || typeof window.Peer !== 'function') return;
     try {
-      const hp = new window.Peer(DIR_HUB_ID, {
+      const hp = new window.Peer(candidateId, {
         debug: 0,
-        config: { iceServers: ICE_SERVERS },
+        config: PEER_RTC_CONFIG,
       });
-      dirHubPeer = hp;
+
+      const claimTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        dirHubClaiming = false;
+        try {
+          hp.destroy();
+        } catch (_) {}
+        claimFreeHubSlot(idx + 1);
+      }, 6000);
 
       hp.on('open', () => {
-        if (initialSummary) {
-          dirRegistry.set(initialSummary.code, { summary: initialSummary, updatedAt: Date.now() });
-        }
-        recordEvent('dir', 'became_p2p_directory_hub');
-      });
-
-      hp.on('connection', (c) => {
-        c.on('data', (msg) => {
-          if (!msg || typeof msg !== 'object') return;
-          const cutoff = Date.now() - 28000;
-          for (const [k, v] of dirRegistry.entries()) {
-            if (v.updatedAt < cutoff) dirRegistry.delete(k);
-          }
-          if (msg.type === 'dir_register' && msg.room && msg.room.code) {
-            dirRegistry.set(msg.room.code, { summary: msg.room, updatedAt: Date.now() });
-          } else if (msg.type === 'dir_unregister' && msg.code) {
-            dirRegistry.delete(msg.code);
-          } else if (msg.type === 'dir_list') {
-            const mySum = getMyRoomSummary();
-            if (mySum) dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
-            const list = Array.from(dirRegistry.values()).map((x) => x.summary);
-            try {
-              c.send({ type: 'dir_rooms', lobbies: list });
-            } catch (_) {}
-          }
-        });
-      });
-
-      hp.on('error', () => {
-        // Another host already owns the hub ID — clean up silently
-        if (dirHubPeer === hp) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(claimTimer);
+        dirHubClaiming = false;
+        if (!isHost || !p2pHostRoom) {
           try {
             hp.destroy();
           } catch (_) {}
-          dirHubPeer = null;
+          return;
+        }
+        dirHubPeer = hp;
+        dirHubId = candidateId;
+        const mySum = getMyRoomSummary();
+        if (mySum) {
+          dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
+        }
+        setDirectoryStatus('ready');
+        recordEvent('dir', 'became_p2p_directory_hub', { hubId: candidateId });
+      });
+
+      hp.on('disconnected', () => {
+        if (dirHubPeer === hp && !hp.destroyed && isHost && p2pHostRoom) {
+          setTimeout(() => {
+            if (dirHubPeer === hp && !hp.destroyed && hp.disconnected) {
+              try {
+                hp.reconnect();
+              } catch (_) {}
+            }
+          }, 1500);
         }
       });
+
+      hp.on('connection', (c) => {
+        let sentInitialList = false;
+        const pushRoomsList = () => {
+          const mySum = getMyRoomSummary();
+          if (mySum) dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
+          pruneDirRegistry();
+          const list = Array.from(dirRegistry.values()).map((x) => x.summary);
+          try {
+            c.send({ type: 'dir_rooms', lobbies: list, hubId: candidateId });
+          } catch (_) {}
+        };
+
+        c.on('open', () => {
+          if (c.metadata && c.metadata.purpose === 'dir_list' && !sentInitialList) {
+            sentInitialList = true;
+            pushRoomsList();
+          }
+        });
+
+        c.on('data', (msg) => {
+          if (!msg || typeof msg !== 'object') return;
+          pruneDirRegistry();
+          if (msg.type === 'dir_register' && msg.room && msg.room.code) {
+            dirRegistry.set(msg.room.code, {
+              summary: Object.assign({}, msg.room, { updatedAt: Date.now() }),
+              updatedAt: Date.now(),
+            });
+            try {
+              c.send({ type: 'dir_ack', code: msg.room.code });
+            } catch (_) {}
+          } else if (msg.type === 'dir_unregister' && msg.code) {
+            dirRegistry.delete(msg.code);
+            try {
+              c.send({ type: 'dir_ack', code: msg.code });
+            } catch (_) {}
+          } else if (msg.type === 'dir_list') {
+            sentInitialList = true;
+            pushRoomsList();
+          }
+        });
+      });
+
+      hp.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(claimTimer);
+          dirHubClaiming = false;
+          try {
+            hp.destroy();
+          } catch (_) {}
+          if (err && err.type === 'unavailable-id') {
+            // Slot already held by another active host — immediately try next hub slot
+            claimFreeHubSlot(idx + 1);
+          }
+          return;
+        }
+        // Runtime error on an already-claimed hub peer (ignore transient peer-unavailable)
+        if (err && err.type === 'peer-unavailable') return;
+        recordEvent('dir', 'hub_runtime_error', { hubId: candidateId, type: err && err.type });
+      });
     } catch (_) {
-      dirHubPeer = null;
+      dirHubClaiming = false;
     }
   }
 
-  async function discoverLobbies() {
+  function registerWithRemoteHub(hid, sum) {
+    if (!peer || peer.destroyed || !peer.open || !sum || hid === dirHubId) return;
+    try {
+      const conn = peer.connect(hid, {
+        reliable: true,
+        serialization: 'json',
+        metadata: { purpose: 'dir_register' },
+      });
+      let finished = false;
+      const done = (unavail) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(tmo);
+        offWaiter();
+        try {
+          conn.close();
+        } catch (_) {}
+        if (unavail && !dirHubPeer && !dirHubClaiming && isHost && p2pHostRoom) {
+          const slotIdx = DIR_HUB_IDS.indexOf(hid);
+          claimFreeHubSlot(slotIdx >= 0 ? slotIdx : 0);
+        }
+      };
+
+      const offWaiter = addPeerUnavailableWaiter(hid, () => done(true));
+      const tmo = setTimeout(() => done(false), 4500);
+
+      conn.on('open', () => {
+        try {
+          conn.send({ type: 'dir_register', room: sum });
+        } catch (_) {
+          done(false);
+        }
+      });
+
+      conn.on('data', (msg) => {
+        if (msg && msg.type === 'dir_ack') {
+          setDirectoryStatus('ready');
+          done(false);
+        }
+      });
+
+      conn.on('error', () => done(false));
+      conn.on('close', () => done(false));
+    } catch (_) {}
+  }
+
+  function announceDirectoryOnce() {
+    const sum = getMyRoomSummary();
+    if (!sum) return;
+    writeLocalRoomCache(sum);
+
+    if (transport !== 'p2p' || !isHost || !p2pHostRoom) return;
+    if (!peer || peer.destroyed) return;
+
+    if (dirHubPeer && !dirHubPeer.destroyed && dirHubPeer.open) {
+      dirRegistry.set(sum.code, { summary: sum, updatedAt: Date.now() });
+      pruneDirRegistry();
+      setDirectoryStatus('ready');
+    } else if (!dirHubPeer && !dirHubClaiming) {
+      claimFreeHubSlot(0);
+    }
+
+    // Cross-register with all other active hub slots so scanners find us via any reachable hub
+    if (peer.open) {
+      DIR_HUB_IDS.forEach((hid) => {
+        if (hid !== dirHubId) registerWithRemoteHub(hid, sum);
+      });
+    }
+  }
+
+  function scheduleDirectoryRefresh() {
+    if (!isHost) return;
+    const sum = getMyRoomSummary();
+    if (sum) {
+      writeLocalRoomCache(sum);
+      if (dirHubPeer && !dirHubPeer.destroyed && dirHubPeer.open) {
+        dirRegistry.set(sum.code, { summary: sum, updatedAt: Date.now() });
+      }
+    }
+    if (transport !== 'p2p' || !p2pHostRoom) return;
+    if (dirRefreshTimer) clearTimeout(dirRefreshTimer);
+    dirRefreshTimer = setTimeout(() => {
+      dirRefreshTimer = null;
+      announceDirectoryOnce();
+    }, 180);
+  }
+
+  function startDirectoryAnnounce() {
+    stopDirectoryAnnounce(false);
+    if (!isHost) return;
+    const sum = getMyRoomSummary();
+    if (sum) writeLocalRoomCache(sum);
+
+    if (transport !== 'p2p' || !p2pHostRoom) {
+      setDirectoryStatus('ready');
+      return;
+    }
+
+    setDirectoryStatus('registering');
+    // Immediately claim the first open hub slot AND cross-register with occupied slots
+    claimFreeHubSlot(0);
+    announceDirectoryOnce();
+    // Use Web Worker interval so Chrome background-tab throttling never expires our room!
+    dirAnnounceWorker = createWorkerInterval(DIR_ANNOUNCE_MS, () => {
+      if (!isHost || !p2pHostRoom || transport !== 'p2p') return;
+      announceDirectoryOnce();
+    });
+  }
+
+  async function discoverLobbies(options) {
+    const onUpdate = options && typeof options.onUpdate === 'function' ? options.onUpdate : null;
+    const skipLocal = Boolean(options && options.p2pOnly) || getQueryParam('scan') === 'p2ponly';
     const found = new Map();
+
+    const getSorted = () =>
+      Array.from(found.values()).sort((a, b) => {
+        if (Boolean(a.inGame) !== Boolean(b.inGame)) return a.inGame ? 1 : -1;
+        return (b.humanCount || 0) - (a.humanCount || 0);
+      });
+
     const addRoom = (r) => {
       if (!r || !r.code) return;
       const prev = found.get(r.code);
-      if (!prev || r.transport === 'ws') found.set(r.code, r);
+      const shouldReplace =
+        !prev ||
+        (r.transport === 'ws' && prev.transport !== 'ws') ||
+        ((r.updatedAt || 0) >= (prev.updatedAt || 0) && r.transport === prev.transport);
+      if (shouldReplace) {
+        found.set(r.code, r);
+        if (onUpdate) {
+          try {
+            onUpdate(getSorted());
+          } catch (_) {}
+        }
+      }
     };
 
     const tasks = [];
 
     // 1. Query LAN / WebSocket server /api/lobbies (when not on static host)
-    if (!isStaticHost()) {
+    if (!skipLocal && !isStaticHost()) {
       tasks.push(
         fetch('/api/lobbies', { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
@@ -868,32 +1161,35 @@ window.AOE_NET = (function () {
       );
     }
 
-    // 2. Query same-device / same-origin tabs via BroadcastChannel
-    if (typeof window.BroadcastChannel === 'function') {
-      tasks.push(
-        new Promise((resolve) => {
-          try {
-            const ch = new BroadcastChannel('aoe25d_lobby_discovery');
-            ch.onmessage = (ev) => {
-              if (ev.data && ev.data.type === 'discover_res' && ev.data.room) {
-                addRoom(ev.data.room);
-              }
-            };
-            ch.postMessage({ type: 'discover_req' });
-            setTimeout(() => {
-              try {
-                ch.close();
-              } catch (_) {}
+    // 2. Query same-device / same-origin tabs via localStorage cache + BroadcastChannel
+    if (!skipLocal) {
+      readLocalRoomCache().forEach(addRoom);
+      if (typeof window.BroadcastChannel === 'function') {
+        tasks.push(
+          new Promise((resolve) => {
+            try {
+              const ch = new BroadcastChannel('aoe25d_lobby_discovery');
+              ch.onmessage = (ev) => {
+                if (ev.data && ev.data.type === 'discover_res' && ev.data.room) {
+                  addRoom(ev.data.room);
+                }
+              };
+              ch.postMessage({ type: 'discover_req' });
+              setTimeout(() => {
+                try {
+                  ch.close();
+                } catch (_) {}
+                resolve();
+              }, 300);
+            } catch (_) {
               resolve();
-            }, 350);
-          } catch (_) {
-            resolve();
-          }
-        })
-      );
+            }
+          })
+        );
+      }
     }
 
-    // 3. Query Serverless P2P Directory Hub (works on GitHub Pages across devices/networks!)
+    // 3. Query ALL Serverless P2P Directory Hub Slots in parallel (works on GitHub Pages across devices/networks!)
     tasks.push(
       ensurePeerLib()
         .then(
@@ -901,49 +1197,117 @@ window.AOE_NET = (function () {
             new Promise((resolve) => {
               let done = false;
               let tempPeer = null;
+              const slotResolvers = new Map();
+              let pendingSlots = DIR_HUB_IDS.length;
+
               const finish = () => {
                 if (done) return;
                 done = true;
                 clearTimeout(timer);
+                slotResolvers.clear();
                 if (tempPeer) {
                   try {
                     tempPeer.destroy();
                   } catch (_) {}
+                  tempPeer = null;
                 }
                 resolve();
               };
-              const timer = setTimeout(finish, 3800);
 
-              const usePeer = peer && !peer.destroyed && peer.open ? peer : null;
-              const queryWithPeer = (pObj) => {
-                const c = pObj.connect(DIR_HUB_ID, { reliable: true, serialization: 'json' });
-                c.on('open', () => {
-                  try {
-                    c.send({ type: 'dir_list' });
-                  } catch (_) {}
-                });
-                c.on('data', (msg) => {
-                  if (msg && msg.type === 'dir_rooms' && Array.isArray(msg.lobbies)) {
-                    msg.lobbies.forEach(addRoom);
-                  }
-                  try {
-                    c.close();
-                  } catch (_) {}
-                  finish();
-                });
-                c.on('error', finish);
-                c.on('close', finish);
+              // Generous 7.5s ceiling for cross-device Wi-Fi/internet STUN + ICE + DTLS;
+              // resolves early as soon as all 4 slots reply or report peer-unavailable!
+              const timer = setTimeout(finish, 7500);
+
+              const markSlotDone = (hid) => {
+                if (!slotResolvers.has(hid)) return;
+                const entry = slotResolvers.get(hid);
+                slotResolvers.delete(hid);
+                if (entry && entry.cleanup) entry.cleanup();
+                pendingSlots -= 1;
+                if (pendingSlots <= 0) finish();
               };
 
-              if (usePeer) {
-                queryWithPeer(usePeer);
+              const queryAllHubs = (pObj, isTemp) => {
+                if (done) return;
+                DIR_HUB_IDS.forEach((hid) => {
+                  // If THIS tab is currently hosting that hub slot, read locally unless p2pOnly test
+                  if (!skipLocal && dirHubPeer && dirHubId === hid) {
+                    const mySum = getMyRoomSummary();
+                    if (mySum) dirRegistry.set(mySum.code, { summary: mySum, updatedAt: Date.now() });
+                    pruneDirRegistry();
+                    Array.from(dirRegistry.values()).forEach((x) => addRoom(x.summary));
+                    pendingSlots -= 1;
+                    if (pendingSlots <= 0) finish();
+                    return;
+                  }
+
+                  let c = null;
+                  let offSharedWaiter = null;
+                  const cleanup = () => {
+                    if (offSharedWaiter) {
+                      offSharedWaiter();
+                      offSharedWaiter = null;
+                    }
+                    if (c) {
+                      try {
+                        c.close();
+                      } catch (_) {}
+                      c = null;
+                    }
+                  };
+                  slotResolvers.set(hid, { cleanup });
+
+                  if (!isTemp) {
+                    offSharedWaiter = addPeerUnavailableWaiter(hid, () => markSlotDone(hid));
+                  }
+
+                  try {
+                    c = pObj.connect(hid, {
+                      reliable: true,
+                      serialization: 'json',
+                      metadata: { purpose: 'dir_list' },
+                    });
+                    c.on('open', () => {
+                      if (done || !slotResolvers.has(hid)) return;
+                      try {
+                        c.send({ type: 'dir_list' });
+                      } catch (_) {}
+                    });
+                    c.on('data', (msg) => {
+                      if (msg && msg.type === 'dir_rooms' && Array.isArray(msg.lobbies)) {
+                        msg.lobbies.forEach(addRoom);
+                      }
+                      markSlotDone(hid);
+                    });
+                    c.on('error', () => markSlotDone(hid));
+                    c.on('close', () => markSlotDone(hid));
+                  } catch (_) {
+                    markSlotDone(hid);
+                  }
+                });
+              };
+
+              const useExistingPeer = !skipLocal && peer && !peer.destroyed && peer.open ? peer : null;
+              if (useExistingPeer) {
+                queryAllHubs(useExistingPeer, false);
               } else {
                 tempPeer = new window.Peer(undefined, {
                   debug: 0,
-                  config: { iceServers: ICE_SERVERS },
+                  config: PEER_RTC_CONFIG,
                 });
-                tempPeer.on('open', () => queryWithPeer(tempPeer));
-                tempPeer.on('error', finish);
+                tempPeer.on('open', () => queryAllHubs(tempPeer, true));
+                tempPeer.on('error', (err) => {
+                  // CRITICAL: peer-unavailable for ONE empty hub slot must ONLY finish that slot,
+                  // NEVER kill tempPeer or abort the other 3 active hub probes!
+                  if (err && err.type === 'peer-unavailable') {
+                    const missingId = extractUnavailablePeerId(err);
+                    if (missingId && slotResolvers.has(missingId)) {
+                      markSlotDone(missingId);
+                    }
+                    return;
+                  }
+                  finish();
+                });
               }
             })
         )
@@ -951,11 +1315,7 @@ window.AOE_NET = (function () {
     );
 
     await Promise.all(tasks);
-
-    return Array.from(found.values()).sort((a, b) => {
-      if (Boolean(a.inGame) !== Boolean(b.inGame)) return a.inGame ? 1 : -1;
-      return (b.humanCount || 0) - (a.humanCount || 0);
-    });
+    return getSorted();
   }
 
   // =========================================================================
@@ -1299,6 +1659,7 @@ window.AOE_NET = (function () {
     lobby = serialized;
     p2pBroadcastGuests(room, { type: 'lobby_state', lobby: serialized }, excludeConn, false);
     handlers.lobbyState.forEach((fn) => fn(serialized, { code: roomCode, mySlot, isHost }));
+    scheduleDirectoryRefresh();
   }
 
   function p2pApplyUpdatePlayer(room, senderSlot, msg) {
@@ -1306,9 +1667,11 @@ window.AOE_NET = (function () {
     if (reqSlot < 1 || reqSlot > MAX_PLAYERS) return;
     const target = room.slots[reqSlot - 1];
     const senderIsHost = senderSlot === room.hostSlot;
-    if (reqSlot !== senderSlot && !(senderIsHost && !target.isHuman)) return;
+    const canEditFull = reqSlot === senderSlot || (senderIsHost && !target.isHuman);
+    // Host can assign Team / Siege Defender-Attacker for ANY slot (including human guests!)
+    if (!canEditFull && !(senderIsHost && 'team' in msg)) return;
 
-    if ('name' in msg) {
+    if (canEditFull && 'name' in msg) {
       const rawName = String(msg.name || '').trim().slice(0, 24);
       if (target.isHuman) {
         target.name = rawName || `Player ${reqSlot}`;
@@ -1321,14 +1684,14 @@ window.AOE_NET = (function () {
       }
     }
 
-    if ('societyId' in msg && SOCIETY_NAMES[msg.societyId]) {
+    if (canEditFull && 'societyId' in msg && SOCIETY_NAMES[msg.societyId]) {
       target.societyId = msg.societyId;
       if (!target.isHuman && !target.customName) {
         target.name = SOCIETY_NAMES[target.societyId];
       }
     }
 
-    if ('colorId' in msg && COLOR_IDS.includes(msg.colorId)) {
+    if (canEditFull && 'colorId' in msg && COLOR_IDS.includes(msg.colorId)) {
       p2pSwapColor(room, reqSlot, msg.colorId);
     }
 
@@ -1351,7 +1714,20 @@ window.AOE_NET = (function () {
       }
     }
     if (['small', 'medium', 'big'].includes(msg.worldSize)) room.worldSize = msg.worldSize;
-    if (['classic', 'deathmatch', 'revolution', 'siege'].includes(msg.gameMode)) room.gameMode = msg.gameMode;
+    if (['classic', 'deathmatch', 'revolution', 'siege'].includes(msg.gameMode)) {
+      room.gameMode = msg.gameMode;
+      if (room.gameMode === 'siege') {
+        const active = room.slots.slice(0, room.playerCount);
+        const hasDef = active.some((s) => s.team !== 2);
+        const hasAtk = active.some((s) => s.team === 2);
+        if (!hasDef || !hasAtk) {
+          const half = Math.max(1, Math.floor(active.length / 2));
+          active.forEach((s, i) => {
+            s.team = i < half ? 1 : 2;
+          });
+        }
+      }
+    }
     if ('revolutionBossSlot' in msg) {
       const reqBoss = parseInt(msg.revolutionBossSlot, 10);
       if (!Number.isNaN(reqBoss)) {
@@ -1636,7 +2012,7 @@ window.AOE_NET = (function () {
         let settled = false;
         const p = new window.Peer(peerId, {
           debug: 0,
-          config: { iceServers: ICE_SERVERS },
+          config: PEER_RTC_CONFIG,
         });
 
         const timer = setTimeout(() => {
@@ -1687,8 +2063,16 @@ window.AOE_NET = (function () {
         });
 
         p.on('error', (err) => {
+          if (settled) {
+            if (err && err.type === 'peer-unavailable') {
+              const missingId = extractUnavailablePeerId(err);
+              if (missingId) notifyPeerUnavailable(missingId);
+              return;
+            }
+            recordEvent('err', 'host_peer_error', { type: err && err.type, msg: err && err.message });
+            return;
+          }
           recordEvent('err', 'host_peer_error', { type: err && err.type, msg: err && err.message });
-          if (settled) return;
           settled = true;
           clearTimeout(timer);
           try {
@@ -1751,7 +2135,7 @@ window.AOE_NET = (function () {
 
       const p = new window.Peer(undefined, {
         debug: 0,
-        config: { iceServers: ICE_SERVERS },
+        config: PEER_RTC_CONFIG,
       });
       peer = p;
 
@@ -1890,6 +2274,9 @@ window.AOE_NET = (function () {
         lobby = msg.lobby || null;
         inGame = Boolean(lobby && lobby.inGame);
         saveSession();
+        if (isHost && transport === 'ws') {
+          startDirectoryAnnounce();
+        }
         recordEvent('room', msg.rejoin ? 'rejoined_match' : 'joined_lobby', { slot: mySlot, isHost });
         if (pendingJoinResolve) {
           const res = pendingJoinResolve;
@@ -1909,6 +2296,7 @@ window.AOE_NET = (function () {
           roomCode = lobby.code;
           isHost = lobby.hostSlot === mySlot;
           inGame = Boolean(lobby.inGame);
+          if (isHost && transport === 'ws') scheduleDirectoryRefresh();
         }
         handlers.lobbyState.forEach((fn) => fn(lobby, { code: roomCode, mySlot, isHost }));
         return;
@@ -1916,6 +2304,7 @@ window.AOE_NET = (function () {
 
       case 'lobby_left': {
         stopHeartbeat();
+        stopDirectoryAnnounce(false);
         clearRoomState();
         clearSavedSession();
         handlers.lobbyLeft.forEach((fn) => fn());
@@ -2079,10 +2468,11 @@ window.AOE_NET = (function () {
       } else if (p2pHostConn && p2pHostConn.open) {
         p2pSendToConn(p2pHostConn, { type: 'leave_lobby' }, false);
       }
-      destroyP2P();
+      destroyP2P(isHost && Boolean(p2pHostRoom));
       clearRoomState();
       return;
     }
+    stopDirectoryAnnounce(false);
     if (ws && ws.readyState === WebSocket.OPEN && roomCode) {
       sendRaw({ type: 'leave_lobby' });
     }
@@ -2136,6 +2526,7 @@ window.AOE_NET = (function () {
         hostSlot: p2pHostRoom.hostSlot,
       };
       p2pBroadcastGuests(p2pHostRoom, startMsg, null, false);
+      scheduleDirectoryRefresh();
       handleMessage(startMsg);
       return true;
     }
@@ -2271,6 +2662,26 @@ window.AOE_NET = (function () {
     if (roomCode || inGame) recordEvent('env', 'network_offline');
   });
 
+  // Cleanly release PeerJS hub ID & local room cache on tab close/reload so we never leave zombie hubs!
+  function cleanupOnPageExit() {
+    const oldCode = roomCode || (p2pHostRoom && p2pHostRoom.code) || null;
+    if (oldCode) removeLocalRoomCache(oldCode);
+    if (dirHubPeer) {
+      try {
+        dirHubPeer.destroy();
+      } catch (_) {}
+      dirHubPeer = null;
+    }
+    if (peer && isHost) {
+      try {
+        peer.destroy();
+      } catch (_) {}
+      peer = null;
+    }
+  }
+  window.addEventListener('pagehide', cleanupOnPageExit);
+  window.addEventListener('beforeunload', cleanupOnPageExit);
+
   function on(eventName, fn) {
     if (handlers[eventName]) {
       handlers[eventName].add(fn);
@@ -2302,6 +2713,8 @@ window.AOE_NET = (function () {
     on,
     _debugDropGuestConn,
     getTransport: () => transport || (isStaticHost() ? 'p2p' : 'ws'),
+    getDirectoryStatus: () => dirStatus,
+    getDirectoryHubId: () => dirHubId,
     isReconnecting: () => reconnecting,
     isConnected: () =>
       transport === 'p2p'

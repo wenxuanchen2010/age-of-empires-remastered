@@ -559,16 +559,17 @@ async def handle_ws_message(client: Client, msg: dict):
         return
 
     if mtype == "update_player":
-        # Human updates their own slot (or host updates an AI slot)
+        # Human updates their own slot (host updates AI slots, and host can assign Team/Siege role for ANY slot)
         req_slot = int(msg.get("slot") or client.slot or 0)
         if req_slot < 1 or req_slot > MAX_PLAYERS:
             return
         target = room.slots[req_slot - 1]
         is_host = client.slot == room.host_slot
-        if req_slot != client.slot and not (is_host and not target["isHuman"]):
+        can_edit_full = req_slot == client.slot or (is_host and not target["isHuman"])
+        if not can_edit_full and not (is_host and "team" in msg):
             return
 
-        if "name" in msg:
+        if can_edit_full and "name" in msg:
             raw_name = str(msg["name"] or "").strip()[:24]
             if target["isHuman"]:
                 target["name"] = raw_name or f"Player {req_slot}"
@@ -578,12 +579,12 @@ async def handle_ws_message(client: Client, msg: dict):
                 target["name"] = raw_name or soc_default
                 target["customName"] = bool(raw_name) and raw_name != soc_default
 
-        if "societyId" in msg and msg["societyId"] in SOCIETY_NAMES:
+        if can_edit_full and "societyId" in msg and msg["societyId"] in SOCIETY_NAMES:
             target["societyId"] = msg["societyId"]
             if not target["isHuman"] and not target["customName"]:
                 target["name"] = SOCIETY_NAMES[target["societyId"]]
 
-        if "colorId" in msg and msg["colorId"] in COLOR_IDS:
+        if can_edit_full and "colorId" in msg and msg["colorId"] in COLOR_IDS:
             room._swap_color_to_slot(req_slot, msg["colorId"])
 
         if "team" in msg:
@@ -607,6 +608,14 @@ async def handle_ws_message(client: Client, msg: dict):
             room.world_size = msg["worldSize"]
         if msg.get("gameMode") in ("classic", "deathmatch", "revolution", "siege"):
             room.game_mode = msg["gameMode"]
+            if room.game_mode == "siege":
+                active = room.slots[:room.player_count]
+                has_def = any(s["team"] != 2 for s in active)
+                has_atk = any(s["team"] == 2 for s in active)
+                if not has_def or not has_atk:
+                    half = max(1, len(active) // 2)
+                    for i, s in enumerate(active):
+                        s["team"] = 1 if i < half else 2
         if "revolutionBossSlot" in msg:
             req_boss = int(msg["revolutionBossSlot"])
             room.revolution_boss_slot = max(1, min(room.player_count, req_boss))

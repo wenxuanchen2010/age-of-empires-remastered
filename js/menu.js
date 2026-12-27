@@ -70,6 +70,7 @@
   const elMenuScreen = document.getElementById('menu-screen');
   const elLobbyScreen = document.getElementById('lobby-screen');
   const elLobbyCodeDisplay = document.getElementById('lobby-code-display');
+  const elLobbyDirStatus = document.getElementById('lobby-dir-status');
   const elLobbySubtitle = document.getElementById('lobby-subtitle');
   const elLobbyPlayerBadge = document.getElementById('lobby-player-badge');
   const elLobbyRosterHint = document.getElementById('lobby-roster-hint');
@@ -97,6 +98,8 @@
 
   let lobbySelectedSlot = 1;
   let currentLobbyState = null;
+  let hostScanSeq = 0;
+  let isJoiningLobby = false;
 
   // Rules & Perks Modal DOM
   const btnOpenRules = document.getElementById('btn-open-rules');
@@ -194,7 +197,7 @@
   function renderGameModeModal() {
     if (!elGameModeCardsGrid) return;
     const isLobby = gameModeModalContext === 'lobby' && currentLobbyState && !elLobbyScreen.classList.contains('hidden');
-    const canEdit = !isLobby || (NET && NET.isHost());
+    const canEdit = !isLobby || (NET && (NET.isHost() || currentLobbyState.hostSlot === NET.getMySlot()));
     const activeMode = isLobby
       ? normalizeGameMode(currentLobbyState.gameMode)
       : normalizeGameMode(store.getState().gameMode);
@@ -268,6 +271,10 @@
 
   function openGameModeModal(context = 'menu') {
     if (!elGameModeModal) return;
+    if (window.AOE_FULLSCREEN && window.AOE_FULLSCREEN.isGameplayShielded && window.AOE_FULLSCREEN.isGameplayShielded()) {
+      window.AOE_FULLSCREEN.setGameplayShield(false);
+    }
+    elGameModeModal.removeAttribute('inert');
     gameModeModalContext = context;
     renderGameModeModal();
     elGameModeModal.classList.remove('hidden');
@@ -1054,6 +1061,10 @@
   }
 
   function openJoinModal(prefillCode) {
+    if (window.AOE_FULLSCREEN && window.AOE_FULLSCREEN.isGameplayShielded && window.AOE_FULLSCREEN.isGameplayShielded()) {
+      window.AOE_FULLSCREEN.setGameplayShield(false);
+    }
+    if (elJoinModal) elJoinModal.removeAttribute('inert');
     const saved = NET && typeof NET.getSavedSession === 'function' ? NET.getSavedSession() : null;
     const curP1Name = (store.getState().players[0]?.name || '').trim();
     if (!elJoinPlayerName.value.trim()) {
@@ -1078,56 +1089,104 @@
     }
   }
 
+  function renderDiscoveredHosts(rooms, stillScanning) {
+    if (!elHostDiscoveryList) return;
+    if (!rooms || rooms.length === 0) {
+      elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(
+        stillScanning ? t('scanning_hosts') : t('no_hosts_found')
+      )}</div>`;
+      return;
+    }
+    elHostDiscoveryList.innerHTML = '';
+    rooms.forEach((room) => {
+      const item = document.createElement('div');
+      item.className = 'host-discovery-item';
+      const mapLabel = I18N ? I18N.mapTypeLabel(room.mapType) : room.mapType;
+      const modeId = normalizeGameMode(room.gameMode);
+      const modeLabel = I18N && I18N.gameModeLabel ? I18N.gameModeLabel(modeId) : modeId;
+      const statusTag = room.inGame ? t('host_status_ingame') : t('host_status_lobby');
+      const trTag = room.transport === 'ws' ? 'LAN/WS' : 'P2P';
+      item.innerHTML = `
+        <div class="host-item-info">
+          <div class="host-item-top">
+            <strong>${escapeHtml(room.hostName || 'Host')}</strong>
+            <span class="host-code-pill">${escapeHtml(room.code)}</span>
+            <span class="host-tag ${room.inGame ? 'ingame' : 'open'}">${escapeHtml(statusTag)}</span>
+          </div>
+          <div class="host-item-sub">${escapeHtml(modeLabel)} · ${escapeHtml(mapLabel)} · ${room.humanCount || 1}/${room.playerCount || 4} · ${trTag}</div>
+        </div>
+        <button type="button" class="btn-ghost btn-join-host" data-code="${escapeHtml(room.code)}">${escapeHtml(t('join_now'))}</button>
+      `;
+      const btn = item.querySelector('.btn-join-host');
+      if (isJoiningLobby) btn.disabled = true;
+      btn.addEventListener('click', () => {
+        if (isJoiningLobby) return;
+        elJoinCodeInput.value = room.code;
+        handleSubmitJoinCode(btn);
+      });
+      elHostDiscoveryList.appendChild(item);
+    });
+  }
+
   async function scanForActiveHosts() {
     if (!NET || !elHostDiscoveryList || typeof NET.discoverLobbies !== 'function') return;
-    if (btnScanHosts) btnScanHosts.disabled = true;
+    const mySeq = ++hostScanSeq;
+    if (btnScanHosts) {
+      btnScanHosts.disabled = true;
+      btnScanHosts.textContent = t('scanning_short');
+    }
     elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(t('scanning_hosts'))}</div>`;
     try {
-      const rooms = await NET.discoverLobbies();
-      if (!rooms || rooms.length === 0) {
-        elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(t('no_hosts_found'))}</div>`;
-        return;
-      }
-      elHostDiscoveryList.innerHTML = '';
-      rooms.forEach((room) => {
-        const item = document.createElement('div');
-        item.className = 'host-discovery-item';
-        const mapLabel = I18N ? I18N.mapTypeLabel(room.mapType) : room.mapType;
-        const statusTag = room.inGame ? t('host_status_ingame') : t('host_status_lobby');
-        const trTag = room.transport === 'ws' ? 'LAN/WS' : 'P2P';
-        item.innerHTML = `
-          <div class="host-item-info">
-            <div class="host-item-top">
-              <strong>${escapeHtml(room.hostName || 'Host')}</strong>
-              <span class="host-code-pill">${escapeHtml(room.code)}</span>
-              <span class="host-tag ${room.inGame ? 'ingame' : 'open'}">${escapeHtml(statusTag)}</span>
-            </div>
-            <div class="host-item-sub">${escapeHtml(mapLabel)} · ${room.humanCount || 1}/${room.playerCount || 4} · ${trTag}</div>
-          </div>
-          <button type="button" class="btn-ghost btn-join-host" data-code="${escapeHtml(room.code)}">${escapeHtml(t('join_now'))}</button>
-        `;
-        const btn = item.querySelector('.btn-join-host');
-        btn.addEventListener('click', () => {
-          elJoinCodeInput.value = room.code;
-          handleSubmitJoinCode();
-        });
-        elHostDiscoveryList.appendChild(item);
+      const rooms = await NET.discoverLobbies({
+        onUpdate: (partialRooms) => {
+          if (mySeq !== hostScanSeq) return;
+          if (partialRooms && partialRooms.length > 0) {
+            renderDiscoveredHosts(partialRooms, true);
+          }
+        },
       });
+      if (mySeq !== hostScanSeq) return;
+      renderDiscoveredHosts(rooms, false);
     } catch (_) {
-      elHostDiscoveryList.innerHTML = `<div class="host-discovery-empty">${escapeHtml(t('no_hosts_found'))}</div>`;
+      if (mySeq === hostScanSeq) {
+        renderDiscoveredHosts([], false);
+      }
     } finally {
-      if (btnScanHosts) btnScanHosts.disabled = false;
+      if (mySeq === hostScanSeq && btnScanHosts) {
+        btnScanHosts.disabled = false;
+        btnScanHosts.textContent = t('scan_hosts');
+      }
     }
   }
 
   function closeJoinModal() {
+    hostScanSeq += 1;
     elJoinModal.classList.add('hidden');
     showJoinError('');
   }
 
   function openLobbyScreen() {
+    if (window.AOE_FULLSCREEN && window.AOE_FULLSCREEN.isGameplayShielded && window.AOE_FULLSCREEN.isGameplayShielded()) {
+      window.AOE_FULLSCREEN.setGameplayShield(false);
+    }
+    if (elLobbyScreen) elLobbyScreen.removeAttribute('inert');
     elMenuScreen.classList.add('hidden');
     elLobbyScreen.classList.remove('hidden');
+  }
+
+  function renderLobbyDirStatus(status) {
+    if (!elLobbyDirStatus || !NET) return;
+    const isH = Boolean(NET.isHost()) || Boolean(currentLobbyState && currentLobbyState.hostSlot === NET.getMySlot());
+    if (!isH) {
+      elLobbyDirStatus.classList.add('hidden');
+      return;
+    }
+    const st = status || (typeof NET.getDirectoryStatus === 'function' ? NET.getDirectoryStatus() : 'ready');
+    elLobbyDirStatus.classList.remove('hidden');
+    const ready = st === 'ready';
+    elLobbyDirStatus.classList.toggle('is-ready', ready);
+    elLobbyDirStatus.classList.toggle('is-registering', !ready);
+    elLobbyDirStatus.textContent = ready ? t('dir_status_ready') : t('dir_status_registering');
   }
 
   function closeLobbyScreenToMenu() {
@@ -1269,13 +1328,13 @@
       const modeId = normalizeGameMode(currentLobbyState.gameMode);
       if (modeId === 'siege') {
         const myS = NET.getMySlot();
-        const isH = NET.isHost();
+        const isH = NET.isHost() || currentLobbyState.hostSlot === myS;
         const p = (currentLobbyState.players || []).find((x) => x.slot === slot);
         if (!p) return;
-        if (slot === myS || (isH && !p.isHuman)) {
+        if (slot === myS || isH) {
           NET.updatePlayer(slot, { team: p.team === 2 ? 1 : 2 });
         }
-      } else if (NET.isHost()) {
+      } else if (NET.isHost() || currentLobbyState.hostSlot === NET.getMySlot()) {
         NET.updateSettings({ revolutionBossSlot: slot });
       }
     });
@@ -1317,8 +1376,9 @@
   function renderLobbyScreen(lobby) {
     if (!lobby) return;
     currentLobbyState = lobby;
+    if (elLobbyScreen) elLobbyScreen.removeAttribute('inert');
     const mySlot = NET.getMySlot();
-    const isHost = lobby.hostSlot === mySlot;
+    const isHost = lobby.hostSlot === mySlot || Boolean(NET.isHost());
     const lobbyModeId = normalizeGameMode(lobby.gameMode);
     const lobbyIsRev = lobbyModeId === 'revolution';
     const lobbyIsSiege = lobbyModeId === 'siege';
@@ -1333,8 +1393,9 @@
     }
 
     elLobbyCodeDisplay.textContent = lobby.code;
+    renderLobbyDirStatus();
     elLobbySubtitle.textContent = isHost ? t('lobby_subtitle_host') : t('lobby_subtitle_guest');
-    elLobbyPlayerBadge.textContent = t('humans_badge', { cur: lobby.humanCount, max: lobby.maxPlayers });
+    elLobbyPlayerBadge.textContent = t('humans_badge', { cur: lobby.humanCount, max: lobby.playerCount || lobby.maxPlayers });
     if (chkLobbyTeamMode) {
       chkLobbyTeamMode.checked = lobbyForceTeam ? true : Boolean(lobby.teamMode);
       chkLobbyTeamMode.disabled = !isHost || lobbyForceTeam;
@@ -1413,7 +1474,8 @@
       const teamSelect = row.querySelector('.team-select');
       if (teamSelect) {
         teamSelect.classList.toggle('hidden', lobbyForceTeam || !lobby.teamMode);
-        teamSelect.disabled = !canEdit;
+        // Host can assign Team for any player (human guests & AI); guests can change their own team
+        teamSelect.disabled = !(canEdit || isHost);
         Array.from(teamSelect.options).forEach((opt) => {
           opt.textContent = t('team_n', { n: opt.value });
         });
@@ -1430,7 +1492,8 @@
         revRoleBtn.classList.toggle('is-defender', lobbyIsSiege && isDefender);
         revRoleBtn.classList.toggle('is-attacker', lobbyIsSiege && !isDefender);
         if (lobbyIsSiege) {
-          revRoleBtn.disabled = !canEdit;
+          // Host can assign Defender / Attacker for any player in Siege mode
+          revRoleBtn.disabled = !(canEdit || isHost);
           revRoleBtn.textContent = isDefender ? `🏰 ${t('siege_def_pill')}` : `⚔️ ${t('siege_atk_pill')}`;
           revRoleBtn.title = isDefender ? t('siege_def_tip') : t('siege_atk_tip');
         } else {
@@ -1682,8 +1745,8 @@
     }
   }
 
-  async function handleSubmitJoinCode() {
-    if (!NET) return;
+  async function handleSubmitJoinCode(triggerBtn) {
+    if (!NET || isJoiningLobby) return;
     const code = elJoinCodeInput.value.trim().toUpperCase();
     const name = elJoinPlayerName.value.trim();
     if (!code) {
@@ -1691,7 +1754,13 @@
       elJoinCodeInput.focus();
       return;
     }
+    isJoiningLobby = true;
     btnJoinSubmit.disabled = true;
+    const hostJoinBtns = elHostDiscoveryList ? Array.from(elHostDiscoveryList.querySelectorAll('.btn-join-host')) : [];
+    hostJoinBtns.forEach((b) => {
+      b.disabled = true;
+    });
+    if (triggerBtn) triggerBtn.textContent = t('joining_short');
     showJoinError('');
     try {
       const res = await NET.joinLobby(code, name);
@@ -1704,7 +1773,12 @@
     } catch (err) {
       showJoinError(err.message || t('err_join_lobby'));
     } finally {
+      isJoiningLobby = false;
       btnJoinSubmit.disabled = false;
+      hostJoinBtns.forEach((b) => {
+        b.disabled = false;
+        b.textContent = t('join_now');
+      });
     }
   }
 
@@ -1713,6 +1787,10 @@
     NET.on('lobbyState', (lobby) => {
       if (!lobby || lobby.inGame) return;
       renderLobbyScreen(lobby);
+    });
+
+    NET.on('directoryStatus', (status) => {
+      renderLobbyDirStatus(status);
     });
 
     NET.on('lobbyLeft', () => {
@@ -1776,7 +1854,7 @@
 
   // Enter Code Modal controls
   btnJoinCancel.addEventListener('click', closeJoinModal);
-  btnJoinSubmit.addEventListener('click', handleSubmitJoinCode);
+  btnJoinSubmit.addEventListener('click', () => handleSubmitJoinCode());
   elJoinModal.addEventListener('click', (e) => {
     if (e.target === elJoinModal) closeJoinModal();
   });
