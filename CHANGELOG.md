@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [v2.19.1] - 2026-12-31
+### Added — Age of Empires-Style End-of-Game Influence & Power Timeline + Spatial Heatmap Replay
+- **Simulation Power & Spatial Influence Telemetry (`js/gameSim.js`)**:
+  - Samples composite Empire Power, Military Strength, Population, Buildings, Economy, and Kills every `5s` (capped cleanly at `180` samples via automatic thinning), records elimination (`☠`) and Military School tech milestones, and captures `24×24` spatial territorial influence keyframes every `15s` (capped at `60` frames), with zero live multiplayer tick overhead and final game-over timeline sync.
+- **Interactive Post-Game Timeline & Heatmap (`js/recapHeatmap.js`, `js/mapView.js`, `index.html`, `css/styles.css`, `js/i18n.js`)**:
+  - Added a clickable mini AoE Power Timeline ribbon right inside the Victory/Defeat modal (`#gameover-modal`).
+  - Added a dedicated **Timeline & Heatmap** first tab in Match Stats featuring:
+    1. **Classic 100%-Stacked AoE Power Ribbon** with combat-surge heat glow, elimination `☠` markers, and Military School `★` tech pins.
+    2. **Empire × Time Thermal Heatmap Matrix** view toggle + **Power / Military / Population / Economy** metric selector.
+    3. **Interactive Hover/Touch Time Scrubber** & Empire spotlight legend pills.
+    4. **2D Territorial Influence Heatmap Replay** over the match's real terrain silhouette with `▶ Replay / ⏸ Pause` animation and synced timeline scrubber (full EN / 中文 / ES localization).
+
 ## [v2.19.0] - 2026-12-27
 ### Added — True Cross-Device Cloud WSS Multiplayer Relay (NAT/Firewall-Proof)
 - **Zero-Dependency MQTT 3.1.1 over Secure WebSocket Client (`js/mqttWss.js`)**:

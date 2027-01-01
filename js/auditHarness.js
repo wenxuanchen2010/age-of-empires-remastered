@@ -1900,6 +1900,88 @@
     body.innerHTML = `<pre id="lv3balance-json" style="margin:0;font-size:10.5px;max-height:70vh;overflow:auto;">${JSON.stringify(report, null, 2)}</pre><div id="audit-done-flag" style="margin-top:6px;color:${pass ? '#9ae6b4' : '#feb2b2'};font-weight:700;">${pass ? 'LV3BALANCE_PASS' : 'LV3BALANCE_FAIL'}</div>`;
   }
 
+  function runRecapHeatmapAudit() {
+    const SIM = window.AOE_GAME_SIM;
+    const DATA = window.AOE_DATA;
+    const cfg = {
+      playerCount: 4,
+      worldSize: 'small',
+      gameMode: 'deathmatch',
+      mapType: 'hills',
+      aiDifficulty: 'hard',
+      teamMode: false,
+      players: [
+        { slot: 1, name: 'Player 1', control: 'human', society: DATA.SOCIETIES[0], color: DATA.PLAYER_COLORS[0] },
+        { slot: 2, name: 'Egypt AI', control: 'ai', society: DATA.SOCIETIES[2], color: DATA.PLAYER_COLORS[1] },
+        { slot: 3, name: 'France AI', control: 'ai', society: DATA.SOCIETIES[3], color: DATA.PLAYER_COLORS[2] },
+        { slot: 4, name: 'Mongolia AI', control: 'ai', society: DATA.SOCIETIES[5], color: DATA.PLAYER_COLORS[3] },
+      ],
+    };
+    window.AOE_MAP_VIEW.open(cfg, { mode: 'single', mySlot: 1, seed: 219101 });
+    const sim = window.AOE_MAP_VIEW.getSim();
+    if (!sim) return;
+
+    // Fast-forward a realistic dramatic 4-minute 4-empire battle with tech upgrade + elimination!
+    const totalSteps = 240; // 240s simulated time (1s batches of 0.1s ticks = 2400 steps)
+    for (let sec = 0; sec < totalSteps && !sim.gameOver; sec++) {
+      // Mid-match dramatic inflection: give Player 1 an army push & Military School tech milestone
+      if (sec === 90) {
+        const p1 = SIM.getPlayerBySlot(sim, 1);
+        if (p1) {
+          p1.unitLevels.melee = 2;
+          sim.techTimeline.push({
+            time: sim.elapsed,
+            slot: 1,
+            name: p1.name,
+            colorHex: p1.color.hex,
+            unitType: 'melee',
+            level: 2,
+          });
+          p1.stats.kills += 6;
+          p1.stats.damageDealt += 720;
+        }
+      }
+      if (sec === 145) {
+        // Eliminate Slot 4 (Mongolia AI) dramatically mid-match so skull marker appears on timeline!
+        sim.buildings = sim.buildings.filter((b) => b.ownerSlot !== 4);
+        sim.units = sim.units.filter((u) => u.ownerSlot !== 4);
+        const p4 = SIM.getPlayerBySlot(sim, 4);
+        if (p4) p4.eliminated = true;
+        const p1 = SIM.getPlayerBySlot(sim, 1);
+        if (p1) {
+          p1.stats.kills += 11;
+          p1.stats.buildingsDestroyed += 5;
+          p1.stats.damageDealt += 1850;
+        }
+      }
+      if (sec === 210) {
+        // Eliminate remaining rivals so Player 1 wins cleanly
+        sim.buildings = sim.buildings.filter((b) => b.ownerSlot === 1);
+        sim.units = sim.units.filter((u) => u.ownerSlot === 1);
+        [2, 3].forEach((sl) => {
+          const pl = SIM.getPlayerBySlot(sim, sl);
+          if (pl) pl.eliminated = true;
+        });
+        const p1 = SIM.getPlayerBySlot(sim, 1);
+        if (p1) {
+          p1.stats.kills += 18;
+          p1.stats.buildingsDestroyed += 9;
+          p1.stats.damageDealt += 3100;
+        }
+      }
+      for (let k = 0; k < 10 && !sim.gameOver; k++) {
+        SIM.update(sim, 0.1);
+      }
+    }
+    if (!sim.gameOver) {
+      sim.matchWinnerSlot = 1;
+      sim.gameOver = { result: 'victory', reason: 'All rival empires have been defeated!' };
+      SIM.recordPowerSample(sim, true);
+      SIM.recordInfluenceMapFrame(sim, true);
+    }
+    window.AOE_MAP_VIEW.showGameOverModal(sim.gameOver);
+  }
+
   window.addEventListener('load', () => {
     setTimeout(() => {
       if (mode === 'bench') spawnBenchWorld();
@@ -1913,6 +1995,7 @@
       else if (mode === 'gameover') runGameOverAudit();
       else if (mode === 'bldtrain') runBldTrainAudit();
       else if (mode === 'lv3balance') runLv3BalanceAudit();
+      else if (mode === 'recap') runRecapHeatmapAudit();
     }, 180);
   });
 })();

@@ -2875,6 +2875,338 @@ body.immersive-fs .app-shell {
   color: #faf089;
 }
 
+/* =========================================================================
+   Post-Game AoE Power Timeline & Influence Heatmap (v2.19.1)
+   ========================================================================= */
+
+.gameover-timeline-wrap {
+  width: 100%;
+  margin: 4px 0 6px;
+  padding: 8px 10px 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(201, 162, 75, 0.48);
+  background: rgba(18, 14, 10, 0.92);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.gameover-timeline-wrap:hover {
+  border-color: var(--gold-bright);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(201, 162, 75, 0.22);
+}
+
+.gameover-timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #e6d6b5;
+}
+
+.gameover-timeline-cta {
+  color: var(--gold-bright);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.gameover-timeline-canvas {
+  width: 100%;
+  height: 66px;
+  border-radius: 5px;
+  display: block;
+}
+
+.recap-heatmap-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.recap-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recap-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  background: rgba(18, 14, 10, 0.85);
+  border: 1px solid var(--gold-border);
+  padding: 4px;
+  border-radius: 9px;
+}
+
+.recap-pill {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.recap-pill:hover {
+  color: var(--text-primary);
+  background: rgba(201, 162, 75, 0.12);
+}
+
+.recap-pill.active {
+  background: linear-gradient(180deg, rgba(201, 162, 75, 0.34), rgba(145, 108, 38, 0.38));
+  border-color: rgba(242, 213, 134, 0.7);
+  color: #fff5d6;
+}
+
+.recap-chart-card {
+  background: rgba(16, 13, 9, 0.94);
+  border: 1px solid rgba(201, 162, 75, 0.42);
+  border-radius: var(--radius-md);
+  padding: 10px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recap-chart-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+
+.recap-chart-hint {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.recap-timeline-canvas {
+  width: 100%;
+  height: 205px;
+  display: block;
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.recap-inspector-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(201, 162, 75, 0.22);
+}
+
+.recap-insp-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+
+.recap-insp-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recap-insp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: rgba(28, 22, 15, 0.9);
+  border: 1px solid rgba(201, 162, 75, 0.25);
+  color: #efe3c8;
+}
+
+.recap-insp-chip.active {
+  border-color: var(--gold-bright);
+  background: rgba(201, 162, 75, 0.22);
+}
+
+.recap-insp-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.recap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recap-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(24, 19, 13, 0.92);
+  border: 1px solid rgba(201, 162, 75, 0.3);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.recap-legend-pill:hover,
+.recap-legend-pill.active {
+  border-color: var(--gold-bright);
+  background: rgba(201, 162, 75, 0.2);
+}
+
+.recap-legend-pill.is-me {
+  box-shadow: inset 0 0 0 1px rgba(242, 213, 134, 0.38);
+}
+
+.recap-legend-meta {
+  font-size: 0.68rem;
+  color: var(--gold-bright);
+  background: rgba(201, 162, 75, 0.14);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.recap-spatial-card {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 14px;
+  background: rgba(16, 13, 9, 0.92);
+  border: 1px solid rgba(201, 162, 75, 0.38);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .recap-spatial-card {
+    grid-template-columns: 1fr;
+  }
+  .recap-spatial-left {
+    display: flex;
+    justify-content: center;
+  }
+}
+
+.recap-spatial-canvas {
+  width: 220px;
+  height: 220px;
+  border-radius: 6px;
+  display: block;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+}
+
+.recap-spatial-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.recap-spatial-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recap-spatial-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.recap-spatial-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.recap-play-btn {
+  padding: 5px 12px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.recap-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.recap-scrub-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #e6d6b5;
+  min-width: 38px;
+}
+
+.recap-slider {
+  flex: 1;
+  accent-color: var(--gold-bright);
+  cursor: pointer;
+}
+
+.recap-moment-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recap-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.recap-bar-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.73rem;
+  color: #efe3c8;
+}
+
+.recap-bar-track {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.recap-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.14s ease;
+}
+
+
 .lobby-code-label {
   font-size: 0.66rem;
   font-weight: 700;

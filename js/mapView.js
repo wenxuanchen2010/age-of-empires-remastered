@@ -233,6 +233,8 @@ window.AOE_MAP_VIEW = (function () {
   let elGameOverTitle = null;
   let elGameOverReason = null;
   let elGameOverStats = null;
+  let elGameOverTimelineWrap = null;
+  let elGameOverTimelineCanvas = null;
   let btnGameOverStats = null;
   let btnGameOverMenu = null;
   let btnGameOverReplay = null;
@@ -244,7 +246,7 @@ window.AOE_MAP_VIEW = (function () {
   let btnCloseStats = null;
   let btnStatsBack = null;
   let btnStatsMenu = null;
-  let activeStatsTab = 'overview';
+  let activeStatsTab = 'timeline';
 
   // Offscreen minimap buffer (reused in place — zero per-frame allocations)
   let minimapBuffer = null;
@@ -619,6 +621,8 @@ window.AOE_MAP_VIEW = (function () {
     elGameOverTitle = document.getElementById('gameover-title');
     elGameOverReason = document.getElementById('gameover-reason');
     elGameOverStats = document.getElementById('gameover-stats');
+    elGameOverTimelineWrap = document.getElementById('gameover-timeline-wrap');
+    elGameOverTimelineCanvas = document.getElementById('gameover-timeline-canvas');
     btnGameOverStats = document.getElementById('btn-gameover-stats');
     btnGameOverMenu = document.getElementById('btn-gameover-menu');
     btnGameOverReplay = document.getElementById('btn-gameover-replay');
@@ -1391,7 +1395,12 @@ window.AOE_MAP_VIEW = (function () {
     btnGameOverMenu.addEventListener('click', exitToMainMenu);
     if (btnGameOverStats) {
       btnGameOverStats.addEventListener('click', () => {
-        openMatchStatsModal();
+        openMatchStatsModal('timeline');
+      });
+    }
+    if (elGameOverTimelineWrap) {
+      elGameOverTimelineWrap.addEventListener('click', () => {
+        openMatchStatsModal('timeline');
       });
     }
     btnGameOverReplay.addEventListener('click', () => {
@@ -3685,25 +3694,37 @@ window.AOE_MAP_VIEW = (function () {
     elGameOverModal.removeAttribute('inert');
     if (elMatchStatsModal) elMatchStatsModal.removeAttribute('inert');
     elGameOverModal.classList.remove('hidden');
+
+    if (elGameOverTimelineWrap && elGameOverTimelineCanvas && sim && window.AOE_RECAP_HEATMAP) {
+      elGameOverTimelineWrap.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        if (sim && window.AOE_RECAP_HEATMAP) {
+          window.AOE_RECAP_HEATMAP.renderMiniTimeline(elGameOverTimelineCanvas, sim);
+        }
+      });
+    } else if (elGameOverTimelineWrap) {
+      elGameOverTimelineWrap.classList.add('hidden');
+    }
   }
 
-  function openMatchStatsModal() {
+  function openMatchStatsModal(initialTab) {
     if (!sim || !elMatchStatsModal) return;
-    activeStatsTab = 'overview';
+    activeStatsTab = initialTab || 'timeline';
     if (elStatsTabs) {
       elStatsTabs.querySelectorAll('.rules-tab').forEach((btn) => {
-        const isAct = btn.dataset.stab === 'overview';
+        const isAct = btn.dataset.stab === activeStatsTab;
         btn.classList.toggle('active', isAct);
         btn.setAttribute('aria-selected', String(isAct));
       });
     }
-    renderMatchStatsContent();
     elGameOverModal.classList.add('hidden');
     elMatchStatsModal.removeAttribute('inert');
     elMatchStatsModal.classList.remove('hidden');
+    renderMatchStatsContent();
   }
 
   function closeMatchStatsModal() {
+    if (window.AOE_RECAP_HEATMAP) window.AOE_RECAP_HEATMAP.unmount();
     if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
     if (sim && sim.gameOver && elGameOverModal) {
       elGameOverModal.removeAttribute('inert');
@@ -3824,6 +3845,14 @@ window.AOE_MAP_VIEW = (function () {
 
     let headers = [];
     let bodyRows = '';
+
+    if (activeStatsTab === 'timeline' && window.AOE_RECAP_HEATMAP) {
+      elStatsBody.innerHTML = `<div id="recap-heatmap-mount"></div>`;
+      const mountEl = elStatsBody.querySelector('#recap-heatmap-mount');
+      window.AOE_RECAP_HEATMAP.mountRecapHeatmap(mountEl, sim, { mySlot });
+      return;
+    }
+    if (window.AOE_RECAP_HEATMAP) window.AOE_RECAP_HEATMAP.unmount();
 
     if (activeStatsTab === 'military') {
       headers = [
@@ -4617,6 +4646,7 @@ window.AOE_MAP_VIEW = (function () {
     if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.setGameplayShield(true);
     if (window.AOE_AUDIO) window.AOE_AUDIO.setScene('battle');
     closeExitModal();
+    if (window.AOE_RECAP_HEATMAP) window.AOE_RECAP_HEATMAP.unmount();
     elGameOverModal.classList.add('hidden');
     loadWorld(config, options);
     if (window.AOE_FULLSCREEN) window.AOE_FULLSCREEN.syncButtons();
@@ -4633,6 +4663,7 @@ window.AOE_MAP_VIEW = (function () {
 
   function exitToMainMenu() {
     closeExitModal();
+    if (window.AOE_RECAP_HEATMAP) window.AOE_RECAP_HEATMAP.unmount();
     elGameOverModal.classList.add('hidden');
     if (elMatchStatsModal) elMatchStatsModal.classList.add('hidden');
     hideAllPopups();
@@ -4717,6 +4748,8 @@ window.AOE_MAP_VIEW = (function () {
 
   return {
     open,
+    showGameOverModal,
+    openMatchStatsModal,
     revealArea,
     exitToMainMenu,
     markAllChunksDirty,

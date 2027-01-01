@@ -796,6 +796,13 @@
       <h2 id="gameover-title" class="section-title gameover-heading">Victory!</h2>
       <p class="modal-note" id="gameover-reason"></p>
       <div class="gameover-stats" id="gameover-stats"></div>
+      <button type="button" class="gameover-timeline-wrap hidden" id="gameover-timeline-wrap" title="Click to open interactive Power Timeline &amp; Influence Heatmap">
+        <div class="gameover-timeline-head">
+          <span data-i18n="recap_timeline_heading">Empire Power &amp; Influence Over Time</span>
+          <span class="gameover-timeline-cta" data-i18n="gameover_timeline_cta">Explore Heatmap →</span>
+        </div>
+        <canvas id="gameover-timeline-canvas" class="gameover-timeline-canvas" width="410" height="66"></canvas>
+      </button>
       <div class="exit-modal-actions gameover-actions">
         <button type="button" class="btn-secondary btn-gameover-stats" id="btn-gameover-stats" data-i18n="view_match_stats">Match Stats</button>
         <button type="button" class="btn-secondary" id="btn-gameover-replay" data-i18n="play_again">Play Again</button>
@@ -818,7 +825,8 @@
       <div class="stats-hero-cards" id="stats-hero-cards"></div>
 
       <div class="rules-tabs stats-tabs" id="stats-tabs" role="tablist" aria-label="Statistics categories">
-        <button type="button" class="rules-tab active" role="tab" aria-selected="true" data-stab="overview" data-i18n="stats_tab_overview">Overview</button>
+        <button type="button" class="rules-tab active" role="tab" aria-selected="true" data-stab="timeline" data-i18n="stats_tab_timeline">Timeline &amp; Heatmap</button>
+        <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="overview" data-i18n="stats_tab_overview">Overview</button>
         <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="military" data-i18n="stats_tab_military">Military</button>
         <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="economy" data-i18n="stats_tab_economy">Economy</button>
         <button type="button" class="rules-tab" role="tab" aria-selected="false" data-stab="empire" data-i18n="stats_tab_empire">Empire</button>
@@ -1021,23 +1029,24 @@
     </div>
   </div>
 
-  <script src="js/i18n.js?v=71"></script>
-  <script src="js/audio.js?v=71"></script>
-  <script src="js/fullscreen.js?v=71"></script>
-  <script src="js/data.js?v=71"></script>
-  <script src="js/state.js?v=71"></script>
-  <script src="js/worldGen.js?v=71"></script>
-  <script src="js/aiController.js?v=71"></script>
-  <script src="js/gameSim.js?v=71"></script>
-  <script src="js/vendor/peerjs.min.js?v=71"></script>
-  <script src="js/mqttWss.js?v=71"></script>
-  <script src="js/multiplayer.js?v=71"></script>
-  <script src="js/renderSprites.js?v=71"></script>
-  <script src="js/renderFx.js?v=71"></script>
-  <script src="js/renderWorld.js?v=71"></script>
-  <script src="js/mapView.js?v=71"></script>
-  <script src="js/tutorial.js?v=71"></script>
-  <script src="js/menu.js?v=71"></script>
-  <script src="js/auditHarness.js?v=71"></script>
+  <script src="js/i18n.js?v=72"></script>
+  <script src="js/audio.js?v=72"></script>
+  <script src="js/fullscreen.js?v=72"></script>
+  <script src="js/data.js?v=72"></script>
+  <script src="js/state.js?v=72"></script>
+  <script src="js/worldGen.js?v=72"></script>
+  <script src="js/aiController.js?v=72"></script>
+  <script src="js/gameSim.js?v=72"></script>
+  <script src="js/vendor/peerjs.min.js?v=72"></script>
+  <script src="js/mqttWss.js?v=72"></script>
+  <script src="js/multiplayer.js?v=72"></script>
+  <script src="js/renderSprites.js?v=72"></script>
+  <script src="js/renderFx.js?v=72"></script>
+  <script src="js/renderWorld.js?v=72"></script>
+  <script src="js/recapHeatmap.js?v=72"></script>
+  <script src="js/mapView.js?v=72"></script>
+  <script src="js/tutorial.js?v=72"></script>
+  <script src="js/menu.js?v=72"></script>
+  <script src="js/auditHarness.js?v=72"></script>
 </body>
 </html>

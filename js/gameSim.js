@@ -734,6 +734,14 @@ window.AOE_GAME_SIM = (function () {
       visualEvents: [],
       tributeLog: [],
       techTimeline: [],
+      powerHistory: [],
+      powerEvents: [],
+      influenceMapHistory: [],
+      _powerSampleTimer: 0,
+      _influenceMapTimer: 0,
+      _lastPowerSampleElapsed: -99,
+      _lastInfluenceElapsed: -99,
+      _elimRecordedSlots: {},
       nextTributeId: 1,
       dirtyTiles: [],
       dirtyFloraTiles: [],
@@ -762,7 +770,273 @@ window.AOE_GAME_SIM = (function () {
       sim.ai = window.AOE_AI.createAiState(sim, sim.aiDifficulty);
     }
 
+    // Record initial t=0 Empire Power & Spatial Influence baseline for Post-Game AoE Timeline/Heatmap
+    recordPowerSample(sim, true);
+    recordInfluenceMapFrame(sim, true);
+
     return sim;
+  }
+
+  // =========================================================================
+  // Post-Game Age of Empires Influence/Power Timeline & Spatial Heatmap Telemetry
+  // =========================================================================
+  const POWER_SAMPLE_INTERVAL = 5;
+  const POWER_HISTORY_MAX = 180;
+  const INFLUENCE_GRID_SIZE = 24;
+  const INFLUENCE_MAP_INTERVAL = 15;
+  const INFLUENCE_MAP_MAX = 60;
+
+  const BUILDING_POWER_WEIGHTS = {
+    base: 130,
+    military_school: 95,
+    cart_grounds: 78,
+    agoge: 78,
+    elephant_training: 82,
+    mosque: 78,
+    archer_tower: 56,
+    training_grounds: 48,
+    archery_academy: 48,
+    horse_field: 50,
+    mine: 30,
+    gold_mine: 32,
+    farm: 26,
+    hut: 22,
+    wall: 8,
+  };
+
+  function computePlayerPowerBreakdown(sim, player) {
+    const slot = player.slot;
+    let bldPower = 0;
+    let bldCount = 0;
+    let towerMil = 0;
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (b.ownerSlot !== slot || b.hp <= 0) continue;
+      bldCount++;
+      const baseW = BUILDING_POWER_WEIGHTS[b.type] || 25;
+      const hpRatio = Math.max(0.2, Math.min(1, b.hp / Math.max(1, b.maxHp || 1)));
+      const mult = b.underConstruction ? 0.45 : 1;
+      const w = baseW * hpRatio * mult;
+      bldPower += w;
+      if (b.type === 'archer_tower' && !b.underConstruction) towerMil += w * 0.9;
+    }
+
+    let pop = 0;
+    let milPower = towerMil;
+    let unitPower = 0;
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
+      if (u.ownerSlot !== slot || u.hp <= 0) continue;
+      const pc = u.popCost || 1;
+      pop += pc;
+      if (u.type === 'villager' || u.type === 'miner') {
+        unitPower += 18;
+      } else {
+        const lv = u.level || 1;
+        const hpScore = (u.maxHp || 100) * 0.14;
+        const lvBonus = (lv - 1) * 26;
+        const mp = 26 * pc + hpScore + lvBonus;
+        milPower += mp;
+        unitPower += mp;
+      }
+    }
+
+    const res = player.resources || {};
+    const st = player.stats || {};
+    const stockpileScore =
+      (res.wood || 0) * 0.04 +
+      (res.iron || 0) * 0.05 +
+      (res.food || 0) * 0.04 +
+      (res.gold || 0) * 0.12;
+    const totalGathered =
+      (st.woodGathered || 0) +
+      (st.ironGathered || 0) +
+      (st.goldGathered || 0) +
+      (st.foodGathered || 0);
+    const ecoScore = Math.round(stockpileScore + totalGathered * 0.015);
+    const kills = st.kills || 0;
+
+    // Eliminated empires drop cleanly to 0 power on the AoE timeline
+    const isAlive = !player.eliminated && (pop > 0 || bldCount > 0);
+    const totalPower = isAlive ? Math.max(10, Math.round(bldPower + unitPower + stockpileScore + totalGathered * 0.012)) : 0;
+
+    return {
+      power: totalPower,
+      mil: isAlive ? Math.round(milPower) : 0,
+      pop: isAlive ? pop : 0,
+      bld: isAlive ? bldCount : 0,
+      eco: isAlive ? Math.max(0, ecoScore) : 0,
+      kills,
+    };
+  }
+
+  function recordPowerSample(sim, force) {
+    if (!sim || !Array.isArray(sim.players) || sim.players.length === 0) return;
+    if (!Array.isArray(sim.powerHistory)) sim.powerHistory = [];
+    if (!Array.isArray(sim.powerEvents)) sim.powerEvents = [];
+    if (!sim._elimRecordedSlots) sim._elimRecordedSlots = {};
+
+    const tSec = Math.max(0, Math.round(sim.elapsed || 0));
+    if (!force && tSec - (sim._lastPowerSampleElapsed || -99) < POWER_SAMPLE_INTERVAL) return;
+    sim._lastPowerSampleElapsed = tSec;
+
+    const pw = [];
+    const mil = [];
+    const pop = [];
+    const bld = [];
+    const eco = [];
+    const k = [];
+
+    for (let i = 0; i < sim.players.length; i++) {
+      const p = sim.players[i];
+      const bd = computePlayerPowerBreakdown(sim, p);
+      pw.push(bd.power);
+      mil.push(bd.mil);
+      pop.push(bd.pop);
+      bld.push(bd.bld);
+      eco.push(bd.eco);
+      k.push(bd.kills);
+
+      if ((p.eliminated || bd.power === 0) && tSec > 0 && !sim._elimRecordedSlots[p.slot]) {
+        sim._elimRecordedSlots[p.slot] = true;
+        sim.powerEvents.push({
+          kind: 'elim',
+          t: tSec,
+          slot: p.slot,
+          name: p.name,
+          colorHex: p.color ? p.color.hex : '#e2e8f0',
+        });
+      }
+    }
+
+    const sample = { t: tSec, pw, mil, pop, bld, eco, k };
+    const last = sim.powerHistory.length > 0 ? sim.powerHistory[sim.powerHistory.length - 1] : null;
+    if (last && last.t === tSec) {
+      sim.powerHistory[sim.powerHistory.length - 1] = sample;
+    } else {
+      sim.powerHistory.push(sample);
+    }
+
+    // Keep history bounded even for multi-hour matches by thinning older half
+    if (sim.powerHistory.length > POWER_HISTORY_MAX) {
+      const thinned = [sim.powerHistory[0]];
+      const splitIdx = Math.floor(sim.powerHistory.length * 0.65);
+      for (let i = 1; i < splitIdx; i += 2) {
+        thinned.push(sim.powerHistory[i]);
+      }
+      for (let i = splitIdx; i < sim.powerHistory.length; i++) {
+        thinned.push(sim.powerHistory[i]);
+      }
+      sim.powerHistory = thinned;
+    }
+  }
+
+  function recordInfluenceMapFrame(sim, force) {
+    if (!sim || !sim.world || !Array.isArray(sim.players) || sim.players.length === 0) return;
+    if (!Array.isArray(sim.influenceMapHistory)) sim.influenceMapHistory = [];
+
+    const tSec = Math.max(0, Math.round(sim.elapsed || 0));
+    if (!force && tSec - (sim._lastInfluenceElapsed || -99) < INFLUENCE_MAP_INTERVAL) return;
+    sim._lastInfluenceElapsed = tSec;
+
+    const G = INFLUENCE_GRID_SIZE;
+    const totalCells = G * G;
+    const pCount = sim.players.length;
+    const slotToIdx = new Map();
+    for (let i = 0; i < pCount; i++) slotToIdx.set(sim.players[i].slot, i);
+
+    const grid = new Float32Array(totalCells * pCount);
+    const invW = G / Math.max(1, sim.world.width);
+    const invH = G / Math.max(1, sim.world.height);
+
+    const stamp = (wx, wy, pIdx, weight, radCells) => {
+      const cx = wx * invW;
+      const cy = wy * invH;
+      const rInt = Math.ceil(radCells);
+      const minX = Math.max(0, Math.floor(cx - rInt));
+      const maxX = Math.min(G - 1, Math.floor(cx + rInt));
+      const minY = Math.max(0, Math.floor(cy - rInt));
+      const maxY = Math.min(G - 1, Math.floor(cy + rInt));
+      const rSq = radCells * radCells;
+      for (let gy = minY; gy <= maxY; gy++) {
+        const dy = gy + 0.5 - cy;
+        for (let gx = minX; gx <= maxX; gx++) {
+          const dx = gx + 0.5 - cx;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= rSq) continue;
+          const falloff = 1 - Math.sqrt(d2) / radCells;
+          grid[(gy * G + gx) * pCount + pIdx] += weight * falloff * falloff;
+        }
+      }
+    };
+
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (b.hp <= 0) continue;
+      const pIdx = slotToIdx.get(b.ownerSlot);
+      if (pIdx === undefined) continue;
+      const w = (BUILDING_POWER_WEIGHTS[b.type] || 25) * (b.underConstruction ? 0.5 : 1);
+      const rad = b.type === 'base' ? 4.2 : b.type === 'archer_tower' ? 3.2 : b.type === 'wall' ? 1.5 : 2.6;
+      stamp(b.x, b.y, pIdx, w, rad);
+    }
+
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
+      if (u.hp <= 0) continue;
+      const pIdx = slotToIdx.get(u.ownerSlot);
+      if (pIdx === undefined) continue;
+      const isWorker = u.type === 'villager' || u.type === 'miner';
+      const lvMult = 1 + ((u.level || 1) - 1) * 0.25;
+      const w = isWorker ? 14 : 30 * (u.popCost || 1) * lvMult;
+      const rad = isWorker ? 1.6 : 2.4;
+      stamp(u.x, u.y, pIdx, w, rad);
+    }
+
+    const own = new Int8Array(totalCells);
+    const str = new Uint8Array(totalCells);
+    let maxVal = 40;
+    for (let cell = 0; cell < totalCells; cell++) {
+      const base = cell * pCount;
+      let bestIdx = -1;
+      let bestVal = 0;
+      for (let p = 0; p < pCount; p++) {
+        const v = grid[base + p];
+        if (v > bestVal) {
+          bestVal = v;
+          bestIdx = p;
+        }
+      }
+      own[cell] = bestVal >= 4 ? bestIdx : -1;
+      if (bestVal > maxVal) maxVal = bestVal;
+    }
+
+    const logMax = Math.log1p(maxVal);
+    for (let cell = 0; cell < totalCells; cell++) {
+      const pIdx = own[cell];
+      if (pIdx < 0) {
+        str[cell] = 0;
+      } else {
+        const v = grid[cell * pCount + pIdx];
+        str[cell] = Math.min(255, Math.max(18, Math.round((Math.log1p(v) / logMax) * 255)));
+      }
+    }
+
+    const frame = { t: tSec, g: G, own, str };
+    const last = sim.influenceMapHistory.length > 0 ? sim.influenceMapHistory[sim.influenceMapHistory.length - 1] : null;
+    if (last && last.t === tSec) {
+      sim.influenceMapHistory[sim.influenceMapHistory.length - 1] = frame;
+    } else {
+      sim.influenceMapHistory.push(frame);
+    }
+
+    if (sim.influenceMapHistory.length > INFLUENCE_MAP_MAX) {
+      const thinned = [sim.influenceMapHistory[0]];
+      for (let i = 1; i < sim.influenceMapHistory.length - 1; i += 2) {
+        thinned.push(sim.influenceMapHistory[i]);
+      }
+      thinned.push(sim.influenceMapHistory[sim.influenceMapHistory.length - 1]);
+      sim.influenceMapHistory = thinned;
+    }
   }
 
   function createUnit(id, label, type, ownerSlot, x, y, def) {
@@ -4711,8 +4985,10 @@ window.AOE_GAME_SIM = (function () {
       }
     }
 
-    // 8. Victory / Defeat Check
+    // 8. Victory / Defeat Check & Periodic Empire Power/Influence Sampling
     const ended = checkVictoryDefeat(sim);
+    recordPowerSample(sim, ended);
+    recordInfluenceMapFrame(sim, ended);
 
     if (worldDirty && callbacks && callbacks.onWorldDirty) callbacks.onWorldDirty();
     if ((hudDirty || ended) && callbacks && callbacks.onHudDirty) callbacks.onHudDirty();
@@ -5845,6 +6121,10 @@ window.AOE_GAME_SIM = (function () {
     if (newGoldMines.length > 0) snap.gmn = newGoldMines;
     if (goldDiffs.length > 0) snap.gm = goldDiffs;
     if (sim.revolutionBonusPopCap > 0) snap.rbc = sim.revolutionBonusPopCap;
+    if (sim.matchWinnerSlot !== null || sim.matchWinningTeam !== null) {
+      if (Array.isArray(sim.powerHistory) && sim.powerHistory.length > 0) snap.ph = sim.powerHistory;
+      if (Array.isArray(sim.powerEvents) && sim.powerEvents.length > 0) snap.pe = sim.powerEvents;
+    }
     return snap;
   }
 
@@ -6100,7 +6380,17 @@ window.AOE_GAME_SIM = (function () {
     if (sim.selectedBuildingId && !getBuildingById(sim, sim.selectedBuildingId)) sim.selectedBuildingId = null;
     pruneSquads(sim);
 
+    if (Array.isArray(snap.ph) && snap.ph.length > 0) {
+      sim.powerHistory = snap.ph;
+    }
+    if (Array.isArray(snap.pe) && snap.pe.length > 0) {
+      sim.powerEvents = snap.pe;
+    }
     const ended = !sim.gameOver && evaluateLocalGameOver(sim);
+    if (!Array.isArray(snap.ph)) {
+      recordPowerSample(sim, ended);
+    }
+    recordInfluenceMapFrame(sim, ended);
     return { worldDirty, hudDirty: true, ended };
   }
 
@@ -6236,5 +6526,8 @@ window.AOE_GAME_SIM = (function () {
     restorePlayerToHuman,
     createSnapshot,
     applySnapshot,
+    computePlayerPowerBreakdown,
+    recordPowerSample,
+    recordInfluenceMapFrame,
   };
 })();
